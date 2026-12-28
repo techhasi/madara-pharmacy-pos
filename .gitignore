@@ -1,0 +1,17 @@
+.DS_Store
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.tfstate*
+
+# Personal Claude settings
+.claude/settings.local.json
+
+# Dependencies and logs
+node_modules/
+vendor/
+*.log
