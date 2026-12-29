@@ -9,6 +9,8 @@ namespace Madara.Service
     {
         static void Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--bootstrap") { Bootstrap.Run(args); return; }
+
             // ── config ───────────────────────────────────────────────────────
             string dataDir = Environment.GetEnvironmentVariable("MADARA_DATA")
                           ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MadaraPOS");
@@ -16,7 +18,8 @@ namespace Madara.Service
 
             string dbPath  = Path.Combine(dataDir, "madara.db");
             string keyFile = Path.Combine(dataDir, "data.key");
-            string host    = Environment.GetEnvironmentVariable("MADARA_HOST") ?? "http://+:5100/";
+            // http://+:5100/ requires admin or netsh urlacl; use localhost for dev, set MADARA_HOST=http://+:5100/ for the Windows Service install
+            string host    = Environment.GetEnvironmentVariable("MADARA_HOST") ?? "http://localhost:5100/";
 
             // ── init ─────────────────────────────────────────────────────────
             Crypto.InitOrGenerate(keyFile);

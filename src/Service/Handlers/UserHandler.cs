@@ -33,15 +33,14 @@ namespace Madara.Service.Handlers
         public static object Create(RequestContext rc)
         {
             var info = rc.Auth("owner");
-            var req  = rc.Body<UserDto>();
-            if (req == null || string.IsNullOrWhiteSpace(req.Username)) throw new HttpException(400, "username required");
-            if (string.IsNullOrWhiteSpace(req.Role)) throw new HttpException(400, "role required");
-
-            // pin is passed in the Role field hack — we need a proper object; use dynamic body
             var body = Newtonsoft.Json.Linq.JObject.Parse(
                 new System.IO.StreamReader(rc.Request.InputStream, rc.Request.ContentEncoding).ReadToEnd());
-            string pin = body["pin"]?.ToString();
-            if (string.IsNullOrWhiteSpace(pin)) throw new HttpException(400, "pin required");
+            string username = body["username"]?.ToString();
+            string role     = body["role"]?.ToString();
+            string pin      = body["pin"]?.ToString();
+            if (string.IsNullOrWhiteSpace(username)) throw new HttpException(400, "username required");
+            if (string.IsNullOrWhiteSpace(role))     throw new HttpException(400, "role required");
+            if (string.IsNullOrWhiteSpace(pin))      throw new HttpException(400, "pin required");
 
             string hash = BCrypt.Net.BCrypt.HashPassword(pin, workFactor: 12);
 
@@ -55,26 +54,26 @@ namespace Madara.Service.Handlers
                     {
                         cmd.Transaction = tx;
                         cmd.CommandText = "SELECT id FROM users WHERE username=@u";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", body["username"]?.ToString()));
+                        cmd.Parameters.Add(new SQLiteParameter("@u", username));
                         if (cmd.ExecuteScalar() != null) { conflict = true; return; }
                     }
+                    string displayName = body["display_name"]?.ToString() ?? username;
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
                         cmd.CommandText = @"INSERT INTO users(username,display_name,pin_hash,role,active)
                                             VALUES(@u,@d,@p,@r,1); SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", body["username"]?.ToString()));
-                        cmd.Parameters.Add(new SQLiteParameter("@d", body["display_name"]?.ToString() ?? body["username"]?.ToString()));
+                        cmd.Parameters.Add(new SQLiteParameter("@u", username));
+                        cmd.Parameters.Add(new SQLiteParameter("@d", displayName));
                         cmd.Parameters.Add(new SQLiteParameter("@p", hash));
-                        cmd.Parameters.Add(new SQLiteParameter("@r", body["role"]?.ToString()));
+                        cmd.Parameters.Add(new SQLiteParameter("@r", role));
                         userId = (long)cmd.ExecuteScalar();
                     }
                     AuthHandler.AuditLog(conn, info.UserId, "user_create", null, $"{{\"user_id\":{userId}}}");
                 });
                 if (conflict) throw new HttpException(409, "username taken");
-                return new UserDto { Id=(int)userId, Username=body["username"]?.ToString(),
-                    DisplayName=body["display_name"]?.ToString() ?? body["username"]?.ToString(),
-                    Role=body["role"]?.ToString(), Active=true };
+                string dn = body["display_name"]?.ToString() ?? username;
+                return new UserDto { Id=(int)userId, Username=username, DisplayName=dn, Role=role, Active=true };
             }
         }
 

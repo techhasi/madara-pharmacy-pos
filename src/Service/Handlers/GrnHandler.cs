@@ -23,7 +23,7 @@ namespace Madara.Service.Handlers
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO grns(supplier_id,invoice_no,invoice_date,status,created_by)
+                        cmd.CommandText = @"INSERT INTO grns(supplier_id,invoice_no,invoice_date,status,received_by)
                                             VALUES(@s,@i,@d,'pending',@u); SELECT last_insert_rowid();";
                         cmd.Parameters.Add(new SQLiteParameter("@s", req.SupplierId));
                         cmd.Parameters.Add(new SQLiteParameter("@i", (object)req.InvoiceNo ?? DBNull.Value));
@@ -135,8 +135,8 @@ namespace Madara.Service.Handlers
                             using (var cmd = conn.CreateCommand())
                             {
                                 cmd.Transaction = tx;
-                                cmd.CommandText = @"INSERT INTO batches(item_id,batch_no,expiry_date,remaining_qty,unit_cost_cents,grn_id)
-                                                    VALUES(@i,@b,@e,@q,@c,@g)";
+                                cmd.CommandText = @"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents,grn_id)
+                                                    VALUES(@i,@b,@e,@q,@q,@c,@g)";
                                 cmd.Parameters.Add(new SQLiteParameter("@i", l.ItemId));
                                 cmd.Parameters.Add(new SQLiteParameter("@b", (object)l.BatchNo ?? DBNull.Value));
                                 cmd.Parameters.Add(new SQLiteParameter("@e", (object)l.ExpiryDate ?? DBNull.Value));
@@ -152,8 +152,8 @@ namespace Madara.Service.Handlers
                         using (var cmd = conn.CreateCommand())
                         {
                             cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,set_by,source)
-                                                VALUES(@i,@c,@s,@w,@u,'grn')";
+                            cmd.CommandText = @"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,created_by)
+                                                VALUES(@i,@c,@s,@w,@u)";
                             cmd.Parameters.Add(new SQLiteParameter("@i", l.ItemId));
                             cmd.Parameters.Add(new SQLiteParameter("@c", l.UnitCostCents));
                             cmd.Parameters.Add(new SQLiteParameter("@s", l.SellingPriceCents));

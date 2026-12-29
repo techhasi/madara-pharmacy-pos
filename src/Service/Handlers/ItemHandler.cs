@@ -164,7 +164,7 @@ namespace Madara.Service.Handlers
                                b.remaining_qty - COALESCE(
                                    (SELECT SUM(sr.qty) FROM stock_reservations sr
                                      WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0) AS avail,
-                               b.unit_cost_cents
+                               b.cost_cents
                         FROM batches b
                         WHERE b.item_id=@id AND b.remaining_qty>0
                           " + (inclExp ? "" : "AND (b.expiry_date IS NULL OR b.expiry_date >= date('now'))") + @"

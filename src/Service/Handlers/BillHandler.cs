@@ -123,23 +123,32 @@ namespace Madara.Service.Handlers
                         if (v != null && v != DBNull.Value) shiftId = Convert.ToInt32(v);
                     }
 
-                    // insert bill
+                    // map discount_type to schema enum ('none','pct','amount','loyalty')
+                    string discTypeDb = req.DiscountType == "percent" ? "pct"
+                                      : req.DiscountType == "fixed"   ? "amount"
+                                      : "none";
+                    // map bill type to schema enum
+                    string billTypeDb = req.Type == "wholesale" ? "wholesale" : "normal";
+
+                    // insert bill (bill_no is NOT NULL; use temp then update)
                     long billId;
                     string billNo;
+                    string tmpBillNo = "BL_T_" + Math.Abs(new Random().Next());
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO bills(slip_id,cashier_id,shift_id,type,status,
-                                            gross_cents,discount_type,discount_value_bps,discount_reason,
+                        cmd.CommandText = @"INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,
+                                            gross_cents,discount_type,discount_value,discount_reason,
                                             net_cents,paid_cents,change_cents,paid_at)
-                                            VALUES(@sl,@ca,@sh,@ty,'paid',@gr,@dt,@dv,@dr,@ne,@pa,@ch,datetime('now'));
+                                            VALUES(@bn,@sl,@ca,@sh,@ty,'paid',@gr,@dt,@dv,@dr,@ne,@pa,@ch,datetime('now'));
                                             SELECT last_insert_rowid();";
+                        cmd.Parameters.Add(new SQLiteParameter("@bn", tmpBillNo));
                         cmd.Parameters.Add(new SQLiteParameter("@sl", req.SlipId));
                         cmd.Parameters.Add(new SQLiteParameter("@ca", info.UserId));
                         cmd.Parameters.Add(new SQLiteParameter("@sh", (object)shiftId ?? DBNull.Value));
-                        cmd.Parameters.Add(new SQLiteParameter("@ty", req.Type ?? "retail"));
+                        cmd.Parameters.Add(new SQLiteParameter("@ty", billTypeDb));
                         cmd.Parameters.Add(new SQLiteParameter("@gr", grossCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@dt", (object)req.DiscountType ?? DBNull.Value));
+                        cmd.Parameters.Add(new SQLiteParameter("@dt", discTypeDb));
                         cmd.Parameters.Add(new SQLiteParameter("@dv", req.DiscountValue));
                         cmd.Parameters.Add(new SQLiteParameter("@dr", (object)req.DiscountReason ?? DBNull.Value));
                         cmd.Parameters.Add(new SQLiteParameter("@ne", netCents));
@@ -316,22 +325,27 @@ namespace Madara.Service.Handlers
                             throw new HttpException(422, "cancel window elapsed", "cancel_window_elapsed");
                     }
 
-                    // create credit note
+                    // create credit note (cn_no is NOT NULL UNIQUE; use temp then update)
                     long cnId; string cnNo;
+                    long billTotal;
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
-                        cmd.CommandText = @"SELECT COALESCE(SUM(net_cents),0) FROM bills WHERE id=@id";
+                        cmd.CommandText = @"SELECT COALESCE(net_cents,0) FROM bills WHERE id=@id";
                         cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        long total = Convert.ToInt64(cmd.ExecuteScalar());
-
-                        cmd.CommandText = @"INSERT INTO credit_notes(original_bill_id,reason,total_cents,status,issued_by)
-                                            VALUES(@b,@r,@t,'open',@u); SELECT last_insert_rowid();";
-                        cmd.Parameters.Clear();
-                        cmd.Parameters.Add(new SQLiteParameter("@b", id));
-                        cmd.Parameters.Add(new SQLiteParameter("@r", req.Reason));
-                        cmd.Parameters.Add(new SQLiteParameter("@t", total));
-                        cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
+                        billTotal = Convert.ToInt64(cmd.ExecuteScalar());
+                    }
+                    string tmpCnNo = "CN_T_" + Math.Abs(new Random().Next());
+                    using (var cmd = conn.CreateCommand())
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = @"INSERT INTO credit_notes(cn_no,original_bill_id,reason,total_cents,status,issued_by)
+                                            VALUES(@cn,@b,@r,@t,'open',@u); SELECT last_insert_rowid();";
+                        cmd.Parameters.Add(new SQLiteParameter("@cn", tmpCnNo));
+                        cmd.Parameters.Add(new SQLiteParameter("@b",  id));
+                        cmd.Parameters.Add(new SQLiteParameter("@r",  req.Reason));
+                        cmd.Parameters.Add(new SQLiteParameter("@t",  billTotal));
+                        cmd.Parameters.Add(new SQLiteParameter("@u",  info.UserId));
                         cnId = (long)cmd.ExecuteScalar();
                     }
                     cnNo = $"CN{cnId:D6}";

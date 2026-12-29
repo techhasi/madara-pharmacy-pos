@@ -64,16 +64,19 @@ namespace Madara.Service.Handlers
                     // expiry minutes from settings
                     int expiryMin = int.TryParse(Db.GetSetting(conn, "slip_expiry_minutes", "30"), out var em) ? em : 30;
 
-                    // insert slip
+                    // insert slip (slip_no is NOT NULL; use temp then update)
                     long slipId;
                     string slipNo;
+                    string tmpNo = "SL_T_" + Math.Abs(new Random().Next());
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO slips(prescription_id, status, expires_at)
-                                            VALUES(@px,'open',datetime('now',@exp));
+                        cmd.CommandText = @"INSERT INTO slips(slip_no, prescription_id, status, created_by, expires_at)
+                                            VALUES(@sn,@px,'open',@cb,datetime('now',@exp));
                                             SELECT last_insert_rowid();";
+                        cmd.Parameters.Add(new SQLiteParameter("@sn",  tmpNo));
                         cmd.Parameters.Add(new SQLiteParameter("@px",  (object)req.PrescriptionId ?? DBNull.Value));
+                        cmd.Parameters.Add(new SQLiteParameter("@cb",  info.UserId));
                         cmd.Parameters.Add(new SQLiteParameter("@exp", $"+{expiryMin} minutes"));
                         slipId = (long)cmd.ExecuteScalar();
                     }
@@ -95,24 +98,23 @@ namespace Madara.Service.Handlers
                         using (var cmd = conn.CreateCommand())
                         {
                             cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO slip_lines(slip_id,item_id,batch_id,qty,unit_price_cents)
-                                                VALUES(@s,@i,@b,@q,@p); SELECT last_insert_rowid();";
+                            cmd.CommandText = @"INSERT INTO slip_lines(slip_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
+                                                VALUES(@s,@i,@b,@q,@p,@t); SELECT last_insert_rowid();";
                             cmd.Parameters.Add(new SQLiteParameter("@s", slipId));
                             cmd.Parameters.Add(new SQLiteParameter("@i", line.ItemId));
                             cmd.Parameters.Add(new SQLiteParameter("@b", line.BatchId));
                             cmd.Parameters.Add(new SQLiteParameter("@q", line.Qty));
                             cmd.Parameters.Add(new SQLiteParameter("@p", line.UnitPriceCents));
+                            cmd.Parameters.Add(new SQLiteParameter("@t", line.UnitPriceCents * line.Qty));
                             lineId = (long)cmd.ExecuteScalar();
                         }
                         // insert reservation
                         using (var cmd = conn.CreateCommand())
                         {
                             cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO stock_reservations(slip_id,slip_line_id,item_id,batch_id,qty,expires_at)
-                                                VALUES(@s,@l,@i,@b,@q,datetime('now',@exp))";
+                            cmd.CommandText = @"INSERT INTO stock_reservations(slip_id,batch_id,qty,expires_at)
+                                                VALUES(@s,@b,@q,datetime('now',@exp))";
                             cmd.Parameters.Add(new SQLiteParameter("@s", slipId));
-                            cmd.Parameters.Add(new SQLiteParameter("@l", lineId));
-                            cmd.Parameters.Add(new SQLiteParameter("@i", line.ItemId));
                             cmd.Parameters.Add(new SQLiteParameter("@b", line.BatchId));
                             cmd.Parameters.Add(new SQLiteParameter("@q", line.Qty));
                             cmd.Parameters.Add(new SQLiteParameter("@exp", $"+{expiryMin} minutes"));

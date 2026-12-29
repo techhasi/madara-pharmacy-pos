@@ -104,10 +104,11 @@ namespace Madara.Service.Handlers
                     using (var cmd = conn.CreateCommand())
                     {
                         cmd.Transaction = tx;
-                        cmd.CommandText = @"UPDATE shifts SET closed_at=datetime('now'),
+                        cmd.CommandText = @"UPDATE shifts SET closed_at=datetime('now'),closed_by=@cb,
                                             counted_cash_cents=@cc, expected_cash_cents=@ec, variance_cents=@vc,
                                             notes=COALESCE(notes,'')||@n
                                             WHERE id=@id";
+                        cmd.Parameters.Add(new SQLiteParameter("@cb", info.UserId));
                         cmd.Parameters.Add(new SQLiteParameter("@cc", req.CountedCashCents));
                         cmd.Parameters.Add(new SQLiteParameter("@ec", expectedCash));
                         cmd.Parameters.Add(new SQLiteParameter("@vc", varianceCents));

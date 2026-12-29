@@ -122,14 +122,17 @@ namespace Madara.Service.Handlers
 
         internal static void AuditLog(SQLiteConnection conn, int userId, string action, string oldJson, string newJson)
         {
+            // entity_type derived from action prefix (e.g. "bill_create" → "bill")
+            string entityType = action.Contains("_") ? action.Substring(0, action.IndexOf("_", StringComparison.Ordinal)) : action;
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = @"INSERT INTO audit_log(user_id,action,old_json,new_json)
-                                    VALUES(@u,@a,@o,@n)";
-                cmd.Parameters.Add(new SQLiteParameter("@u", userId));
-                cmd.Parameters.Add(new SQLiteParameter("@a", action));
-                cmd.Parameters.Add(new SQLiteParameter("@o", (object)oldJson ?? DBNull.Value));
-                cmd.Parameters.Add(new SQLiteParameter("@n", (object)newJson ?? DBNull.Value));
+                cmd.CommandText = @"INSERT INTO audit_log(user_id,action,entity_type,old_json,new_json)
+                                    VALUES(@u,@a,@et,@o,@n)";
+                cmd.Parameters.Add(new SQLiteParameter("@u",  userId));
+                cmd.Parameters.Add(new SQLiteParameter("@a",  action));
+                cmd.Parameters.Add(new SQLiteParameter("@et", entityType));
+                cmd.Parameters.Add(new SQLiteParameter("@o",  (object)oldJson ?? DBNull.Value));
+                cmd.Parameters.Add(new SQLiteParameter("@n",  (object)newJson ?? DBNull.Value));
                 cmd.ExecuteNonQuery();
             }
         }

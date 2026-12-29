@@ -18,6 +18,8 @@ CREATE TABLE users (
     pin_hash        TEXT    NOT NULL,
     role            TEXT    NOT NULL CHECK (role IN ('assistant','preparer','cashier','pharmacist','owner')),
     active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until    TEXT,
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX idx_users_role ON users(role);
@@ -280,6 +282,7 @@ CREATE TABLE shifts (
     opening_cash_cents        INTEGER NOT NULL CHECK (opening_cash_cents >= 0),
     expected_cash_cents       INTEGER,
     counted_cash_cents        INTEGER,
+    variance_cents            INTEGER,
     notes                     TEXT
 );
 CREATE INDEX idx_shifts_opened_by ON shifts(opened_by);

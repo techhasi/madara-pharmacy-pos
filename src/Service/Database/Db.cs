@@ -63,17 +63,19 @@ namespace Madara.Service
         private static void ApplyMigrations(string dbPath)
         {
             // Find schema.sql relative to service EXE
-            string dir    = AppDomain.CurrentDomain.BaseDirectory;
+            string dir    = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
             string schema = Path.Combine(dir, "schema.sql");
             if (!File.Exists(schema))
             {
-                // dev: walk up to repo root
+                // dev: walk up to repo root (net48 BaseDirectory has trailing slash; trim it first)
                 string cur = dir;
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 8; i++)
                 {
                     string candidate = Path.Combine(cur, "docs", "schema.sql");
                     if (File.Exists(candidate)) { schema = candidate; break; }
-                    cur = Path.GetDirectoryName(cur) ?? cur;
+                    string parent = Path.GetDirectoryName(cur);
+                    if (parent == null || parent == cur) break;
+                    cur = parent;
                 }
             }
 
@@ -87,14 +89,56 @@ namespace Madara.Service
                     if (version == 0 && File.Exists(schema))
                     {
                         string sql = File.ReadAllText(schema);
-                        cmd.CommandText = sql;
-                        cmd.ExecuteNonQuery();
+                        foreach (string stmt in SplitSql(sql))
+                        {
+                            string trimmed = stmt.Trim();
+                            if (string.IsNullOrWhiteSpace(trimmed)) continue;
+                            cmd.CommandText = trimmed;
+                            cmd.ExecuteNonQuery();
+                        }
                         cmd.CommandText = "PRAGMA user_version = 1";
                         cmd.ExecuteNonQuery();
                         SeedSettings(conn);
                     }
                 }
             }
+        }
+
+        // Split SQL on semicolons while respecting TRIGGER BEGIN...END blocks
+        private static System.Collections.Generic.IEnumerable<string> SplitSql(string sql)
+        {
+            int depth = 0;
+            var stmt  = new System.Text.StringBuilder();
+            int i     = 0;
+            while (i < sql.Length)
+            {
+                // skip line comments (do NOT accumulate them into stmt)
+                if (i + 1 < sql.Length && sql[i] == '-' && sql[i+1] == '-')
+                {
+                    while (i < sql.Length && sql[i] != '\n') i++;
+                    continue;
+                }
+                // track BEGIN / END for TRIGGER bodies
+                if (i + 5 <= sql.Length && sql.Substring(i, 5).Equals("BEGIN", StringComparison.OrdinalIgnoreCase)
+                    && (i == 0 || !char.IsLetterOrDigit(sql[i-1])))
+                    depth++;
+                else if (i + 3 <= sql.Length && sql.Substring(i, 3).Equals("END", StringComparison.OrdinalIgnoreCase)
+                    && (i == 0 || !char.IsLetterOrDigit(sql[i-1]))
+                    && (i + 3 >= sql.Length || !char.IsLetterOrDigit(sql[i+3])))
+                    depth = Math.Max(0, depth - 1);
+
+                if (sql[i] == ';' && depth == 0)
+                {
+                    string s = stmt.ToString().Trim();
+                    if (s.Length > 0) yield return s;
+                    stmt.Clear();
+                    i++;
+                    continue;
+                }
+                stmt.Append(sql[i]); i++;
+            }
+            string last = stmt.ToString().Trim();
+            if (last.Length > 0) yield return last;
         }
 
         private static void SeedSettings(SQLiteConnection conn)
@@ -109,7 +153,7 @@ namespace Madara.Service
             };
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,0)";
+                cmd.CommandText = "INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,NULL)";
                 var pk = new SQLiteParameter("@k", DbType.String); cmd.Parameters.Add(pk);
                 var pv = new SQLiteParameter("@v", DbType.String); cmd.Parameters.Add(pv);
                 foreach (var row in defaults)
