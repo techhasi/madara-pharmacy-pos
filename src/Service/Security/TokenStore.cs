@@ -1,0 +1,72 @@
+using System;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+
+namespace Madara.Service
+{
+    public class TokenInfo
+    {
+        public int    UserId;
+        public string Username;
+        public string DisplayName;
+        public string Role;
+        public string Station;
+        public int?   ShiftId;
+        public DateTime ExpiresAt;
+    }
+
+    /// <summary>
+    /// In-process token store. Tokens expire 12 h after last use or at shift close.
+    /// </summary>
+    public static class TokenStore
+    {
+        private static readonly ConcurrentDictionary<string, TokenInfo> _tokens =
+            new ConcurrentDictionary<string, TokenInfo>(StringComparer.Ordinal);
+
+        private static readonly TimeSpan Idle = TimeSpan.FromHours(12);
+
+        public static string Issue(int userId, string username, string displayName, string role, string station, int? shiftId)
+        {
+            string token = GenerateToken();
+            _tokens[token] = new TokenInfo
+            {
+                UserId      = userId,
+                Username    = username,
+                DisplayName = displayName,
+                Role        = role,
+                Station     = station,
+                ShiftId     = shiftId,
+                ExpiresAt   = DateTime.UtcNow.Add(Idle)
+            };
+            return token;
+        }
+
+        public static TokenInfo Validate(string token)
+        {
+            if (string.IsNullOrEmpty(token)) return null;
+            if (!_tokens.TryGetValue(token, out var info)) return null;
+            if (info.ExpiresAt < DateTime.UtcNow) { _tokens.TryRemove(token, out _); return null; }
+            info.ExpiresAt = DateTime.UtcNow.Add(Idle); // sliding
+            return info;
+        }
+
+        public static void Revoke(string token)
+        {
+            _tokens.TryRemove(token, out _);
+        }
+
+        public static void PurgeExpired()
+        {
+            foreach (var kv in _tokens)
+                if (kv.Value.ExpiresAt < DateTime.UtcNow)
+                    _tokens.TryRemove(kv.Key, out _);
+        }
+
+        private static string GenerateToken()
+        {
+            byte[] raw = new byte[32];
+            using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(raw);
+            return Convert.ToBase64String(raw);
+        }
+    }
+}
