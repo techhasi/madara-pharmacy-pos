@@ -1,0 +1,78 @@
+using System;
+using System.Drawing;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Madara.Shared;
+using Newtonsoft.Json.Linq;
+
+namespace Madara.Client.Views
+{
+    /// <summary>Scan a paid bill, check the medicines, dispense (US-05). Never shows cost.</summary>
+    public class DispenseView : View
+    {
+        public override string Title => "Dispense";
+
+        internal readonly TextBox BillNo;
+        internal readonly ListView Lines;
+        internal readonly Label Info;
+        internal readonly Button DispenseButton;
+        internal BillDetail Bill;
+
+        public DispenseView(Api api) : base(api)
+        {
+            BillNo = Make.Box(180, () => Run(LoadBill));
+            Info = Make.Label("", bold: true);
+            Lines = Make.Grid("Name:320", "Batch:140", "Expiry:120", "Qty:80");
+            DispenseButton = Make.Button("Dispense [F5]", () => Run(Dispense), Color.DarkGreen);
+            DispenseButton.Enabled = false;
+
+            Controls.Add(Lines);
+            Controls.Add(Make.Row(DockStyle.Top, Info));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no / barcode"), BillNo, Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
+            Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton));
+        }
+
+        public override void Activated() => BillNo.Focus();
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.F5) return false;
+            Run(Dispense);
+            return true;
+        }
+
+        internal async Task LoadBill()
+        {
+            string no = BillNo.Text.Trim();
+            if (no.Length == 0) return;
+            Show(null);
+            Show(await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(no)));
+            BillNo.SelectAll();
+        }
+
+        private void Show(BillDetail bill)
+        {
+            Bill = bill;
+            Lines.Items.Clear();
+            Info.Text = "";
+            DispenseButton.Enabled = bill?.Status == "paid";
+            if (bill == null) return;
+
+            Info.Text = $"{bill.BillNo}  -  {bill.Status.ToUpperInvariant()}  -  Rs {Money.Format(bill.NetCents)}  -  paid {Fmt.Time(bill.PaidAt)}";
+            Info.ForeColor = bill.Status == "paid" ? Color.DarkGreen : Color.Firebrick;
+            foreach (var l in bill.Lines)
+                Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty).ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
+        }
+
+        internal async Task Dispense()
+        {
+            if (Bill?.Status != "paid") return;
+            if (!Ui.Confirm($"Dispense {Bill.BillNo}?")) return;
+            await Api.Post<JObject>($"bills/{Bill.Id}/dispense", new { });
+            Say($"{Bill.BillNo} dispensed.");
+            Show(null);
+            BillNo.Clear();
+            BillNo.Focus();
+        }
+    }
+}

@@ -1,0 +1,54 @@
+using System;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Madara.Client
+{
+    /// <summary>A tab in the main window.</summary>
+    public abstract class View : UserControl
+    {
+        protected Api Api { get; }
+        public abstract string Title { get; }
+
+        /// <summary>The last action started by a button or key; tests await it.</summary>
+        internal Task Pending { get; private set; } = Task.CompletedTask;
+        private bool _busy;
+
+        public event Action<string> Status;
+        public event Action SessionExpired;
+
+        protected View(Api api)
+        {
+            Api = api;
+            Dock = DockStyle.Fill;
+        }
+
+        protected void Say(string message) => Status?.Invoke(message);
+
+        /// <summary>Runs one action at a time, so a double click cannot save a bill twice.</summary>
+        protected Task Run(Func<Task> action)
+        {
+            if (_busy) return Pending;
+            _busy = true;
+            return Pending = Guarded(action);
+        }
+
+        private async Task Guarded(Func<Task> action)
+        {
+            try { await action(); }
+            catch (ApiException ex) when (ex.Status == 401) { SessionExpired?.Invoke(); }
+            catch (ApiException ex)
+            {
+                Say(ex.Message);
+                Ui.Error(ex.Message);
+            }
+            finally { _busy = false; }
+        }
+
+        /// <summary>Called when the tab is shown.</summary>
+        public virtual void Activated() { }
+
+        /// <summary>Function keys for this screen.</summary>
+        public virtual bool HandleKey(Keys key) => false;
+    }
+}

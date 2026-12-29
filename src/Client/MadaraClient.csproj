@@ -15,4 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Shared\MadaraShared.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Madara.Tests" />
+  </ItemGroup>
 </Project>

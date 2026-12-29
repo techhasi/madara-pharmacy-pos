@@ -6,100 +6,93 @@ namespace Madara.Client
 {
     public class LoginForm : Form
     {
-        private TextBox    _txtUser, _txtPin, _txtStation, _txtHost;
-        private Button     _btnLogin;
-        private Label      _lblStatus;
+        private readonly ClientConfig _config;
+        private readonly TextBox _url, _station, _user, _pin;
+        private readonly Button _ok;
+        private readonly Label _status;
 
-        public LoginForm()
+        public LoginForm(ClientConfig config)
         {
-            Text            = "Madara POS — Login";
-            ClientSize      = new Size(360, 300);
+            _config = config;
+            Text = "Madara POS - Log in";
+            Font = new Font("Segoe UI", 10);
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox     = false;
-            StartPosition   = FormStartPosition.CenterScreen;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(380, 280);
 
-            var title = new Label { Text = "Madara Pharmacy POS", Font = new Font("Segoe UI", 14, FontStyle.Bold),
-                Location = new Point(20, 20), AutoSize = true };
+            var table = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, Padding = new Padding(16) };
+            TextBox Add(string label, string value)
+            {
+                var box = new TextBox { Width = 230, Text = value };
+                table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
+                table.Controls.Add(box);
+                return box;
+            }
+            _url = Add("Service URL", config.ServerUrl);
+            _station = Add("Station", config.Station);
+            _user = Add("Username", "");
+            _pin = Add("PIN", "");
+            _pin.UseSystemPasswordChar = true;
+            _pin.MaxLength = 6;
 
-            int y = 70;
-            _txtHost    = AddField("Service URL:", "http://127.0.0.1:5100", ref y);
-            _txtStation = AddField("Station:",     Environment.MachineName,  ref y);
-            _txtUser    = AddField("Username:",    "",                        ref y);
-            _txtPin     = AddField("PIN:",         "",                        ref y);
-            _txtPin.UseSystemPasswordChar = true;
-            _txtPin.MaxLength = 6;
-
-            _btnLogin = new Button { Text = "Log In [Enter]", Location = new Point(20, y), Size = new Size(320, 36),
-                Font = new Font("Segoe UI", 10), BackColor = Color.SteelBlue, ForeColor = Color.White };
-            _btnLogin.Click += BtnLogin_Click;
-            y += 44;
-
-            _lblStatus = new Label { Location = new Point(20, y), Size = new Size(320, 40),
-                ForeColor = Color.Red, Font = new Font("Segoe UI", 9) };
-
-            Controls.AddRange(new Control[] { title, _btnLogin, _lblStatus });
-            AcceptButton = _btnLogin;
-
-            ApiClient.Init(_txtHost.Text.Trim());
+            _ok = new Button { Text = "Log in", Width = 230, Height = 34 };
+            _ok.Click += async (s, e) => await Login();
+            table.Controls.Add(new Label());
+            table.Controls.Add(_ok);
+            _status = new Label { AutoSize = true, ForeColor = Color.Firebrick, MaximumSize = new Size(340, 0) };
+            table.Controls.Add(_status);
+            table.SetColumnSpan(_status, 2);
+            Controls.Add(table);
+            AcceptButton = _ok;
+            Shown += (s, e) => _user.Focus();
         }
 
-        private TextBox AddField(string label, string value, ref int y)
+        private async System.Threading.Tasks.Task Login()
         {
-            var lbl = new Label { Text = label, Location = new Point(20, y), AutoSize = true };
-            var txt = new TextBox { Location = new Point(130, y - 2), Size = new Size(210, 22), Text = value };
-            Controls.AddRange(new Control[] { lbl, txt });
-            y += 28;
-            return txt;
-        }
+            if (!Uri.TryCreate(_url.Text.Trim(), UriKind.Absolute, out var url) || (url.Scheme != "http" && url.Scheme != "https"))
+            {
+                _status.Text = "The service URL must look like http://main-pc:5100";
+                return;
+            }
+            if (_station.Text.Trim().Length == 0 || _user.Text.Trim().Length == 0 || _pin.Text.Length == 0)
+            {
+                _status.Text = "Enter station, username and PIN.";
+                return;
+            }
 
-        private async void BtnLogin_Click(object sender, EventArgs e)
-        {
-            _btnLogin.Enabled = false;
-            _lblStatus.Text   = "Connecting…";
-
-            ApiClient.Init(_txtHost.Text.Trim());
-
+            _ok.Enabled = false;
+            _status.Text = "Connecting...";
+            var api = new Api(_url.Text.Trim(), _station.Text.Trim());
             try
             {
-                var result = await ApiClient.PostAsync("auth/login", new {
-                    username = _txtUser.Text.Trim(),
-                    pin      = _txtPin.Text,
-                    station  = _txtStation.Text.Trim()
-                });
+                await api.Login(_user.Text.Trim(), _pin.Text);
+                _config.ServerUrl = _url.Text.Trim();
+                _config.Station = _station.Text.Trim();
+                _config.Save();
 
-                string token       = result["token"]?.ToString();
-                var    user        = result["user"];
-                string role        = user?["role"]?.ToString();
-                string displayName = user?["display_name"]?.ToString();
-                int    userId      = user?["id"]?.ToObject<int>() ?? 0;
-
-                ApiClient.SetToken(token, role, displayName, userId);
-
-                Form next;
-                switch (role)
+                _status.Text = "";
+                var main = new MainForm(api);
+                main.FormClosed += (s, e) =>
                 {
-                    case "cashier":    next = new CashierForm();    break;
-                    case "pharmacist": next = new PharmacistForm(); break;
-                    default:           next = new WorkerForm();     break;   // assistant, preparer, owner
-                }
-                next.Show();
+                    api.Dispose();
+                    if (main.LoggedOut) { _user.Clear(); Show(); _user.Focus(); }
+                    else Close();
+                };
+                main.Show();
                 Hide();
-                next.FormClosed += (s, ev) => { Close(); };
             }
-            catch (ApiException ax)
+            catch (ApiException ex)
             {
-                _lblStatus.Text = ax.StatusCode == 401 ? "Wrong username or PIN."
-                                : ax.StatusCode == 403 ? "Account locked or inactive."
-                                : $"Error {ax.StatusCode}";
-            }
-            catch (Exception ex)
-            {
-                _lblStatus.Text = "Cannot reach service: " + ex.Message;
+                api.Dispose();
+                _status.Text = ex.Code == "locked" ? "Too many wrong PINs. The account is locked for 15 minutes."
+                             : ex.Status == 401 ? "Wrong username or PIN."
+                             : ex.Message;
             }
             finally
             {
-                _btnLogin.Enabled = true;
-                _txtPin.Clear();
+                _ok.Enabled = true;
+                _pin.Clear();
             }
         }
     }

@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Madara.Shared;
+using Newtonsoft.Json.Linq;
+
+namespace Madara.Client.Views
+{
+    /// <summary>Prescription register (US-09). Only the pharmacist and owner can read entries back.</summary>
+    public class PrescriptionView : View
+    {
+        public override string Title => "Prescriptions";
+
+        internal readonly TextBox Slmc, From, To;
+        internal readonly ListView Entries;
+        private bool CanRead => Api.Role == "pharmacist" || Api.Role == "owner";
+
+        public PrescriptionView(Api api) : base(api)
+        {
+            Slmc = Make.Box(100);
+            From = Make.Box(90);
+            To = Make.Box(90);
+            Entries = Make.Grid("No:80", "Doctor:250", "SLMC:120", "Recorded:160");
+
+            var top = Make.Row(DockStyle.Top, Make.Button("New prescription", () => Run(New), Color.SteelBlue));
+            if (CanRead)
+            {
+                top.Controls.AddRange(new Control[]
+                {
+                    Make.Label("SLMC"), Slmc, Make.Label("From (yyyy-mm-dd)"), From, Make.Label("To"), To,
+                    Make.Button("Search", () => Run(Search)), Make.Button("Open", () => Run(Open))
+                });
+                Entries.ItemActivate += (s, e) => Run(Open);
+                Controls.Add(Entries);
+            }
+            Controls.Add(top);
+        }
+
+        /// <summary>Asks for the details and saves them. Returns the new id, or null if cancelled.</summary>
+        internal static async Task<int?> Record(Api api, IList<(int ItemId, string Name)> medicines)
+        {
+            var fields = new List<Field>
+            {
+                Field.Text("patient", "Patient name"), Field.Text("age", "Age"), Field.Text("doctor", "Doctor"),
+                Field.Text("slmc", "SLMC no"), Field.Text("notes", "Notes")
+            };
+            for (int i = 0; i < medicines.Count; i++)
+            {
+                fields.Add(Field.Text("dose" + i, medicines[i].Name + " - dose"));
+                fields.Add(Field.Text("days" + i, medicines[i].Name + " - days"));
+            }
+            var v = Ui.Ask("Prescription", fields.ToArray());
+            if (v == null) return null;
+            if (v["patient"].Trim() == "") { Ui.Error("Patient name is required."); return null; }
+
+            int? Number(string key)
+            {
+                if (v[key].Trim() == "") return null;
+                if (int.TryParse(v[key], out int n) && n >= 0 && n < 1000) return n;
+                throw new ApiException(400, "Age and days must be whole numbers.");
+            }
+
+            var request = new CreatePrescriptionRequest
+            {
+                PatientName = v["patient"], PatientAge = Number("age"), DoctorName = v["doctor"], SlmcNo = v["slmc"], Notes = v["notes"],
+                Lines = medicines.Select((m, i) => new PrescriptionLineRequest
+                {
+                    ItemId = m.ItemId, Dose = v["dose" + i], DurationDays = Number("days" + i) ?? 0
+                }).ToList()
+            };
+            return (int)(await api.Post<JObject>("prescriptions", request))["id"];
+        }
+
+        internal async Task New()
+        {
+            var id = await Record(Api, new List<(int, string)>());
+            if (id == null) return;
+            Say($"Prescription {id} recorded.");
+            if (CanRead) await Search();
+        }
+
+        public override void Activated()
+        {
+            if (CanRead) Run(Search);
+        }
+
+        internal async Task Search()
+        {
+            var r = await Api.Get<JObject>($"prescriptions?slmc_no={Uri.EscapeDataString(Slmc.Text.Trim())}" +
+                                           $"&from={Uri.EscapeDataString(From.Text.Trim())}&to={Uri.EscapeDataString(To.Text.Trim())}");
+            Entries.Items.Clear();
+            foreach (var p in r["prescriptions"])
+                Entries.Add(p, p["id"], p["doctor_name"], p["slmc_no"], Fmt.Time((string)p["created_at"]));
+        }
+
+        internal async Task Open()
+        {
+            var entry = Entries.Selected<JToken>();
+            if (entry == null) return;
+            var p = await Api.Get<JObject>("prescriptions/" + entry["id"]);
+            var text = new StringBuilder()
+                .AppendLine($"Patient: {p["patient_name"]}   Age: {p["patient_age"]}")
+                .AppendLine($"Doctor: {p["doctor_name"]}   SLMC: {p["slmc_no"]}")
+                .AppendLine($"Notes: {p["notes"]}");
+            foreach (var l in p["lines"] ?? new JArray())
+                text.AppendLine($"- {l["name"]}  {l["dose"]}  {l["duration_days"]} day(s)");
+            Ui.Info(text.ToString());
+        }
+    }
+}

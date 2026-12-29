@@ -234,6 +234,8 @@ namespace Madara.Service.Handlers
                     PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9)
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "bill not found");
             bill.DiscountCents = bill.GrossCents - bill.NetCents;
+            bill.ReceiptHeader = Db.GetSetting(conn, "receipt_header");     // cashiers cannot read settings directly
+            bill.ReceiptFooter = Db.GetSetting(conn, "receipt_footer");
             bill.Lines = conn.Rows(@"
                 SELECT l.item_id,l.batch_id,i.name,b.batch_no,b.expiry_date,l.qty,l.unit_price_cents,l.line_total_cents
                 FROM bill_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id

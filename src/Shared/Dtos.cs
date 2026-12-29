@@ -63,6 +63,8 @@ namespace Madara.Shared
         [JsonProperty("discount_reason")] public string DiscountReason;
         public string Cashier;
         [JsonProperty("dispensed_at")] public string DispensedAt;
+        [JsonProperty("receipt_header")] public string ReceiptHeader;
+        [JsonProperty("receipt_footer")] public string ReceiptFooter;
         public List<BillLineDto> Lines = new List<BillLineDto>();
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
     }

@@ -1,79 +1,118 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using Madara.Shared;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Madara.Client
 {
-    public static class ApiClient
+    /// <summary>Where the service is and what this PC is called. Saved per Windows user.</summary>
+    public class ClientConfig
     {
-        private static HttpClient _http;
-        public static string Token { get; private set; }
-        public static string Role  { get; private set; }
-        public static string DisplayName { get; private set; }
-        public static int    UserId { get; private set; }
+        public string ServerUrl = "http://localhost:5100";
+        public string Station = Environment.MachineName;
 
-        public static string BaseUrl { get; private set; } = "http://127.0.0.1:5100";
+        public static string FilePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MadaraPOS", "client.json");
 
-        public static void Init(string baseUrl = null)
+        public static ClientConfig Load()
         {
-            BaseUrl = baseUrl ?? "http://127.0.0.1:5100";
-            _http = new HttpClient { BaseAddress = new Uri(BaseUrl + "/"), Timeout = TimeSpan.FromSeconds(10) };
+            try { return JsonConvert.DeserializeObject<ClientConfig>(File.ReadAllText(FilePath)) ?? new ClientConfig(); }
+            catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException) { return new ClientConfig(); }
         }
 
-        public static void SetToken(string token, string role, string displayName, int userId)
-        {
-            Token       = token;
-            Role        = role;
-            DisplayName = displayName;
-            UserId      = userId;
-            _http.DefaultRequestHeaders.Remove("Authorization");
-            _http.DefaultRequestHeaders.Add("Authorization", "Bearer " + token);
-        }
-
-        public static void ClearToken()
-        {
-            Token = null; Role = null; DisplayName = null; UserId = 0;
-            _http.DefaultRequestHeaders.Remove("Authorization");
-        }
-
-        public static async Task<JObject> PostAsync(string path, object body)
-        {
-            var content  = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
-            var response = await _http.PostAsync("api/v1/" + path, content);
-            string json  = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode)
-            {
-                var err = string.IsNullOrEmpty(json) ? response.ReasonPhrase : json;
-                throw new ApiException((int)response.StatusCode, err);
-            }
-            return string.IsNullOrEmpty(json) ? new JObject() : JObject.Parse(json);
-        }
-
-        public static async Task<JObject> GetAsync(string path)
-        {
-            var response = await _http.GetAsync("api/v1/" + path);
-            string json  = await response.Content.ReadAsStringAsync();
-            if (!response.IsSuccessStatusCode) throw new ApiException((int)response.StatusCode, json);
-            return JObject.Parse(json);
-        }
-
-        public static async Task<bool> PingAsync()
+        public void Save()
         {
             try
             {
-                var r = await _http.GetAsync("healthz");
-                return r.IsSuccessStatusCode;
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                File.WriteAllText(FilePath, JsonConvert.SerializeObject(this));
             }
-            catch { return false; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }   // only the defaults are lost
         }
     }
 
     public class ApiException : Exception
     {
-        public int StatusCode { get; }
-        public ApiException(int status, string message) : base(message) { StatusCode = status; }
+        public int Status { get; }          // 0 = the service could not be reached
+        public string Code { get; }
+        public ApiException(int status, string message, string code = null) : base(message) { Status = status; Code = code; }
+    }
+
+    public sealed class Api : IDisposable
+    {
+        private readonly HttpClient _http;
+
+        public string Station { get; }
+        public Uri BaseAddress => _http.BaseAddress;
+        public string Role { get; private set; }
+        public string DisplayName { get; private set; }
+
+        public Api(string serverUrl, string station)
+        {
+            Station = station;
+            _http = new HttpClient { BaseAddress = new Uri(serverUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) };
+            _http.DefaultRequestHeaders.Add("X-Station", station);
+        }
+
+        public async Task Login(string username, string pin)
+        {
+            var login = await Post<LoginResponse>("auth/login", new { username, pin, station = Station });
+            _http.DefaultRequestHeaders.Remove("Authorization");
+            _http.DefaultRequestHeaders.Add("Authorization", "Bearer " + login.Token);
+            Role = login.User.Role;
+            DisplayName = login.User.DisplayName;
+        }
+
+        public async Task Logout()
+        {
+            try { await Post<JObject>("auth/logout", new { }); }
+            catch (ApiException) { }        // the token expires by itself
+        }
+
+        public Task<T> Get<T>(string path) => Send<T>(HttpMethod.Get, path, null);
+        public Task<T> Post<T>(string path, object body) => Send<T>(HttpMethod.Post, path, body);
+        public Task<T> Put<T>(string path, object body) => Send<T>(HttpMethod.Put, path, body);
+        public Task<T> Patch<T>(string path, object body) => Send<T>(new HttpMethod("PATCH"), path, body);
+
+        private async Task<T> Send<T>(HttpMethod method, string path, object body)
+        {
+            var request = new HttpRequestMessage(method, "api/v1/" + path);
+            if (body != null)
+                request.Content = new StringContent(JsonConvert.SerializeObject(body), Encoding.UTF8, "application/json");
+
+            HttpResponseMessage response;
+            string text;
+            try
+            {
+                response = await _http.SendAsync(request);
+                text = await response.Content.ReadAsStringAsync();
+            }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
+            {
+                throw new ApiException(0, "Cannot reach the service. Nothing was saved unless you saw a confirmation.");
+            }
+
+            var settings = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
+            if (!response.IsSuccessStatusCode)
+            {
+                ErrorResponse error = null;
+                try { error = JsonConvert.DeserializeObject<ErrorResponse>(text, settings); }
+                catch (JsonException) { }
+                throw new ApiException((int)response.StatusCode, error?.Error ?? response.ReasonPhrase, error?.Code);
+            }
+            return string.IsNullOrEmpty(text) ? default : JsonConvert.DeserializeObject<T>(text, settings);
+        }
+
+        public async Task<bool> Ping()
+        {
+            try { return (await _http.GetAsync("healthz")).IsSuccessStatusCode; }
+            catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException) { return false; }
+        }
+
+        public void Dispose() => _http.Dispose();
     }
 }

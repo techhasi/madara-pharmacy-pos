@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Madara.Client
@@ -10,7 +11,8 @@ namespace Madara.Client
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new LoginForm());
+            Application.ThreadException += (s, e) => Ui.Error("Something went wrong: " + e.Exception.Message);
+            Application.Run(new LoginForm(ClientConfig.Load()));
         }
     }
 }
