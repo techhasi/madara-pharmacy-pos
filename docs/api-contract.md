@@ -1,0 +1,229 @@
+# Madara Pharmacy POS - HTTP API Contract (Release 1)
+
+Base URL: `http://127.0.0.1:5100/api/v1`
+Transport: HTTP/JSON. Service is loopback-only on the main PC; counters reach it on LAN via the configured service address.
+Auth: Bearer token in `Authorization: Bearer <token>` header. Tokens are issued by `POST /auth/login`, held in-process on the service, and expire with the user's shift or after 12 h idle.
+Money: all `_cents` fields are `INTEGER` (LKR x 100). Percent fields are basis points (`2000` = 20.00%).
+Timestamps: ISO-8601 UTC strings, e.g. `2026-12-30T07:15:21.123Z`.
+Common errors: `400` validation, `401` missing/invalid token, `403` role denied, `404` not found, `409` concurrency/stock conflict, `422` business rule violation, `500` internal.
+
+---
+
+## 1. Auth
+
+### POST /auth/login
+- Role: public
+- Request: `{ username: string, pin: string, station: string }`
+- Response 200: `{ token: string, user: { id: int, username: string, display_name: string, role: string }, shift_id: int|null, expires_at: string }`
+- Errors: 400 invalid body, 401 bad credentials, 403 inactive user.
+
+### POST /auth/logout
+- Role: any authenticated
+- Request: `{}`
+- Response 204: empty
+- Errors: 401.
+
+---
+
+## 2. Items
+
+### GET /items/search
+- Role: assistant | preparer | cashier | pharmacist | owner
+- Query: `q: string (code|barcode|name|generic), limit: int=25, offset: int=0, include_cost: bool=false`
+- Response 200: `{ total: int, items: [{ id, code, name, generic_name, manufacturer, rack_location, pack_size, unit_name, is_schedule3, selling_price_cents, wholesale_price_cents, on_hand_qty, nearest_expiry: string|null, cost_cents?: int }] }`
+- `cost_cents` is included only when `include_cost=true` AND role in (cashier, pharmacist, owner). Assistants always get it stripped (role enforcement).
+- Errors: 400, 401, 403.
+
+### GET /items/{id}
+- Role: assistant+ (cost stripped for assistant)
+- Response 200: full item record, current `item_prices`, categories, barcodes.
+- Errors: 401, 403, 404.
+
+### GET /items/{id}/batches
+- Role: assistant | preparer | cashier | pharmacist | owner
+- Query: `include_expired: bool=false`
+- Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, cost_cents?: int }] }`
+- `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` hidden for assistant.
+- Errors: 401, 403, 404.
+
+---
+
+## 3. Slips
+
+### POST /slips
+- Role: assistant | preparer | cashier
+- Request: `{ prescription_id: int|null, lines: [{ item_id: int, batch_id: int, qty: int, unit_price_cents: int }] }`
+- Response 201: `{ id, slip_no, status, expires_at, lines: [...] }`
+- Behaviour: opens `BEGIN IMMEDIATE`, inserts slip + lines, inserts `stock_reservations` per line, returns slip_no (barcode).
+- Errors: 400, 401, 403, 409 (stock insufficient after re-check), 422 (expired batch).
+
+### GET /slips/{id}
+- Role: assistant+
+- Response 200: slip + lines + reservation status.
+- Errors: 401, 404.
+
+### GET /slips?status=open&cashier=unassigned
+- Role: cashier | owner
+- Response 200: `{ slips: [...] }`
+
+### POST /slips/{id}/cancel
+- Role: preparer | cashier | owner
+- Request: `{ reason: string }`
+- Response 200: `{ status: "cancelled" }`
+- Side effect: releases reservations.
+- Errors: 401, 403, 404, 409 (already paid).
+
+### POST /internal/slips/expire (background worker, loopback-only)
+- Role: service-internal (no bearer; refused from non-loopback)
+- Request: `{}`
+- Response 200: `{ expired_count: int }`
+- Marks `open` slips with `expires_at < now()` as `expired` and releases reservations.
+
+---
+
+## 4. Bills
+
+### POST /bills
+- Role: cashier | owner
+- Request: `{ slip_id: int, type: string, discount_type: string, discount_value: int, discount_reason?: string, payments: [{ method: string, amount_cents: int, reference?: string, card_last4?: string }] }`
+- Response 201: `{ id, bill_no, status: "paid", gross_cents, net_cents, change_cents, paid_at }`
+- Behaviour: `BEGIN IMMEDIATE`; re-validates reservations, decrements `batches.remaining_qty`, deletes reservations, inserts bill + lines + payments, marks slip `paid`.
+- Errors: 400, 401, 403, 409 (slip not open / stock race), 422 (sum(payments) < net).
+
+### POST /bills/{id}/dispense
+- Role: pharmacist | owner
+- Request: `{ notes?: string }`
+- Response 200: `{ id, status: "dispensed", dispensed_at, pharmacist_id }`
+- Errors: 401, 403, 404, 409 (not in `paid` state).
+
+### POST /bills/{id}/cancel
+- Role: owner
+- Request: `{ reason: string, return_to_stock: bool }`
+- Response 200: `{ bill: {...}, credit_note: { id, cn_no, total_cents } }`
+- Rule: only within 24 h of `paid_at`; creates credit note; if `return_to_stock=true`, increments batches.
+- Errors: 401, 403, 404, 409 (outside 24 h window → 422).
+
+### GET /bills/{id}
+- Role: cashier | pharmacist | owner
+- Response 200: bill + lines + payments. Pharmacist response omits `cost_cents` derived fields.
+
+---
+
+## 5. Credit notes
+
+### POST /credit-notes
+- Role: cashier | owner
+- Request: `{ original_bill_id: int|null, reason: string, lines: [{ item_id, batch_id?, qty, unit_price_cents, return_stock: bool }] }`
+- Response 201: `{ id, cn_no, total_cents, status: "open" }`
+- Errors: 400, 401, 403, 404, 422.
+
+---
+
+## 6. GRN
+
+### POST /grns
+- Role: preparer | owner
+- Request: `{ supplier_id, invoice_no, invoice_date, lines: [{ item_id, batch_no, expiry_date, ordered_qty, received_qty, free_qty, unit_cost_cents, selling_price_cents, wholesale_price_cents }] }`
+- Response 201: `{ id, status: "pending" }` (stock not yet added)
+- Errors: 400, 401, 403.
+
+### POST /grns/{id}/confirm
+- Role: preparer | owner
+- Request: `{}`
+- Response 200: `{ id, status: "confirmed", batches_created: int }`
+- Side effect: creates/updates `batches`, inserts new `item_prices` row per line.
+- Errors: 401, 403, 404, 409 (already confirmed).
+
+---
+
+## 7. Shifts
+
+### POST /shifts/open
+- Role: cashier | pharmacist | owner
+- Request: `{ opening_cash_cents: int, notes?: string }`
+- Response 201: `{ id, opened_at }`
+- Errors: 401, 403, 409 (shift already open for this user).
+
+### POST /shifts/{id}/close
+- Role: cashier | owner (must be the opener or owner)
+- Request: `{ counted_cash_cents: int, notes?: string }`
+- Response 200: `{ id, expected_cash_cents, counted_cash_cents, variance_cents, closed_at }`
+- Errors: 401, 403, 404, 409 (already closed).
+
+### GET /shifts/current
+- Role: any authenticated
+- Response 200: `{ id, opened_by, opened_at, opening_cash_cents, bills_count, bills_net_cents }` or `{ current: null }`.
+
+---
+
+## 8. Settings
+
+### GET /settings
+- Role: owner
+- Response 200: `{ settings: [{ key, value, updated_at, updated_by }] }`
+
+### PUT /settings/{key}
+- Role: owner
+- Request: `{ value: string }`
+- Response 200: `{ key, value, updated_at }`
+- Audit: writes before/after to `audit_log`.
+- Errors: 400, 401, 403, 404.
+
+---
+
+## 9. Users
+
+### GET /users
+- Role: owner
+- Response 200: `{ users: [{ id, username, display_name, role, active, created_at }] }`
+
+### POST /users
+- Role: owner
+- Request: `{ username, display_name, pin, role }`
+- Response 201: `{ id, username, display_name, role, active }`
+- Errors: 400, 401, 403, 409 (username taken).
+
+### PATCH /users/{id}
+- Role: owner
+- Request: `{ display_name?, pin?, role?, active? }`
+- Response 200: user record.
+- Errors: 400, 401, 403, 404.
+
+---
+
+## 10. Prescriptions
+
+### POST /prescriptions
+- Role: assistant | preparer | pharmacist | owner
+- Request: `{ patient_name: string, patient_age?: int, doctor_name?: string, slmc_no?: string, notes?: string, lines: [{ item_id, dose, duration_days, instructions }] }`
+- Response 201: `{ id, created_at }`
+- Behaviour: service encrypts `patient_name` and `notes` with AES-256-GCM using the data key; stores ciphertext in `_enc` columns.
+- Errors: 400, 401, 403.
+
+### GET /prescriptions/{id}
+- Role: pharmacist | owner (decrypts and returns plaintext)
+- Response 200: full prescription + lines.
+- Errors: 401, 403, 404.
+
+---
+
+## 11. Reports (read-only)
+
+### GET /reports/daily-summary?date=YYYY-MM-DD
+- Role: owner
+- Response 200: `{ date, bills_count, gross_cents, discount_cents, net_cents, by_payment_method: [{ method, amount_cents }], returns_cents }`
+
+### GET /reports/cashier-summary?shift_id=int
+- Role: cashier (own shift) | owner (any)
+- Response 200: `{ shift_id, cashier, bills_count, gross_cents, net_cents, cash_in_cents, card_in_cents, variance_cents }`
+
+### GET /reports/expiring-batches?within_days=int
+- Role: preparer | pharmacist | owner
+- Response 200: `{ batches: [{ item_id, item_name, batch_no, expiry_date, remaining_qty, days_to_expiry }] }`
+
+---
+
+## Concurrency & conflict rules
+- All stock-mutating writes (`POST /slips`, `POST /bills`, `POST /slips/{id}/cancel`, `POST /grns/{id}/confirm`, `POST /credit-notes`, `POST /bills/{id}/cancel`) run inside `BEGIN IMMEDIATE`.
+- If a concurrent writer holds the lock, the service retries up to 3 times with 50 ms backoff before returning `409`.
+- Clients MUST retry `409` only once and surface a user-visible message.
