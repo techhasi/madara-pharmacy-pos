@@ -1,136 +1,110 @@
 using System;
-using System.Data;
 using System.Data.SQLite;
+using System.Linq;
 using Madara.Shared;
 
 namespace Madara.Service.Handlers
 {
     public static class ShiftHandler
     {
+        /// <summary>
+        /// Opening float + cash taken (less change given) + paid in - paid out - petty - expense.
+        /// A cancelled bill stays in: the customer holds a credit note, so no cash left the drawer.
+        /// Record a cash refund as a paid_out movement.
+        /// </summary>
+        private static long ExpectedCash(SQLiteConnection conn, long shiftId) => conn.Long(@"
+            SELECT s.opening_cash_cents
+              + COALESCE((SELECT SUM(p.amount_cents) FROM bill_payments p JOIN bills b ON b.id=p.bill_id
+                           WHERE b.shift_id=s.id AND p.method='cash'),0)
+              - COALESCE((SELECT SUM(b.change_cents) FROM bills b WHERE b.shift_id=s.id),0)
+              + COALESCE((SELECT SUM(CASE WHEN type='paid_in' THEN amount_cents ELSE -amount_cents END)
+                            FROM cash_movements WHERE shift_id=s.id),0)
+            FROM shifts s WHERE s.id=@id", ("@id", shiftId));
+
         // ── POST /api/v1/shifts/open ─────────────────────────────────────────
         public static object Open(RequestContext rc)
         {
-            var info = rc.Auth("cashier","pharmacist","owner");
-            var req  = rc.Body<OpenShiftRequest>();
-            if (req == null) throw new HttpException(400, "body required");
+            var info = rc.Auth("cashier", "pharmacist", "owner");
+            var req = rc.Required<OpenShiftRequest>();
+            if (req.OpeningCashCents < 0) throw new HttpException(400, "opening cash cannot be negative");
 
             using (var conn = Db.Open())
             {
-                bool conflict = false;
-                long shiftId  = 0;
-                string openedAt = null;
-
-                Db.WithImmediate(conn, tx =>
+                long id = 0;
+                Db.WithImmediate(conn, () =>
                 {
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL LIMIT 1";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
-                        if (cmd.ExecuteScalar() != null) { conflict = true; return; }
-                    }
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO shifts(opened_by,opening_cash_cents,notes)
-                                            VALUES(@u,@c,@n); SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@c", req.OpeningCashCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@n", (object)req.Notes ?? DBNull.Value));
-                        shiftId = (long)cmd.ExecuteScalar();
-                    }
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT opened_at FROM shifts WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", shiftId));
-                        openedAt = (string)cmd.ExecuteScalar();
-                    }
+                    if (conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId)) != null)
+                        throw new HttpException(409, "shift already open");
+                    id = conn.Insert("INSERT INTO shifts(opened_by,opening_cash_cents,notes) VALUES(@u,@c,@n)",
+                        ("@u", info.UserId), ("@c", req.OpeningCashCents), ("@n", req.Notes));
+                    Audit.Write(conn, info.UserId, "shift_open", "shift", id, after: new { req.OpeningCashCents });
                 });
-
-                if (conflict) throw new HttpException(409, "shift already open");
-                return new { id = shiftId, opened_at = openedAt };
+                return new { id, opened_at = conn.Text("SELECT opened_at FROM shifts WHERE id=@id", ("@id", id)) };
             }
+        }
+
+        // ── POST /api/v1/shifts/{id}/cash-movements ──────────────────────────
+        public static object AddCashMovement(RequestContext rc)
+        {
+            var info = rc.Auth("cashier", "owner");
+            int shiftId = rc.RouteId();
+            var req = rc.Required<CashMovementRequest>();
+            if (!new[] { "paid_in", "paid_out", "petty", "expense" }.Contains(req.Type)) throw new HttpException(400, "unknown movement type");
+            if (req.AmountCents <= 0) throw new HttpException(400, "amount must be positive");
+            if (string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
+
+            using (var conn = Db.Open())
+            {
+                long id = 0;
+                Db.WithImmediate(conn, () =>
+                {
+                    RequireOpenShift(conn, shiftId, info);
+                    id = conn.Insert("INSERT INTO cash_movements(shift_id,type,amount_cents,reason,by_user_id) VALUES(@s,@t,@a,@r,@u)",
+                        ("@s", shiftId), ("@t", req.Type), ("@a", req.AmountCents), ("@r", req.Reason.Trim()), ("@u", info.UserId));
+                    Audit.Write(conn, info.UserId, "cash_movement", "shift", shiftId, after: new { req.Type, req.AmountCents, req.Reason });
+                });
+                return new { id };
+            }
+        }
+
+        private static void RequireOpenShift(SQLiteConnection conn, int shiftId, TokenInfo info)
+        {
+            var shift = conn.Rows("SELECT opened_by, closed_at FROM shifts WHERE id=@id",
+                r => new { OpenedBy = r.Int(0), Closed = r.Str(1) != null }, ("@id", shiftId)).FirstOrDefault()
+                ?? throw new HttpException(404, "shift not found");
+            if (info.Role != "owner" && shift.OpenedBy != info.UserId) throw new HttpException(403, "forbidden");
+            if (shift.Closed) throw new HttpException(409, "shift already closed");
         }
 
         // ── POST /api/v1/shifts/{id}/close ───────────────────────────────────
         public static object Close(RequestContext rc)
         {
-            var info = rc.Auth("cashier","owner");
-            int id   = rc.RouteId();
-            var req  = rc.Body<CloseShiftRequest>();
+            var info = rc.Auth("cashier", "owner");
+            int id = rc.RouteId();
+            var req = rc.Required<CloseShiftRequest>();
+            if (req.CountedCashCents < 0) throw new HttpException(400, "counted cash cannot be negative");
 
             using (var conn = Db.Open())
             {
-                bool conflict = false;
                 object result = null;
-
-                Db.WithImmediate(conn, tx =>
+                Db.WithImmediate(conn, () =>
                 {
-                    int openedBy; string closedAt;
-                    using (var cmd = conn.CreateCommand())
+                    RequireOpenShift(conn, id, info);
+                    long expected = ExpectedCash(conn, id);
+                    long variance = req.CountedCashCents - expected;
+                    string note = req.Notes?.Trim() ?? "";
+                    if (variance != 0) note = $"{note} variance_cents={variance}".Trim();
+                    conn.Exec(@"UPDATE shifts SET closed_at=datetime('now'), closed_by=@u, counted_cash_cents=@c,
+                                  expected_cash_cents=@e, variance_cents=@v, notes=TRIM(COALESCE(notes,'')||' '||@n)
+                                WHERE id=@id",
+                        ("@u", info.UserId), ("@c", req.CountedCashCents), ("@e", expected), ("@v", variance), ("@n", note), ("@id", id));
+                    Audit.Write(conn, info.UserId, "shift_close", "shift", id, after: new { expected, counted = req.CountedCashCents, variance });
+                    result = new
                     {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT opened_by, closed_at FROM shifts WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        using (var r = cmd.ExecuteReader())
-                        {
-                            if (!r.Read()) throw new HttpException(404, "shift not found");
-                            openedBy = r.GetInt32(0);
-                            closedAt = r.IsDBNull(1) ? null : r.GetString(1);
-                        }
-                    }
-                    if (closedAt != null) { conflict = true; return; }
-                    if (info.Role != "owner" && openedBy != info.UserId)
-                        throw new HttpException(403, "forbidden");
-
-                    // expected = opening + cash payments for this shift
-                    long expectedCash;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"SELECT s.opening_cash_cents +
-                                            COALESCE((SELECT SUM(bp.amount_cents)
-                                                      FROM bill_payments bp
-                                                      JOIN bills b ON b.id=bp.bill_id
-                                                      WHERE b.shift_id=@id AND bp.method='cash' AND b.status IN ('paid','dispensed')),0)
-                                            FROM shifts s WHERE s.id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        expectedCash = Convert.ToInt64(cmd.ExecuteScalar());
-                    }
-                    long varianceCents = req.CountedCashCents - expectedCash;
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"UPDATE shifts SET closed_at=datetime('now'),closed_by=@cb,
-                                            counted_cash_cents=@cc, expected_cash_cents=@ec, variance_cents=@vc,
-                                            notes=COALESCE(notes,'')||@n
-                                            WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@cb", info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@cc", req.CountedCashCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@ec", expectedCash));
-                        cmd.Parameters.Add(new SQLiteParameter("@vc", varianceCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@n",  string.IsNullOrEmpty(req.Notes) ? "" : " " + req.Notes));
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    string closedAtVal;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT closed_at FROM shifts WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        closedAtVal = (string)cmd.ExecuteScalar();
-                    }
-
-                    result = new { id, expected_cash_cents=expectedCash, counted_cash_cents=req.CountedCashCents,
-                        variance_cents=varianceCents, closed_at=closedAtVal };
+                        id, expected_cash_cents = expected, counted_cash_cents = req.CountedCashCents, variance_cents = variance,
+                        closed_at = conn.Text("SELECT closed_at FROM shifts WHERE id=@id", ("@id", id))
+                    };
                 });
-
-                if (conflict) throw new HttpException(409, "shift already closed");
                 return result;
             }
         }
@@ -138,25 +112,22 @@ namespace Madara.Service.Handlers
         // ── GET /api/v1/shifts/current ───────────────────────────────────────
         public static object Current(RequestContext rc)
         {
-            var info = rc.Auth("assistant","preparer","cashier","pharmacist","owner");
+            var info = rc.Auth();
             using (var conn = Db.Open())
             {
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = @"SELECT s.id, s.opened_by, s.opened_at, s.opening_cash_cents,
-                                               COUNT(b.id) AS bills_count, COALESCE(SUM(b.net_cents),0) AS bills_net
-                                        FROM shifts s
-                                        LEFT JOIN bills b ON b.shift_id=s.id AND b.status IN ('paid','dispensed')
-                                        WHERE s.opened_by=@u AND s.closed_at IS NULL
-                                        GROUP BY s.id LIMIT 1";
-                    cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
-                    using (var r = cmd.ExecuteReader())
+                var shift = conn.Rows(@"
+                    SELECT s.id, s.opened_by, s.opened_at, s.opening_cash_cents,
+                           COUNT(b.id), COALESCE(SUM(b.net_cents),0)
+                    FROM shifts s
+                    LEFT JOIN bills b ON b.shift_id=s.id AND b.status IN ('paid','dispensed')
+                    WHERE s.opened_by=@u AND s.closed_at IS NULL
+                    GROUP BY s.id",
+                    r => (object)new
                     {
-                        if (!r.Read()) return new { current = (object)null };
-                        return new { id=r.GetInt32(0), opened_by=r.GetInt32(1), opened_at=r.GetString(2),
-                            opening_cash_cents=r.GetInt64(3), bills_count=r.GetInt32(4), bills_net_cents=r.GetInt64(5) };
-                    }
-                }
+                        id = r.Int(0), opened_by = r.Int(1), opened_at = r.Str(2), opening_cash_cents = r.Num(3),
+                        bills_count = r.Int(4), bills_net_cents = r.Num(5)
+                    }, ("@u", info.UserId)).FirstOrDefault();
+                return shift ?? new { current = (object)null };
             }
         }
     }

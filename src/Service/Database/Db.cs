@@ -1,178 +1,212 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
-using System.IO;
 using System.Data.SQLite;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Text;
 
 namespace Madara.Service
 {
-    /// <summary>
-    /// Single shared connection factory + migration runner.
-    /// Open one connection per request; pass it into handler methods.
-    /// </summary>
+    /// <summary>Connection factory, migration runner and small query helpers.</summary>
     public static class Db
     {
         private static string _connStr;
 
         public static void Init(string dbPath)
         {
-            _connStr = $"Data Source={dbPath};Version=3;Foreign Keys=True;";
-            ApplyMigrations(dbPath);
+            _connStr = new SQLiteConnectionStringBuilder
+            {
+                DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 5,
+                JournalMode = SQLiteJournalModeEnum.Wal, SyncMode = SynchronizationModes.Full
+            }.ToString();
+            Migrate();
         }
 
         public static SQLiteConnection Open()
         {
             var conn = new SQLiteConnection(_connStr);
             conn.Open();
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = @"
-                    PRAGMA journal_mode=WAL;
-                    PRAGMA synchronous=FULL;
-                    PRAGMA foreign_keys=ON;
-                    PRAGMA cache_size=-8000;
-                    PRAGMA temp_store=MEMORY;";
-                cmd.ExecuteNonQuery();
-            }
             return conn;
         }
 
-        // ── immediate transaction with 3-retry on SQLITE_BUSY (5 = SQLITE_BUSY) ──
-        public static void WithImmediate(SQLiteConnection conn, Action<SQLiteTransaction> body)
+        /// <summary>
+        /// Runs body inside BEGIN IMMEDIATE (System.Data.SQLite maps Serializable to an immediate lock).
+        /// Retries 3 times when the database is busy, then reports 409. Any exception rolls back.
+        /// </summary>
+        public static void WithImmediate(SQLiteConnection conn, Action body)
         {
             const int maxRetries = 3;
-            const int retryMs    = 50;
-            for (int attempt = 0; attempt <= maxRetries; attempt++)
+            for (int attempt = 0; ; attempt++)
             {
                 try
                 {
                     using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
                     {
-                        body(tx);
+                        body();
                         tx.Commit();
                         return;
                     }
                 }
-                catch (SQLiteException ex) when (ex.ErrorCode == 5 && attempt < maxRetries)
+                catch (SQLiteException ex) when (ex.ResultCode == SQLiteErrorCode.Busy || ex.ResultCode == SQLiteErrorCode.Locked)
                 {
-                    System.Threading.Thread.Sleep(retryMs);
+                    if (attempt >= maxRetries) throw new HttpException(409, "database busy, try again", "busy");
+                    System.Threading.Thread.Sleep(50);
                 }
             }
         }
+
+        // ── query helpers (commands on a connection join its open transaction) ──
+        private static SQLiteCommand Command(SQLiteConnection conn, string sql, (string, object)[] args)
+        {
+            var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (name, value) in args)
+                cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+            return cmd;
+        }
+
+        public static int Exec(this SQLiteConnection conn, string sql, params (string, object)[] args)
+        {
+            using (var cmd = Command(conn, sql, args)) return cmd.ExecuteNonQuery();
+        }
+
+        public static long Insert(this SQLiteConnection conn, string sql, params (string, object)[] args)
+        {
+            using (var cmd = Command(conn, sql, args))
+            {
+                cmd.ExecuteNonQuery();
+                return conn.LastInsertRowId;
+            }
+        }
+
+        /// <summary>First column of the first row, or null.</summary>
+        public static object Scalar(this SQLiteConnection conn, string sql, params (string, object)[] args)
+        {
+            using (var cmd = Command(conn, sql, args))
+            {
+                var v = cmd.ExecuteScalar();
+                return v == DBNull.Value ? null : v;
+            }
+        }
+
+        public static long Long(this SQLiteConnection conn, string sql, params (string, object)[] args)
+            => Convert.ToInt64(conn.Scalar(sql, args) ?? 0L, CultureInfo.InvariantCulture);
+
+        public static string Text(this SQLiteConnection conn, string sql, params (string, object)[] args)
+            => conn.Scalar(sql, args)?.ToString();
+
+        public static List<T> Rows<T>(this SQLiteConnection conn, string sql, Func<IDataRecord, T> map, params (string, object)[] args)
+        {
+            var list = new List<T>();
+            using (var cmd = Command(conn, sql, args))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) list.Add(map(r));
+            return list;
+        }
+
+        public static string Str(this IDataRecord r, int i) => r.IsDBNull(i) ? null : Convert.ToString(r.GetValue(i), CultureInfo.InvariantCulture);
+        public static long   Num(this IDataRecord r, int i) => r.IsDBNull(i) ? 0 : Convert.ToInt64(r.GetValue(i), CultureInfo.InvariantCulture);
+        public static int    Int(this IDataRecord r, int i) => checked((int)r.Num(i));
+
+        /// <summary>Shop-local calendar date (the main PC clock), used for expiry and daily reports.</summary>
+        public static string Today => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        public static string GetSetting(SQLiteConnection conn, string key, string fallback = "")
+            => conn.Text("SELECT value FROM settings WHERE key=@k", ("@k", key)) ?? fallback;
+
+        public static int GetIntSetting(SQLiteConnection conn, string key, int fallback)
+            => int.TryParse(GetSetting(conn, key), out var v) ? v : fallback;
 
         // ── migrations ───────────────────────────────────────────────────────
-        private static void ApplyMigrations(string dbPath)
+        private static void Migrate()
         {
-            // Find schema.sql relative to service EXE
-            string dir    = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string schema = Path.Combine(dir, "schema.sql");
-            if (!File.Exists(schema))
+            using (var conn = Open())
             {
-                // dev: walk up to repo root (net48 BaseDirectory has trailing slash; trim it first)
-                string cur = dir;
-                for (int i = 0; i < 8; i++)
+                if (conn.Long("PRAGMA user_version") == 0)
                 {
-                    string candidate = Path.Combine(cur, "docs", "schema.sql");
-                    if (File.Exists(candidate)) { schema = candidate; break; }
-                    string parent = Path.GetDirectoryName(cur);
-                    if (parent == null || parent == cur) break;
-                    cur = parent;
-                }
-            }
-
-            using (var conn = new SQLiteConnection(_connStr))
-            {
-                conn.Open();
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "PRAGMA user_version";
-                    long version = (long)cmd.ExecuteScalar();
-                    if (version == 0 && File.Exists(schema))
+                    string sql = ReadSchema();
+                    using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
                     {
-                        string sql = File.ReadAllText(schema);
                         foreach (string stmt in SplitSql(sql))
                         {
-                            string trimmed = stmt.Trim();
-                            if (string.IsNullOrWhiteSpace(trimmed)) continue;
-                            cmd.CommandText = trimmed;
-                            cmd.ExecuteNonQuery();
+                            // journal/sync pragmas cannot run inside a transaction; the connection string sets them
+                            if (stmt.StartsWith("PRAGMA", StringComparison.OrdinalIgnoreCase)) continue;
+                            conn.Exec(stmt);
                         }
-                        cmd.CommandText = "PRAGMA user_version = 1";
-                        cmd.ExecuteNonQuery();
-                        SeedSettings(conn);
+                        conn.Exec("PRAGMA user_version = 1");
+                        tx.Commit();
                     }
                 }
+                SeedSettings(conn);
             }
         }
 
-        // Split SQL on semicolons while respecting TRIGGER BEGIN...END blocks
-        private static System.Collections.Generic.IEnumerable<string> SplitSql(string sql)
+        private static string ReadSchema()
         {
-            int depth = 0;
-            var stmt  = new System.Text.StringBuilder();
-            int i     = 0;
-            while (i < sql.Length)
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("schema.sql"))
             {
-                // skip line comments (do NOT accumulate them into stmt)
-                if (i + 1 < sql.Length && sql[i] == '-' && sql[i+1] == '-')
+                if (s == null) throw new InvalidOperationException("schema.sql is not embedded in the service");
+                using (var reader = new StreamReader(s)) return reader.ReadToEnd();
+            }
+        }
+
+        /// <summary>Splits on semicolons outside line comments, string literals and trigger BEGIN...END blocks.</summary>
+        internal static IEnumerable<string> SplitSql(string sql)
+        {
+            var stmt = new StringBuilder();
+            var word = new StringBuilder();
+            int depth = 0;
+            bool quoted = false;
+
+            for (int i = 0; i < sql.Length; i++)
+            {
+                char c = sql[i];
+                if (!quoted && c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
                 {
                     while (i < sql.Length && sql[i] != '\n') i++;
+                    stmt.Append('\n');
                     continue;
                 }
-                // track BEGIN / END for TRIGGER bodies
-                if (i + 5 <= sql.Length && sql.Substring(i, 5).Equals("BEGIN", StringComparison.OrdinalIgnoreCase)
-                    && (i == 0 || !char.IsLetterOrDigit(sql[i-1])))
-                    depth++;
-                else if (i + 3 <= sql.Length && sql.Substring(i, 3).Equals("END", StringComparison.OrdinalIgnoreCase)
-                    && (i == 0 || !char.IsLetterOrDigit(sql[i-1]))
-                    && (i + 3 >= sql.Length || !char.IsLetterOrDigit(sql[i+3])))
-                    depth = Math.Max(0, depth - 1);
+                if (c == '\'') quoted = !quoted;
 
-                if (sql[i] == ';' && depth == 0)
+                if (!quoted && (char.IsLetterOrDigit(c) || c == '_')) word.Append(c);
+                else
                 {
-                    string s = stmt.ToString().Trim();
+                    string w = word.ToString().ToUpperInvariant();
+                    if (w == "BEGIN" || w == "CASE") depth++;
+                    else if (w == "END") depth = Math.Max(0, depth - 1);
+                    word.Clear();
+                }
+
+                if (!quoted && c == ';' && depth == 0)
+                {
+                    var s = stmt.ToString().Trim();
                     if (s.Length > 0) yield return s;
                     stmt.Clear();
-                    i++;
-                    continue;
                 }
-                stmt.Append(sql[i]); i++;
+                else stmt.Append(c);
             }
-            string last = stmt.ToString().Trim();
+            var last = stmt.ToString().Trim();
             if (last.Length > 0) yield return last;
         }
 
         private static void SeedSettings(SQLiteConnection conn)
         {
-            string[][] defaults = {
-                new[] { "slip_expiry_minutes",   "30"  },
-                new[] { "expiry_alert_days",      "30"  },
-                new[] { "receipt_header",         "Madara Pharmacy" },
-                new[] { "receipt_footer",         "Thank you for your visit" },
-                new[] { "max_discount_pct_bps",   "500" },   // 5%
-                new[] { "require_rx_for_schedule3","1"  },
+            var defaults = new[]
+            {
+                ("slip_expiry_minutes", "30"),
+                ("expiry_alert_days", "30"),
+                ("receipt_header", "Madara Pharmacy"),
+                ("receipt_footer", "Thank you for your visit"),
+                ("max_discount_pct_bps", "500"),            // used when an item has no own limit
+                ("require_rx_for_schedule3", "1"),
+                ("assistant_can_create_credit_notes", "0"),
+                ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)
             };
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,NULL)";
-                var pk = new SQLiteParameter("@k", DbType.String); cmd.Parameters.Add(pk);
-                var pv = new SQLiteParameter("@v", DbType.String); cmd.Parameters.Add(pv);
-                foreach (var row in defaults)
-                {
-                    pk.Value = row[0]; pv.Value = row[1];
-                    cmd.ExecuteNonQuery();
-                }
-            }
-        }
-
-        public static string GetSetting(SQLiteConnection conn, string key, string fallback = "")
-        {
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "SELECT value FROM settings WHERE key=@k";
-                cmd.Parameters.Add(new SQLiteParameter("@k", key));
-                var v = cmd.ExecuteScalar();
-                return v == null || v == DBNull.Value ? fallback : (string)v;
-            }
+            foreach (var (k, v) in defaults)
+                conn.Exec("INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,NULL)", ("@k", k), ("@v", v));
         }
     }
 }

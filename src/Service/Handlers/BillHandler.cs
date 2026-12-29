@@ -1,293 +1,168 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Data.SQLite;
+using System.Linq;
+using System.Text.RegularExpressions;
 using Madara.Shared;
-using Newtonsoft.Json;
 
 namespace Madara.Service.Handlers
 {
     public static class BillHandler
     {
+        private static readonly HashSet<string> Methods = new HashSet<string>
+            { "cash", "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
+
         // ── POST /api/v1/bills ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
-            var info = rc.Auth("cashier","owner");
-            var req  = rc.Body<CreateBillRequest>();
-            if (req == null) throw new HttpException(400, "body required");
-            if (req.Payments == null || req.Payments.Count == 0) throw new HttpException(400, "payments required");
+            var info = rc.Auth("cashier", "owner");
+            var req = rc.Required<CreateBillRequest>();
+            Validate(req);
 
             using (var conn = Db.Open())
             {
-                BillResponse result = null;
-                bool conflict = false;
-
-                Db.WithImmediate(conn, tx =>
+                // outside the transaction: a wrong owner PIN must stay recorded
+                UserRecord approver = null;
+                if (!string.IsNullOrEmpty(req.OverridePin))
                 {
-                    // load slip
-                    string slipStatus;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT status FROM slips WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", req.SlipId));
-                        var v = cmd.ExecuteScalar();
-                        if (v == null) throw new HttpException(404, "slip not found");
-                        slipStatus = (string)v;
-                    }
-                    if (slipStatus != "open") { conflict = true; return; }
+                    approver = Credentials.Verify(conn, req.OverrideUsername?.Trim(), req.OverridePin, rc.Station);
+                    if (approver.Role != "owner") throw new HttpException(403, "only the owner can approve a discount");
+                }
 
-                    // load slip lines
-                    var lines = new List<(int LineId, int ItemId, int BatchId, int Qty, long UnitPrice)>();
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id,item_id,batch_id,qty,unit_price_cents FROM slip_lines WHERE slip_id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", req.SlipId));
-                        using (var r = cmd.ExecuteReader())
-                            while (r.Read())
-                                lines.Add((r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt64(4)));
-                    }
+                BillResponse result = null;
+                Db.WithImmediate(conn, () =>
+                {
+                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now'), prescription_id FROM slips WHERE id=@id",
+                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1, Prescription = r.Str(2) }, ("@id", req.SlipId))
+                        .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
+                    if (slip.Status != "open" || slip.Expired) throw new HttpException(409, "slip is not open or has expired");
 
-                    // check schedule3 items need a prescription
-                    if ("1" == Db.GetSetting(conn, "require_rx_for_schedule3", "1"))
+                    var lines = conn.Rows(@"
+                        SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,b.expiry_date,i.is_schedule3,
+                               COALESCE((SELECT allowed_discount_pct FROM item_prices WHERE item_id=l.item_id ORDER BY id DESC LIMIT 1),0)
+                        FROM slip_lines l JOIN batches b ON b.id=l.batch_id JOIN items i ON i.id=l.item_id
+                        WHERE l.slip_id=@id ORDER BY l.id",
+                        r => new
+                        {
+                            Id = r.Int(0), ItemId = r.Int(1), BatchId = r.Int(2), Qty = r.Int(3), Price = r.Num(4),
+                            Expiry = r.Str(5), Schedule3 = r.Int(6) == 1, DiscountLimit = r.Num(7)
+                        }, ("@id", req.SlipId));
+
+                    if (lines.Any(l => string.CompareOrdinal(l.Expiry, Db.Today) < 0))
+                        throw new HttpException(422, "expired batch");
+                    if (slip.Prescription == null && lines.Any(l => l.Schedule3) &&
+                        Db.GetSetting(conn, "require_rx_for_schedule3", "1") == "1")
+                        throw new HttpException(422, "prescription required for schedule III items", "prescription_required");
+
+                    long gross = lines.Sum(l => checked(l.Price * l.Qty));
+                    long discount = req.DiscountType == "percent" ? gross * req.DiscountValue / 10000
+                                  : req.DiscountType == "fixed" ? req.DiscountValue : 0;
+                    if (discount > gross) throw new HttpException(422, "discount is larger than the bill");
+                    long net = gross - discount;
+
+                    string reason = req.DiscountReason?.Trim();
+                    if (discount > 0)
                     {
-                        string prescId;
-                        using (var cmd = conn.CreateCommand())
+                        long fallback = Db.GetIntSetting(conn, "max_discount_pct_bps", 500);
+                        long limit = lines.Min(l => l.DiscountLimit > 0 ? l.DiscountLimit : fallback);
+                        if (discount * 10000 > limit * gross)
                         {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "SELECT prescription_id FROM slips WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@id", req.SlipId));
-                            var pv = cmd.ExecuteScalar();
-                            prescId = pv == null || pv == DBNull.Value ? null : pv.ToString();
-                        }
-                        if (prescId == null)
-                        {
-                            foreach (var l in lines)
-                            {
-                                using (var cmd = conn.CreateCommand())
-                                {
-                                    cmd.Transaction = tx;
-                                    cmd.CommandText = "SELECT is_schedule3 FROM items WHERE id=@id";
-                                    cmd.Parameters.Add(new SQLiteParameter("@id", l.ItemId));
-                                    var v = cmd.ExecuteScalar();
-                                    if (v != null && v != DBNull.Value && Convert.ToBoolean(v))
-                                        throw new HttpException(422, "prescription required for schedule III items");
-                                }
-                            }
+                            if (approver == null)
+                                throw new HttpException(422, $"discount above {limit / 100m:0.##}% needs owner approval", "discount_override_required");
+                            reason = $"{reason} [approved by {approver.Username}]".Trim();
                         }
                     }
 
-                    // re-validate reservations and stock
+                    long cash = req.Payments.Where(p => p.Method == "cash").Sum(p => p.AmountCents);
+                    long other = req.Payments.Where(p => p.Method != "cash").Sum(p => p.AmountCents);
+                    if (cash + other < net) throw new HttpException(422, "payment insufficient", "payment_insufficient");
+                    if (other > net) throw new HttpException(422, "non-cash payment exceeds the amount due", "overpaid");
+                    long change = cash + other - net;
+
+                    var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId));
+
+                    long billId = conn.Insert(@"
+                        INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,gross_cents,discount_type,
+                                          discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at)
+                        VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'))",
+                        ("@sl", req.SlipId), ("@ca", info.UserId), ("@sh", shift), ("@g", gross),
+                        ("@dt", discount == 0 ? "none" : req.DiscountType == "percent" ? "pct" : "amount"),
+                        ("@dv", discount == 0 ? 0 : req.DiscountValue), ("@dr", reason), ("@n", net), ("@p", cash + other), ("@c", change));
+                    string billNo = $"BL{billId:D6}";
+                    conn.Exec("UPDATE bills SET bill_no=@n WHERE id=@id", ("@n", billNo), ("@id", billId));
+
                     foreach (var l in lines)
                     {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"SELECT b.remaining_qty FROM batches b WHERE b.id=@bid";
-                            cmd.Parameters.Add(new SQLiteParameter("@bid", l.BatchId));
-                            var v = cmd.ExecuteScalar();
-                            if (v == null || Convert.ToInt32(v) < l.Qty) { conflict = true; return; }
-                        }
+                        conn.Exec(@"INSERT INTO bill_lines(bill_id,slip_line_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
+                                    VALUES(@b,@s,@i,@ba,@q,@u,@t)",
+                            ("@b", billId), ("@s", l.Id), ("@i", l.ItemId), ("@ba", l.BatchId), ("@q", l.Qty),
+                            ("@u", l.Price), ("@t", l.Price * l.Qty));
+                        if (conn.Exec("UPDATE batches SET remaining_qty=remaining_qty-@q WHERE id=@id AND remaining_qty>=@q",
+                                ("@q", l.Qty), ("@id", l.BatchId)) != 1)
+                            throw new HttpException(409, "insufficient stock");
                     }
 
-                    // compute gross and net
-                    long grossCents = 0;
-                    foreach (var l in lines) grossCents += l.UnitPrice * l.Qty;
-
-                    long discountCents = 0;
-                    if (!string.IsNullOrEmpty(req.DiscountType))
-                    {
-                        if (req.DiscountType == "percent")
-                            discountCents = grossCents * req.DiscountValue / 10000; // basis points
-                        else
-                            discountCents = req.DiscountValue;
-                    }
-                    long netCents = grossCents - discountCents;
-
-                    long paidCents = 0;
-                    foreach (var p in req.Payments) paidCents += p.AmountCents;
-                    if (paidCents < netCents) throw new HttpException(422, "payment insufficient");
-
-                    bool cashOnly = req.Payments.TrueForAll(p => p.Method == "cash");
-                    long changeCents = cashOnly ? Math.Max(0, paidCents - netCents) : 0;
-
-                    // find open shift for this cashier
-                    int? shiftId = null;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL LIMIT 1";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
-                        var v = cmd.ExecuteScalar();
-                        if (v != null && v != DBNull.Value) shiftId = Convert.ToInt32(v);
-                    }
-
-                    // map discount_type to schema enum ('none','pct','amount','loyalty')
-                    string discTypeDb = req.DiscountType == "percent" ? "pct"
-                                      : req.DiscountType == "fixed"   ? "amount"
-                                      : "none";
-                    // map bill type to schema enum
-                    string billTypeDb = req.Type == "wholesale" ? "wholesale" : "normal";
-
-                    // insert bill (bill_no is NOT NULL; use temp then update)
-                    long billId;
-                    string billNo;
-                    string tmpBillNo = "BL_T_" + Math.Abs(new Random().Next());
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,
-                                            gross_cents,discount_type,discount_value,discount_reason,
-                                            net_cents,paid_cents,change_cents,paid_at)
-                                            VALUES(@bn,@sl,@ca,@sh,@ty,'paid',@gr,@dt,@dv,@dr,@ne,@pa,@ch,datetime('now'));
-                                            SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@bn", tmpBillNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@sl", req.SlipId));
-                        cmd.Parameters.Add(new SQLiteParameter("@ca", info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@sh", (object)shiftId ?? DBNull.Value));
-                        cmd.Parameters.Add(new SQLiteParameter("@ty", billTypeDb));
-                        cmd.Parameters.Add(new SQLiteParameter("@gr", grossCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@dt", discTypeDb));
-                        cmd.Parameters.Add(new SQLiteParameter("@dv", req.DiscountValue));
-                        cmd.Parameters.Add(new SQLiteParameter("@dr", (object)req.DiscountReason ?? DBNull.Value));
-                        cmd.Parameters.Add(new SQLiteParameter("@ne", netCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@pa", paidCents));
-                        cmd.Parameters.Add(new SQLiteParameter("@ch", changeCents));
-                        billId = (long)cmd.ExecuteScalar();
-                    }
-                    billNo = $"BL{billId:D6}";
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE bills SET bill_no=@bn WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@bn", billNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@id", billId));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    // bill lines + decrement stock
-                    foreach (var l in lines)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO bill_lines(bill_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
-                                                VALUES(@b,@i,@ba,@q,@u,@t)";
-                            cmd.Parameters.Add(new SQLiteParameter("@b",  billId));
-                            cmd.Parameters.Add(new SQLiteParameter("@i",  l.ItemId));
-                            cmd.Parameters.Add(new SQLiteParameter("@ba", l.BatchId));
-                            cmd.Parameters.Add(new SQLiteParameter("@q",  l.Qty));
-                            cmd.Parameters.Add(new SQLiteParameter("@u",  l.UnitPrice));
-                            cmd.Parameters.Add(new SQLiteParameter("@t",  l.UnitPrice * l.Qty));
-                            cmd.ExecuteNonQuery();
-                        }
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE batches SET remaining_qty=remaining_qty-@q WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@q",  l.Qty));
-                            cmd.Parameters.Add(new SQLiteParameter("@id", l.BatchId));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-
-                    // payments
                     foreach (var p in req.Payments)
+                        conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4) VALUES(@b,@m,@a,@r,@c)",
+                            ("@b", billId), ("@m", p.Method), ("@a", p.AmountCents), ("@r", p.Reference), ("@c", p.CardLast4));
+
+                    SlipHandler.ReleaseReservations(conn, req.SlipId);
+                    conn.Exec("UPDATE slips SET status='paid' WHERE id=@id", ("@id", req.SlipId));
+                    Audit.Write(conn, info.UserId, "bill_create", "bill", billId,
+                        after: new { bill_no = billNo, net_cents = net, discount_cents = discount, approved_by = approver?.Username });
+
+                    result = new BillResponse
                     {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4)
-                                                VALUES(@b,@m,@a,@r,@c)";
-                            cmd.Parameters.Add(new SQLiteParameter("@b", billId));
-                            cmd.Parameters.Add(new SQLiteParameter("@m", p.Method));
-                            cmd.Parameters.Add(new SQLiteParameter("@a", p.AmountCents));
-                            cmd.Parameters.Add(new SQLiteParameter("@r", (object)p.Reference ?? DBNull.Value));
-                            cmd.Parameters.Add(new SQLiteParameter("@c", (object)p.CardLast4 ?? DBNull.Value));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-
-                    // release reservations + mark slip paid
-                    SlipHandler.ReleaseReservations(conn, tx, req.SlipId);
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE slips SET status='paid' WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", req.SlipId));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    // audit
-                    AuthHandler.AuditLog(conn, info.UserId, "bill_create", null, $"{{\"bill_id\":{billId}}}");
-
-                    string paidAt;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT paid_at FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", billId));
-                        paidAt = (string)cmd.ExecuteScalar();
-                    }
-
-                    result = new BillResponse { Id=(int)billId, BillNo=billNo, Status="paid",
-                        GrossCents=grossCents, NetCents=netCents, ChangeCents=changeCents, PaidAt=paidAt };
+                        Id = (int)billId, BillNo = billNo, Status = "paid", GrossCents = gross, NetCents = net,
+                        ChangeCents = change, PaidAt = conn.Text("SELECT paid_at FROM bills WHERE id=@id", ("@id", billId))
+                    };
                 });
-
-                if (conflict) throw new HttpException(409, "slip not open or stock race");
                 return result;
+            }
+        }
+
+        private static void Validate(CreateBillRequest req)
+        {
+            if (req.Payments == null || req.Payments.Count == 0) throw new HttpException(400, "payments required");
+            if (!string.IsNullOrEmpty(req.Type) && req.Type != "normal" && req.Type != "retail")
+                throw new HttpException(422, "only normal bills are supported");
+            if (string.IsNullOrEmpty(req.DiscountType) || req.DiscountType == "none") req.DiscountType = null;
+            else if (req.DiscountType != "percent" && req.DiscountType != "fixed") throw new HttpException(400, "unknown discount type");
+            if (req.DiscountValue < 0 || (req.DiscountType == "percent" && req.DiscountValue > 10000))
+                throw new HttpException(400, "invalid discount value");
+            foreach (var p in req.Payments)
+            {
+                if (p.Method == null || !Methods.Contains(p.Method)) throw new HttpException(400, "unknown payment method");
+                if (p.AmountCents <= 0 || p.AmountCents > 1_000_000_000_000) throw new HttpException(400, "invalid payment amount");
+                if (p.CardLast4 != null && !Regex.IsMatch(p.CardLast4, "^[0-9]{4}$")) throw new HttpException(400, "card_last4 must be 4 digits");
+                // never let a full card number be stored
+                if (p.Method == "card" && p.Reference != null && Regex.IsMatch(p.Reference, @"(\d[ -]?){13}"))
+                    throw new HttpException(400, "do not enter the card number; use the approval code", "card_number_rejected");
             }
         }
 
         // ── POST /api/v1/bills/{id}/dispense ─────────────────────────────────
         public static object Dispense(RequestContext rc)
         {
-            var info = rc.Auth("pharmacist","owner");
-            int id   = rc.RouteId();
-
+            var info = rc.Auth("pharmacist", "owner");
+            int id = rc.RouteId();
             using (var conn = Db.Open())
             {
-                bool conflict = false;
                 DispenseResponse result = null;
-
-                Db.WithImmediate(conn, tx =>
+                Db.WithImmediate(conn, () =>
                 {
-                    string status;
-                    using (var cmd = conn.CreateCommand())
+                    string status = conn.Text("SELECT status FROM bills WHERE id=@id", ("@id", id))
+                                    ?? throw new HttpException(404, "bill not found");
+                    if (status != "paid") throw new HttpException(409, "bill not in paid state");
+                    conn.Exec("UPDATE bills SET status='dispensed',dispensed_at=datetime('now'),pharmacist_id=@p WHERE id=@id",
+                        ("@p", info.UserId), ("@id", id));
+                    Audit.Write(conn, info.UserId, "bill_dispense", "bill", id);
+                    result = new DispenseResponse
                     {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT status FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        var v = cmd.ExecuteScalar();
-                        if (v == null) throw new HttpException(404, "bill not found");
-                        status = (string)v;
-                    }
-                    if (status != "paid") { conflict = true; return; }
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE bills SET status='dispensed',dispensed_at=datetime('now'),pharmacist_id=@p WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@p",  info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    AuthHandler.AuditLog(conn, info.UserId, "bill_dispense", null, $"{{\"bill_id\":{id}}}");
-
-                    string dispensedAt;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT dispensed_at FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        dispensedAt = (string)cmd.ExecuteScalar();
-                    }
-                    result = new DispenseResponse { Id=id, Status="dispensed", DispensedAt=dispensedAt, PharmacistId=info.UserId };
+                        Id = id, Status = "dispensed", PharmacistId = info.UserId,
+                        DispensedAt = conn.Text("SELECT dispensed_at FROM bills WHERE id=@id", ("@id", id))
+                    };
                 });
-
-                if (conflict) throw new HttpException(409, "bill not in paid state");
                 return result;
             }
         }
@@ -296,141 +171,81 @@ namespace Madara.Service.Handlers
         public static object Cancel(RequestContext rc)
         {
             var info = rc.Auth("owner");
-            int id   = rc.RouteId();
-            var req  = rc.Body<BillCancelRequest>();
-            if (req == null || string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
+            int id = rc.RouteId();
+            var req = rc.Required<BillCancelRequest>();
+            if (string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
 
             using (var conn = Db.Open())
             {
                 object result = null;
-                Db.WithImmediate(conn, tx =>
+                Db.WithImmediate(conn, () =>
                 {
-                    string status; string paidAt;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT status, paid_at FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        using (var r = cmd.ExecuteReader())
+                    var bill = conn.Rows("SELECT status, paid_at <= datetime('now','-24 hours'), net_cents, bill_no FROM bills WHERE id=@id",
+                        r => new { Status = r.Str(0), TooOld = r.Int(1) == 1, Net = r.Num(2), No = r.Str(3) }, ("@id", id))
+                        .FirstOrDefault() ?? throw new HttpException(404, "bill not found");
+                    if (bill.Status == "cancelled") throw new HttpException(409, "bill already cancelled");
+                    if (bill.TooOld) throw new HttpException(422, "cancel window elapsed", "cancel_window_elapsed");
+                    if (conn.Long("SELECT COUNT(*) FROM credit_notes WHERE original_bill_id=@id AND status<>'cancelled'", ("@id", id)) > 0)
+                        throw new HttpException(422, "items from this bill were already returned", "already_returned");
+
+                    var lines = conn.Rows("SELECT item_id,batch_id,qty,unit_price_cents FROM bill_lines WHERE bill_id=@id",
+                        r => new CreditLineRequest
                         {
-                            if (!r.Read()) throw new HttpException(404, "bill not found");
-                            status = r.GetString(0);
-                            paidAt = r.IsDBNull(1) ? null : r.GetString(1);
-                        }
-                    }
-                    if (paidAt != null)
-                    {
-                        var paid = DateTime.Parse(paidAt);
-                        if (DateTime.UtcNow - paid > TimeSpan.FromHours(24))
-                            throw new HttpException(422, "cancel window elapsed", "cancel_window_elapsed");
-                    }
+                            ItemId = r.Int(0), BatchId = r.Int(1), Qty = r.Int(2), UnitPriceCents = r.Num(3), ReturnStock = req.ReturnToStock
+                        }, ("@id", id));
+                    var note = CreditNoteHandler.Issue(conn, info.UserId, id, req.Reason.Trim(), bill.Net, lines);
 
-                    // create credit note (cn_no is NOT NULL UNIQUE; use temp then update)
-                    long cnId; string cnNo;
-                    long billTotal;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"SELECT COALESCE(net_cents,0) FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        billTotal = Convert.ToInt64(cmd.ExecuteScalar());
-                    }
-                    string tmpCnNo = "CN_T_" + Math.Abs(new Random().Next());
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO credit_notes(cn_no,original_bill_id,reason,total_cents,status,issued_by)
-                                            VALUES(@cn,@b,@r,@t,'open',@u); SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@cn", tmpCnNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@b",  id));
-                        cmd.Parameters.Add(new SQLiteParameter("@r",  req.Reason));
-                        cmd.Parameters.Add(new SQLiteParameter("@t",  billTotal));
-                        cmd.Parameters.Add(new SQLiteParameter("@u",  info.UserId));
-                        cnId = (long)cmd.ExecuteScalar();
-                    }
-                    cnNo = $"CN{cnId:D6}";
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE credit_notes SET cn_no=@cn WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@cn", cnNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@id", cnId));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    if (req.ReturnToStock)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "SELECT batch_id, qty FROM bill_lines WHERE bill_id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                            var updates = new List<(int, int)>();
-                            using (var r = cmd.ExecuteReader())
-                                while (r.Read()) updates.Add((r.GetInt32(0), r.GetInt32(1)));
-                            foreach (var (batchId, qty) in updates)
-                            {
-                                using (var upd = conn.CreateCommand())
-                                {
-                                    upd.Transaction = tx;
-                                    upd.CommandText = "UPDATE batches SET remaining_qty=remaining_qty+@q WHERE id=@id";
-                                    upd.Parameters.Add(new SQLiteParameter("@q",  qty));
-                                    upd.Parameters.Add(new SQLiteParameter("@id", batchId));
-                                    upd.ExecuteNonQuery();
-                                }
-                            }
-                        }
-                    }
-
-                    string oldJson;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT status FROM bills WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        oldJson = $"{{\"status\":\"{cmd.ExecuteScalar()}\"}}";
-                    }
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE bills SET status='cancelled' WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    AuthHandler.AuditLog(conn, info.UserId, "bill_cancel", oldJson,
-                        $"{{\"bill_id\":{id},\"cn_id\":{cnId},\"reason\":\"{req.Reason}\"}}");
-
-                    result = new { bill = new { id, status = "cancelled" },
-                        credit_note = new { id = cnId, cn_no = cnNo, total_cents = 0 } };
+                    conn.Exec("UPDATE bills SET status='cancelled' WHERE id=@id", ("@id", id));
+                    Audit.Write(conn, info.UserId, "bill_cancel", "bill", id,
+                        new { bill_no = bill.No, status = bill.Status, net_cents = bill.Net },
+                        new { status = "cancelled", credit_note = note.CnNo, reason = req.Reason, returned_to_stock = req.ReturnToStock });
+                    result = new { bill = new { id, status = "cancelled" }, credit_note = note };
                 });
                 return result;
             }
         }
 
-        // ── GET /api/v1/bills/{id} ───────────────────────────────────────────
+        // ── GET /api/v1/bills/{id} and ?bill_no= ─────────────────────────────
         public static object Get(RequestContext rc)
         {
-            var info = rc.Auth("cashier","pharmacist","owner");
-            int id   = rc.RouteId();
-            bool showCost = info.Role != "pharmacist";
+            rc.Auth("cashier", "pharmacist", "owner");
+            using (var conn = Db.Open()) return Load(conn, rc.RouteId());
+        }
 
+        public static object Find(RequestContext rc)
+        {
+            rc.Auth("cashier", "pharmacist", "owner");
             using (var conn = Db.Open())
             {
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "SELECT id,bill_no,status,gross_cents,net_cents,paid_at,change_cents FROM bills WHERE id=@id";
-                    cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                    using (var r = cmd.ExecuteReader())
-                    {
-                        if (!r.Read()) throw new HttpException(404, "bill not found");
-                        return new { id=r.GetInt32(0), bill_no=r.GetString(1), status=r.GetString(2),
-                            gross_cents=r.GetInt64(3), net_cents=r.GetInt64(4),
-                            paid_at=r.IsDBNull(5)?null:r.GetString(5), change_cents=r.GetInt64(6) };
-                    }
-                }
+                var id = conn.Scalar("SELECT id FROM bills WHERE bill_no=@n COLLATE NOCASE", ("@n", rc.Q("bill_no").Trim()))
+                         ?? throw new HttpException(404, "bill not found");
+                return Load(conn, Convert.ToInt32(id));
             }
+        }
+
+        private static BillDetail Load(SQLiteConnection conn, int id)
+        {
+            var bill = conn.Rows(@"
+                SELECT b.id,b.bill_no,b.status,b.gross_cents,b.net_cents,b.paid_at,b.change_cents,b.discount_reason,u.display_name,b.dispensed_at
+                FROM bills b JOIN users u ON u.id=b.cashier_id WHERE b.id=@id",
+                r => new BillDetail
+                {
+                    Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), GrossCents = r.Num(3), NetCents = r.Num(4),
+                    PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9)
+                }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "bill not found");
+            bill.DiscountCents = bill.GrossCents - bill.NetCents;
+            bill.Lines = conn.Rows(@"
+                SELECT l.item_id,l.batch_id,i.name,b.batch_no,b.expiry_date,l.qty,l.unit_price_cents,l.line_total_cents
+                FROM bill_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id
+                WHERE l.bill_id=@id ORDER BY l.id",
+                r => new BillLineDto
+                {
+                    ItemId = r.Int(0), BatchId = r.Int(1), Name = r.Str(2), BatchNo = r.Str(3), ExpiryDate = r.Str(4),
+                    Qty = r.Int(5), UnitPriceCents = r.Num(6), LineTotalCents = r.Num(7)
+                }, ("@id", id));
+            bill.Payments = conn.Rows("SELECT method,amount_cents FROM bill_payments WHERE bill_id=@id ORDER BY id",
+                r => new PaymentRequest { Method = r.Str(0), AmountCents = r.Num(1) }, ("@id", id));
+            return bill;
         }
     }
 }

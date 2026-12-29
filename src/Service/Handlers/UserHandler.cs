@@ -1,163 +1,80 @@
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.SQLite;
 using Madara.Shared;
-using BCrypt.Net;
 
 namespace Madara.Service.Handlers
 {
     public static class UserHandler
     {
-        // ── GET /api/v1/users ────────────────────────────────────────────────
+        private const string Select = "SELECT id,username,display_name,role,active,created_at FROM users";
+
+        private static UserDto Map(System.Data.IDataRecord r) => new UserDto
+        {
+            Id = r.Int(0), Username = r.Str(1), DisplayName = r.Str(2), Role = r.Str(3), Active = r.Int(4) == 1, CreatedAt = r.Str(5)
+        };
+
         public static object List(RequestContext rc)
         {
             rc.Auth("owner");
-            using (var conn = Db.Open())
-            {
-                var users = new List<UserDto>();
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "SELECT id,username,display_name,role,active,created_at FROM users ORDER BY id";
-                    using (var r = cmd.ExecuteReader())
-                        while (r.Read())
-                            users.Add(new UserDto { Id=r.GetInt32(0), Username=r.GetString(1),
-                                DisplayName=r.GetString(2), Role=r.GetString(3),
-                                Active=r.GetBoolean(4), CreatedAt=r.IsDBNull(5)?null:r.GetString(5) });
-                }
-                return new { users };
-            }
+            using (var conn = Db.Open()) return new { users = conn.Rows(Select + " ORDER BY id", Map) };
         }
 
-        // ── POST /api/v1/users ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
             var info = rc.Auth("owner");
-            var body = Newtonsoft.Json.Linq.JObject.Parse(
-                new System.IO.StreamReader(rc.Request.InputStream, rc.Request.ContentEncoding).ReadToEnd());
-            string username = body["username"]?.ToString();
-            string role     = body["role"]?.ToString();
-            string pin      = body["pin"]?.ToString();
-            if (string.IsNullOrWhiteSpace(username)) throw new HttpException(400, "username required");
-            if (string.IsNullOrWhiteSpace(role))     throw new HttpException(400, "role required");
-            if (string.IsNullOrWhiteSpace(pin))      throw new HttpException(400, "pin required");
-
-            string hash = BCrypt.Net.BCrypt.HashPassword(pin, workFactor: 12);
+            var req = rc.Required<UserRequest>();
+            string username = req.Username?.Trim();
+            if (string.IsNullOrEmpty(username)) throw new HttpException(400, "username required");
+            if (System.Array.IndexOf(Credentials.Roles, req.Role) < 0) throw new HttpException(400, "unknown role");
+            if (!Credentials.IsValidPin(req.Pin)) throw new HttpException(400, "pin must be 4-6 digits");
+            string hash = Credentials.Hash(req.Pin);
+            string display = string.IsNullOrWhiteSpace(req.DisplayName) ? username : req.DisplayName.Trim();
 
             using (var conn = Db.Open())
             {
-                bool conflict = false;
-                long userId   = 0;
-                Db.WithImmediate(conn, tx =>
+                long id = 0;
+                Db.WithImmediate(conn, () =>
                 {
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id FROM users WHERE username=@u";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", username));
-                        if (cmd.ExecuteScalar() != null) { conflict = true; return; }
-                    }
-                    string displayName = body["display_name"]?.ToString() ?? username;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO users(username,display_name,pin_hash,role,active)
-                                            VALUES(@u,@d,@p,@r,1); SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@u", username));
-                        cmd.Parameters.Add(new SQLiteParameter("@d", displayName));
-                        cmd.Parameters.Add(new SQLiteParameter("@p", hash));
-                        cmd.Parameters.Add(new SQLiteParameter("@r", role));
-                        userId = (long)cmd.ExecuteScalar();
-                    }
-                    AuthHandler.AuditLog(conn, info.UserId, "user_create", null, $"{{\"user_id\":{userId}}}");
+                    if (conn.Scalar("SELECT id FROM users WHERE username=@u", ("@u", username)) != null)
+                        throw new HttpException(409, "username taken");
+                    id = conn.Insert("INSERT INTO users(username,display_name,pin_hash,role,active) VALUES(@u,@d,@p,@r,1)",
+                        ("@u", username), ("@d", display), ("@p", hash), ("@r", req.Role));
+                    Audit.Write(conn, info.UserId, "user_create", "user", id, after: new { username, role = req.Role });
                 });
-                if (conflict) throw new HttpException(409, "username taken");
-                string dn = body["display_name"]?.ToString() ?? username;
-                return new UserDto { Id=(int)userId, Username=username, DisplayName=dn, Role=role, Active=true };
+                return new UserDto { Id = (int)id, Username = username, DisplayName = display, Role = req.Role, Active = true };
             }
         }
 
-        // ── PATCH /api/v1/users/{id} ─────────────────────────────────────────
         public static object Patch(RequestContext rc)
         {
             var info = rc.Auth("owner");
-            int id   = rc.RouteId();
-
-            var body = Newtonsoft.Json.Linq.JObject.Parse(
-                new System.IO.StreamReader(rc.Request.InputStream, rc.Request.ContentEncoding).ReadToEnd());
+            int id = rc.RouteId();
+            var req = rc.Required<UserRequest>();
+            if (req.Role != null && System.Array.IndexOf(Credentials.Roles, req.Role) < 0) throw new HttpException(400, "unknown role");
+            if (req.Pin != null && !Credentials.IsValidPin(req.Pin)) throw new HttpException(400, "pin must be 4-6 digits");
+            string hash = req.Pin == null ? null : Credentials.Hash(req.Pin);
 
             using (var conn = Db.Open())
             {
-                Db.WithImmediate(conn, tx =>
+                UserDto after = null;
+                Db.WithImmediate(conn, () =>
                 {
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id FROM users WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        if (cmd.ExecuteScalar() == null) throw new HttpException(404, "user not found");
-                    }
-
-                    if (body["pin"] != null)
-                    {
-                        string hash = BCrypt.Net.BCrypt.HashPassword(body["pin"].ToString(), workFactor: 12);
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE users SET pin_hash=@h WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@h",  hash));
-                            cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-                    if (body["display_name"] != null)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE users SET display_name=@d WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@d",  body["display_name"].ToString()));
-                            cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-                    if (body["role"] != null)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE users SET role=@r WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@r",  body["role"].ToString()));
-                            cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-                    if (body["active"] != null)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE users SET active=@a WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@a",  (bool)body["active"] ? 1 : 0));
-                            cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                            cmd.ExecuteNonQuery();
-                        }
-                    }
-                    AuthHandler.AuditLog(conn, info.UserId, "user_patch", null, $"{{\"user_id\":{id}}}");
+                    var found = conn.Rows(Select + " WHERE id=@id", Map, ("@id", id));
+                    if (found.Count == 0) throw new HttpException(404, "user not found");
+                    var before = found[0];
+                    conn.Exec(@"UPDATE users SET display_name=COALESCE(@d,display_name), role=COALESCE(@r,role),
+                                  active=COALESCE(@a,active), pin_hash=COALESCE(@h,pin_hash),
+                                  locked_until=CASE WHEN @h IS NULL THEN locked_until ELSE NULL END
+                                WHERE id=@id",
+                        ("@d", req.DisplayName), ("@r", req.Role),
+                        ("@a", req.Active.HasValue ? (object)(req.Active.Value ? 1 : 0) : null), ("@h", hash), ("@id", id));
+                    if (conn.Long("SELECT COUNT(*) FROM users WHERE role='owner' AND active=1") == 0)
+                        throw new HttpException(422, "there must be at least one active owner", "last_owner");
+                    after = conn.Rows(Select + " WHERE id=@id", Map, ("@id", id))[0];
+                    Audit.Write(conn, info.UserId, "user_patch", "user", id,
+                        new { before.DisplayName, before.Role, before.Active },
+                        new { after.DisplayName, after.Role, after.Active, pin_changed = hash != null });
                 });
-
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "SELECT id,username,display_name,role,active,created_at FROM users WHERE id=@id";
-                    cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                    using (var r = cmd.ExecuteReader())
-                    {
-                        if (!r.Read()) throw new HttpException(404, "user not found");
-                        return new UserDto { Id=r.GetInt32(0), Username=r.GetString(1),
-                            DisplayName=r.GetString(2), Role=r.GetString(3),
-                            Active=r.GetBoolean(4), CreatedAt=r.IsDBNull(5)?null:r.GetString(5) };
-                    }
-                }
+                if (req.Pin != null || req.Role != null || req.Active == false) TokenStore.RevokeUser(id);
+                return after;
             }
         }
     }

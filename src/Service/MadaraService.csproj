@@ -6,12 +6,19 @@
     <LangVersion>9.0</LangVersion>
     <AssemblyName>MadaraService</AssemblyName>
     <RootNamespace>Madara.Service</RootNamespace>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Data.SQLite" Version="1.0.118" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Security" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs\schema.sql" LogicalName="schema.sql" />
+    <InternalsVisibleTo Include="Madara.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Shared\MadaraShared.csproj" />

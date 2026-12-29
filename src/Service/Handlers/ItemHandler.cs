@@ -1,193 +1,169 @@
 using System;
-using System.Collections.Generic;
 using System.Data;
-using System.Data.SQLite;
+using System.Linq;
 using Madara.Shared;
 
 namespace Madara.Service.Handlers
 {
     public static class ItemHandler
     {
-        static readonly HashSet<string> CostRoles = new HashSet<string> { "cashier", "pharmacist", "owner" };
+        private static readonly string[] AnyRole = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
+
+        // Pharmacist and counter staff never see cost (US-11, OQ-08).
+        private static bool SeesCost(string role) => role == "cashier" || role == "owner";
+
+        private const string Select = @"
+            SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer, i.rack_location, i.pack_size, i.unit_name,
+                   i.is_schedule3, ip.selling_price_cents, ip.wholesale_price_cents,
+                   COALESCE((SELECT SUM(b.remaining_qty) FROM batches b WHERE b.item_id=i.id AND b.expiry_date >= @today),0),
+                   (SELECT MIN(b.expiry_date) FROM batches b WHERE b.item_id=i.id AND b.remaining_qty>0),
+                   ip.cost_cents,
+                   COALESCE((SELECT SUM(b.remaining_qty) FROM batches b WHERE b.item_id=i.id AND b.expiry_date >= @today),0)
+                 - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr JOIN batches b ON b.id=sr.batch_id
+                              WHERE b.item_id=i.id AND sr.released_at IS NULL AND b.expiry_date >= @today),0)
+            FROM items i
+            LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) ";
+
+        private const string Match = @" i.active=1 AND (i.code=@q
+              OR EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q)
+              OR i.name LIKE @like ESCAPE '\' OR i.generic_name LIKE @like ESCAPE '\') ";
+
+        private static ItemDto Map(IDataRecord r, bool cost) => new ItemDto
+        {
+            Id = r.Int(0), Code = r.Str(1), Name = r.Str(2), GenericName = r.Str(3), Manufacturer = r.Str(4),
+            RackLocation = r.Str(5), PackSize = r.Int(6), UnitName = r.Str(7), IsSchedule3 = r.Int(8) == 1,
+            SellingPriceCents = r.Num(9), WholesalePriceCents = r.Num(10), OnHandQty = r.Int(11),
+            NearestExpiry = r.Str(12), CostCents = cost && !r.IsDBNull(13) ? r.Num(13) : (long?)null,
+            AvailableQty = Math.Max(0, r.Int(14))
+        };
 
         // ── GET /api/v1/items/search ─────────────────────────────────────────
         public static object Search(RequestContext rc)
         {
-            var info       = rc.Auth("assistant","preparer","cashier","pharmacist","owner");
-            string q       = rc.Q("q");
-            int    limit   = Math.Min(rc.QInt("limit", 25), 200);
-            int    offset  = rc.QInt("offset", 0);
-            bool   inclCost = rc.QBool("include_cost") && CostRoles.Contains(info.Role);
-
-            if (string.IsNullOrWhiteSpace(q)) throw new HttpException(400, "q required");
+            var info = rc.Auth(AnyRole);
+            string q = rc.Q("q").Trim();
+            if (q.Length == 0) throw new HttpException(400, "q required");
+            int limit = Math.Max(1, Math.Min(rc.QInt("limit", 25), 200));
+            int offset = Math.Max(0, rc.QInt("offset", 0));
+            bool cost = rc.QBool("include_cost") && SeesCost(info.Role);
+            string like = "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
             using (var conn = Db.Open())
             {
-                return SearchItems(conn, q, limit, offset, inclCost);
+                var items = conn.Rows(Select + " WHERE " + Match + " ORDER BY i.name LIMIT @lim OFFSET @off",
+                    r => Map(r, cost), ("@today", Db.Today), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset));
+                int total = (int)conn.Long("SELECT COUNT(*) FROM items i WHERE " + Match, ("@q", q), ("@like", like));
+                string barcodeHit = conn.Text(@"SELECT i.id FROM items i JOIN item_barcodes ib ON ib.item_id=i.id
+                                                WHERE ib.barcode=@q AND i.active=1", ("@q", q));
+                return new ItemSearchResponse { Total = total, Items = items, BarcodeItemId = barcodeHit == null ? (int?)null : int.Parse(barcodeHit) };
             }
-        }
-
-        internal static ItemSearchResponse SearchItems(SQLiteConnection conn, string q, int limit, int offset, bool inclCost)
-        {
-            string like = "%" + q.Replace("%", "\\%").Replace("_", "\\_") + "%";
-            string sql = @"
-                SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer,
-                       i.rack_location, i.pack_size, i.unit_name, i.is_schedule3,
-                       ip.selling_price_cents, ip.wholesale_price_cents,
-                       COALESCE((SELECT SUM(b.remaining_qty) FROM batches b
-                                  WHERE b.item_id=i.id AND b.remaining_qty>0
-                                    AND (b.expiry_date IS NULL OR b.expiry_date >= date('now'))),0) AS on_hand,
-                       (SELECT MIN(b2.expiry_date) FROM batches b2
-                         WHERE b2.item_id=i.id AND b2.remaining_qty>0
-                           AND b2.expiry_date IS NOT NULL) AS nearest_expiry,
-                       ip.cost_cents
-                FROM items i
-                LEFT JOIN item_prices ip ON ip.item_id=i.id AND ip.id=(
-                    SELECT MAX(id) FROM item_prices WHERE item_id=i.id)
-                WHERE i.active=1
-                  AND (i.code=@q OR EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q)
-                       OR i.name LIKE @like ESCAPE '\' OR i.generic_name LIKE @like ESCAPE '\')
-                ORDER BY i.name
-                LIMIT @lim OFFSET @off";
-
-            var items = new List<ItemDto>();
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = sql;
-                cmd.Parameters.Add(new SQLiteParameter("@q",    q));
-                cmd.Parameters.Add(new SQLiteParameter("@like", like));
-                cmd.Parameters.Add(new SQLiteParameter("@lim",  limit));
-                cmd.Parameters.Add(new SQLiteParameter("@off",  offset));
-                using (var r = cmd.ExecuteReader())
-                {
-                    while (r.Read())
-                    {
-                        var dto = new ItemDto
-                        {
-                            Id               = r.GetInt32(0),
-                            Code             = r.IsDBNull(1) ? null : r.GetString(1),
-                            Name             = r.IsDBNull(2) ? null : r.GetString(2),
-                            GenericName      = r.IsDBNull(3) ? null : r.GetString(3),
-                            Manufacturer     = r.IsDBNull(4) ? null : r.GetString(4),
-                            RackLocation     = r.IsDBNull(5) ? null : r.GetString(5),
-                            PackSize         = r.IsDBNull(6) ? 1    : r.GetInt32(6),
-                            UnitName         = r.IsDBNull(7) ? null : r.GetString(7),
-                            IsSchedule3      = !r.IsDBNull(8) && r.GetBoolean(8),
-                            SellingPriceCents    = r.IsDBNull(9)  ? 0 : r.GetInt64(9),
-                            WholesalePriceCents  = r.IsDBNull(10) ? 0 : r.GetInt64(10),
-                            OnHandQty        = r.GetInt32(11),
-                            NearestExpiry    = r.IsDBNull(12) ? null : r.GetString(12),
-                        };
-                        if (inclCost) dto.CostCents = r.IsDBNull(13) ? (long?)null : r.GetInt64(13);
-                        items.Add(dto);
-                    }
-                }
-            }
-
-            // total count
-            int total;
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = @"SELECT COUNT(*) FROM items i
-                    WHERE i.active=1
-                      AND (i.code=@q OR EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q)
-                           OR i.name LIKE @like ESCAPE '\' OR i.generic_name LIKE @like ESCAPE '\')";
-                cmd.Parameters.Add(new SQLiteParameter("@q",    q));
-                cmd.Parameters.Add(new SQLiteParameter("@like", like));
-                total = Convert.ToInt32(cmd.ExecuteScalar());
-            }
-
-            return new ItemSearchResponse { Total = total, Items = items };
         }
 
         // ── GET /api/v1/items/{id} ───────────────────────────────────────────
         public static object GetItem(RequestContext rc)
         {
-            var info  = rc.Auth("assistant","preparer","cashier","pharmacist","owner");
-            int id    = rc.RouteId();
-            bool cost = CostRoles.Contains(info.Role);
-
+            var info = rc.Auth(AnyRole);
+            int id = rc.RouteId();
             using (var conn = Db.Open())
-            {
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = @"
-                        SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer,
-                               i.rack_location, i.pack_size, i.unit_name, i.is_schedule3,
-                               ip.selling_price_cents, ip.wholesale_price_cents,
-                               COALESCE((SELECT SUM(b.remaining_qty) FROM batches b
-                                          WHERE b.item_id=i.id AND b.remaining_qty>0
-                                            AND (b.expiry_date IS NULL OR b.expiry_date >= date('now'))),0),
-                               (SELECT MIN(b2.expiry_date) FROM batches b2
-                                 WHERE b2.item_id=i.id AND b2.remaining_qty>0 AND b2.expiry_date IS NOT NULL),
-                               ip.cost_cents
-                        FROM items i
-                        LEFT JOIN item_prices ip ON ip.item_id=i.id AND ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id)
-                        WHERE i.id=@id";
-                    cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                    using (var r = cmd.ExecuteReader())
-                    {
-                        if (!r.Read()) throw new HttpException(404, "item not found");
-                        var dto = new ItemDto
-                        {
-                            Id = r.GetInt32(0), Code = r.IsDBNull(1)?null:r.GetString(1),
-                            Name = r.IsDBNull(2)?null:r.GetString(2), GenericName = r.IsDBNull(3)?null:r.GetString(3),
-                            Manufacturer = r.IsDBNull(4)?null:r.GetString(4), RackLocation = r.IsDBNull(5)?null:r.GetString(5),
-                            PackSize = r.IsDBNull(6)?1:r.GetInt32(6), UnitName = r.IsDBNull(7)?null:r.GetString(7),
-                            IsSchedule3 = !r.IsDBNull(8)&&r.GetBoolean(8),
-                            SellingPriceCents = r.IsDBNull(9)?0:r.GetInt64(9),
-                            WholesalePriceCents = r.IsDBNull(10)?0:r.GetInt64(10),
-                            OnHandQty = r.GetInt32(11), NearestExpiry = r.IsDBNull(12)?null:r.GetString(12),
-                        };
-                        if (cost) dto.CostCents = r.IsDBNull(13)?(long?)null:r.GetInt64(13);
-                        return dto;
-                    }
-                }
-            }
+                return conn.Rows(Select + " WHERE i.id=@id", r => Map(r, SeesCost(info.Role)), ("@today", Db.Today), ("@id", id))
+                           .FirstOrDefault() ?? throw new HttpException(404, "item not found");
         }
 
         // ── GET /api/v1/items/{id}/batches ───────────────────────────────────
         public static object GetBatches(RequestContext rc)
         {
-            var info       = rc.Auth("assistant","preparer","cashier","pharmacist","owner");
-            int id         = rc.RouteId();
-            bool inclExp   = rc.QBool("include_expired");
-            bool showCost  = CostRoles.Contains(info.Role);
+            var info = rc.Auth(AnyRole);
+            int id = rc.RouteId();
+            bool cost = SeesCost(info.Role);
+            using (var conn = Db.Open())
+            {
+                if (conn.Scalar("SELECT id FROM items WHERE id=@id", ("@id", id)) == null)
+                    throw new HttpException(404, "item not found");
+                var batches = conn.Rows(@"
+                    SELECT b.id, b.batch_no, b.expiry_date, b.remaining_qty,
+                           b.remaining_qty - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr
+                                                        WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0),
+                           b.cost_cents
+                    FROM batches b
+                    WHERE b.item_id=@id AND b.remaining_qty>0 AND (@all=1 OR b.expiry_date >= @today)
+                    ORDER BY b.expiry_date, b.id",
+                    r => new BatchDto
+                    {
+                        Id = r.Int(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), RemainingQty = r.Int(3),
+                        AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null
+                    },
+                    ("@id", id), ("@today", Db.Today), ("@all", rc.QBool("include_expired") ? 1 : 0));
+                return new { batches };
+            }
+        }
+
+        // ── POST /api/v1/items ───────────────────────────────────────────────
+        public static object Create(RequestContext rc)
+        {
+            var info = rc.Auth("preparer", "owner");
+            var req = rc.Required<CreateItemRequest>();
+            string code = req.Code?.Trim(), name = req.Name?.Trim();
+            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(name)) throw new HttpException(400, "code and name required");
+            if (req.PackSize < 0 || req.AllowedDiscountBps < 0 || req.AllowedDiscountBps > 10000)
+                throw new HttpException(400, "invalid pack size or discount limit");
 
             using (var conn = Db.Open())
             {
-                var batches = new List<BatchDto>();
-                using (var cmd = conn.CreateCommand())
+                long id = 0;
+                Db.WithImmediate(conn, () =>
                 {
-                    cmd.CommandText = @"
-                        SELECT b.id, b.batch_no, b.expiry_date, b.remaining_qty,
-                               b.remaining_qty - COALESCE(
-                                   (SELECT SUM(sr.qty) FROM stock_reservations sr
-                                     WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0) AS avail,
-                               b.cost_cents
-                        FROM batches b
-                        WHERE b.item_id=@id AND b.remaining_qty>0
-                          " + (inclExp ? "" : "AND (b.expiry_date IS NULL OR b.expiry_date >= date('now'))") + @"
-                        ORDER BY b.expiry_date ASC";
-                    cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                    using (var r = cmd.ExecuteReader())
+                    if (conn.Scalar("SELECT id FROM items WHERE code=@c", ("@c", code)) != null)
+                        throw new HttpException(409, "item code already exists");
+                    id = conn.Insert(@"INSERT INTO items(code,name,generic_name,unit_name,pack_size,is_schedule3,is_non_returnable)
+                                       VALUES(@c,@n,@g,@u,@p,@s,@nr)",
+                        ("@c", code), ("@n", name), ("@g", req.GenericName), ("@u", string.IsNullOrWhiteSpace(req.UnitName) ? "unit" : req.UnitName),
+                        ("@p", Math.Max(1, req.PackSize)), ("@s", req.IsSchedule3 ? 1 : 0), ("@nr", req.IsNonReturnable ? 1 : 0));
+                    if (!string.IsNullOrWhiteSpace(req.Barcode))
                     {
-                        while (r.Read())
-                        {
-                            var dto = new BatchDto
-                            {
-                                Id           = r.GetInt32(0),
-                                BatchNo      = r.IsDBNull(1) ? null : r.GetString(1),
-                                ExpiryDate   = r.IsDBNull(2) ? null : r.GetString(2),
-                                RemainingQty = r.GetInt32(3),
-                                AvailableQty = r.GetInt32(4),
-                            };
-                            if (showCost) dto.CostCents = r.IsDBNull(5) ? (long?)null : r.GetInt64(5);
-                            batches.Add(dto);
-                        }
+                        if (conn.Scalar("SELECT id FROM item_barcodes WHERE barcode=@b", ("@b", req.Barcode.Trim())) != null)
+                            throw new HttpException(409, "barcode already used");
+                        conn.Exec("INSERT INTO item_barcodes(item_id,barcode) VALUES(@i,@b)", ("@i", id), ("@b", req.Barcode.Trim()));
                     }
-                }
-                return new { batches };
+                    // a price row exists from the first GRN; this one only carries the discount limit until then
+                    if (req.AllowedDiscountBps > 0)
+                        conn.Exec(@"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,allowed_discount_pct,created_by)
+                                    VALUES(@i,0,0,0,@d,@u)", ("@i", id), ("@d", req.AllowedDiscountBps), ("@u", info.UserId));
+                    Audit.Write(conn, info.UserId, "item_create", "item", id, after: new { code, name });
+                });
+                return new { id, code, name };
+            }
+        }
+
+        // ── suppliers ────────────────────────────────────────────────────────
+        public static object ListSuppliers(RequestContext rc)
+        {
+            rc.Auth("preparer", "owner");
+            using (var conn = Db.Open())
+                return new
+                {
+                    suppliers = conn.Rows("SELECT id,name,phone FROM suppliers WHERE active=1 ORDER BY name",
+                        r => new { id = r.Int(0), name = r.Str(1), phone = r.Str(2) })
+                };
+        }
+
+        public static object CreateSupplier(RequestContext rc)
+        {
+            var info = rc.Auth("preparer", "owner");
+            var req = rc.Required<CreateSupplierRequest>();
+            string name = req.Name?.Trim();
+            if (string.IsNullOrEmpty(name)) throw new HttpException(400, "name required");
+            using (var conn = Db.Open())
+            {
+                long id = 0;
+                Db.WithImmediate(conn, () =>
+                {
+                    if (conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", name)) != null)
+                        throw new HttpException(409, "supplier already exists");
+                    id = conn.Insert("INSERT INTO suppliers(name,phone,address) VALUES(@n,@p,@a)",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address));
+                    Audit.Write(conn, info.UserId, "supplier_create", "supplier", id, after: new { name });
+                });
+                return new { id, name };
             }
         }
     }

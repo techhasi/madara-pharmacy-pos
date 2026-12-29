@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Threading;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 
 namespace Madara.Service
 {
@@ -20,14 +21,14 @@ namespace Madara.Service
         public void Start()
         {
             _listener.Start();
-            ThreadPool.QueueUserWorkItem(_ => Accept());
+            new Thread(Accept) { IsBackground = true, Name = "http-accept" }.Start();
         }
 
-        public void Stop() => _listener.Stop();
+        public void Stop() => _listener.Close();
 
         private void Accept()
         {
-            while (_listener.IsListening)
+            while (true)
             {
                 try
                 {
@@ -35,6 +36,8 @@ namespace Madara.Service
                     ThreadPool.QueueUserWorkItem(_ => Handle(ctx));
                 }
                 catch (HttpListenerException) { break; }
+                catch (ObjectDisposedException) { break; }
+                catch (InvalidOperationException) { break; }
             }
         }
 
@@ -42,28 +45,47 @@ namespace Madara.Service
         {
             try
             {
+                if (ctx.Request.ContentLength64 > 1024 * 1024) throw new HttpException(413, "request too large");
                 _router.Dispatch(ctx);
             }
             catch (HttpException ex)
             {
-                WriteJson(ctx.Response, ex.StatusCode,
-                    new Madara.Shared.ErrorResponse { Error = ex.Message, Code = ex.Code });
+                SafeWrite(ctx.Response, ex.StatusCode, new Madara.Shared.ErrorResponse { Error = ex.Message, Code = ex.Code });
+            }
+            catch (JsonException)
+            {
+                SafeWrite(ctx.Response, 400, new Madara.Shared.ErrorResponse { Error = "invalid JSON body", Code = "bad_json" });
+            }
+            catch (OverflowException)
+            {
+                SafeWrite(ctx.Response, 400, new Madara.Shared.ErrorResponse { Error = "number out of range", Code = "out_of_range" });
             }
             catch (Exception ex)
             {
-                WriteJson(ctx.Response, 500,
-                    new Madara.Shared.ErrorResponse { Error = "internal error", Code = "internal" });
                 Logger.Error("unhandled: " + ex);
+                SafeWrite(ctx.Response, 500, new Madara.Shared.ErrorResponse { Error = "internal error", Code = "internal" });
             }
+        }
+
+        private static void SafeWrite(HttpListenerResponse resp, int status, object body)
+        {
+            try { WriteJson(resp, status, body); }
+            catch (Exception ex) { Logger.Error("response: " + ex.Message); }   // client went away
         }
 
         public static void WriteJson(HttpListenerResponse resp, int status, object body)
         {
-            resp.StatusCode  = status;
+            resp.StatusCode = status;
+            if (status == 204) { resp.Close(); return; }
             resp.ContentType = "application/json; charset=utf-8";
             byte[] bytes = System.Text.Encoding.UTF8.GetBytes(
                 body == null ? "{}" : JsonConvert.SerializeObject(body, Formatting.None,
-                    new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
+                    new JsonSerializerSettings
+                {
+                    NullValueHandling = NullValueHandling.Ignore,
+                    // docs/api-contract.md uses lower-case names; [JsonProperty] names are left as written
+                    ContractResolver = new CamelCasePropertyNamesContractResolver { NamingStrategy = new CamelCaseNamingStrategy() }
+                }));
             resp.ContentLength64 = bytes.Length;
             resp.OutputStream.Write(bytes, 0, bytes.Length);
             resp.OutputStream.Close();
@@ -71,7 +93,7 @@ namespace Madara.Service
 
         public static T ReadJson<T>(HttpListenerRequest req)
         {
-            using (var reader = new System.IO.StreamReader(req.InputStream, req.ContentEncoding))
+            using (var reader = new System.IO.StreamReader(req.InputStream, System.Text.Encoding.UTF8))
             {
                 string body = reader.ReadToEnd();
                 if (string.IsNullOrWhiteSpace(body)) return default;
@@ -91,7 +113,30 @@ namespace Madara.Service
 
     public static class Logger
     {
-        public static void Info(string msg)  => Console.WriteLine($"[INF {DateTime.Now:HH:mm:ss}] {msg}");
-        public static void Error(string msg) => Console.Error.WriteLine($"[ERR {DateTime.Now:HH:mm:ss}] {msg}");
+        private static readonly object Gate = new object();
+        private static string _file;
+
+        /// <summary>A Windows service has no console, so also append to a log file.</summary>
+        public static void ToFile(string path) => _file = path;
+
+        public static void Info(string msg)  => Write("INF", msg, Console.Out);
+        public static void Error(string msg) => Write("ERR", msg, Console.Error);
+
+        private static void Write(string level, string msg, System.IO.TextWriter console)
+        {
+            string line = $"[{level} {DateTime.Now:yyyy-MM-dd HH:mm:ss}] {msg}";
+            console.WriteLine(line);
+            if (_file == null) return;
+            lock (Gate)
+            {
+                try
+                {
+                    var f = new System.IO.FileInfo(_file);
+                    if (f.Exists && f.Length > 5 * 1024 * 1024) { System.IO.File.Copy(_file, _file + ".1", true); f.Delete(); }
+                    System.IO.File.AppendAllText(_file, line + Environment.NewLine);
+                }
+                catch (System.IO.IOException) { }
+            }
+        }
     }
 }

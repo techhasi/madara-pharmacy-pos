@@ -55,6 +55,14 @@ namespace Madara.Service
             _tokens.TryRemove(token, out _);
         }
 
+        /// <summary>Signs a user out everywhere (deactivation, role or PIN change).</summary>
+        public static void RevokeUser(int userId)
+        {
+            foreach (var kv in _tokens)
+                if (kv.Value.UserId == userId)
+                    _tokens.TryRemove(kv.Key, out _);
+        }
+
         public static void PurgeExpired()
         {
             foreach (var kv in _tokens)

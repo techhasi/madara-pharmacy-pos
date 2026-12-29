@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Data.SQLite;
+using System.Linq;
 using Madara.Shared;
-using Newtonsoft.Json;
 
 namespace Madara.Service.Handlers
 {
@@ -12,203 +11,102 @@ namespace Madara.Service.Handlers
         // ── POST /api/v1/slips ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
-            var info = rc.Auth("assistant","preparer","cashier");
-            var req  = rc.Body<CreateSlipRequest>();
-            if (req?.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
+            var info = rc.Auth("assistant", "preparer", "cashier");
+            var req = rc.Required<CreateSlipRequest>();
+            if (req.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
+            if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 100000)) throw new HttpException(400, "qty must be a positive number");
 
             using (var conn = Db.Open())
             {
-                SlipResponse result = null;
-                bool conflict = false;
-
-                Db.WithImmediate(conn, tx =>
+                long slipId = 0;
+                Db.WithImmediate(conn, () =>
                 {
-                    // validate prescription ref
-                    if (req.PrescriptionId.HasValue)
+                    if (req.PrescriptionId.HasValue &&
+                        conn.Scalar("SELECT id FROM prescriptions WHERE id=@id", ("@id", req.PrescriptionId.Value)) == null)
+                        throw new HttpException(422, "prescription not found");
+
+                    // two lines may name the same batch, so check stock on the per-batch total
+                    foreach (var group in req.Lines.GroupBy(l => new { l.ItemId, l.BatchId }))
                     {
-                        using (var cmd = conn.CreateCommand()) {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "SELECT id FROM prescriptions WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@id", req.PrescriptionId.Value));
-                            if (cmd.ExecuteScalar() == null) throw new HttpException(422, "prescription not found");
-                        }
+                        var batch = conn.Rows(@"
+                            SELECT b.expiry_date, b.remaining_qty - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr
+                                     WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0), i.active
+                            FROM batches b JOIN items i ON i.id=b.item_id WHERE b.id=@b AND b.item_id=@i",
+                            r => new { Expiry = r.Str(0), Available = r.Num(1), Active = r.Int(2) == 1 },
+                            ("@b", group.Key.BatchId), ("@i", group.Key.ItemId)).FirstOrDefault();
+                        if (batch == null) throw new HttpException(400, $"batch {group.Key.BatchId} not found");
+                        if (!batch.Active) throw new HttpException(422, "item is inactive");
+                        if (string.CompareOrdinal(batch.Expiry, Db.Today) < 0) throw new HttpException(422, "expired batch");
+                        if (batch.Available < group.Sum(l => (long)l.Qty)) throw new HttpException(409, "insufficient stock");
+
+                        // the price is the shop's, never the counter's
+                        var price = conn.Scalar("SELECT selling_price_cents FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1",
+                            ("@i", group.Key.ItemId));
+                        if (price == null || Convert.ToInt64(price) <= 0) throw new HttpException(422, "item has no selling price", "no_price");
+                        if (group.Any(l => l.UnitPriceCents != Convert.ToInt64(price)))
+                            throw new HttpException(422, "price differs from the current selling price", "price_mismatch");
                     }
 
-                    // validate each line: batch exists, not expired, enough available stock
-                    foreach (var line in req.Lines)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"
-                                SELECT b.remaining_qty, b.expiry_date,
-                                       b.remaining_qty - COALESCE(
-                                         (SELECT SUM(sr.qty) FROM stock_reservations sr
-                                           WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0) AS avail
-                                FROM batches b WHERE b.id=@bid AND b.item_id=@iid";
-                            cmd.Parameters.Add(new SQLiteParameter("@bid", line.BatchId));
-                            cmd.Parameters.Add(new SQLiteParameter("@iid", line.ItemId));
-                            using (var r = cmd.ExecuteReader())
-                            {
-                                if (!r.Read()) throw new HttpException(400, $"batch {line.BatchId} not found");
-                                string expiry = r.IsDBNull(1) ? null : r.GetString(1);
-                                if (expiry != null && DateTime.Parse(expiry).Date < DateTime.UtcNow.Date)
-                                    throw new HttpException(422, "expired batch");
-                                int avail = r.GetInt32(2);
-                                if (avail < line.Qty) { conflict = true; return; }
-                            }
-                        }
-                    }
-                    if (conflict) return;
+                    string expiry = $"+{Db.GetIntSetting(conn, "slip_expiry_minutes", 30)} minutes";
+                    slipId = conn.Insert(@"INSERT INTO slips(slip_no,prescription_id,status,created_by,expires_at)
+                                           VALUES('tmp-'||hex(randomblob(8)),@rx,'open',@u,datetime('now',@e))",
+                        ("@rx", req.PrescriptionId), ("@u", info.UserId), ("@e", expiry));
+                    conn.Exec("UPDATE slips SET slip_no=@n WHERE id=@id", ("@n", $"SL{slipId:D6}"), ("@id", slipId));
 
-                    // expiry minutes from settings
-                    int expiryMin = int.TryParse(Db.GetSetting(conn, "slip_expiry_minutes", "30"), out var em) ? em : 30;
-
-                    // insert slip (slip_no is NOT NULL; use temp then update)
-                    long slipId;
-                    string slipNo;
-                    string tmpNo = "SL_T_" + Math.Abs(new Random().Next());
-                    using (var cmd = conn.CreateCommand())
+                    foreach (var l in req.Lines)
                     {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO slips(slip_no, prescription_id, status, created_by, expires_at)
-                                            VALUES(@sn,@px,'open',@cb,datetime('now',@exp));
-                                            SELECT last_insert_rowid();";
-                        cmd.Parameters.Add(new SQLiteParameter("@sn",  tmpNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@px",  (object)req.PrescriptionId ?? DBNull.Value));
-                        cmd.Parameters.Add(new SQLiteParameter("@cb",  info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@exp", $"+{expiryMin} minutes"));
-                        slipId = (long)cmd.ExecuteScalar();
+                        conn.Exec(@"INSERT INTO slip_lines(slip_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
+                                    VALUES(@s,@i,@b,@q,@p,@t)",
+                            ("@s", slipId), ("@i", l.ItemId), ("@b", l.BatchId), ("@q", l.Qty),
+                            ("@p", l.UnitPriceCents), ("@t", checked(l.UnitPriceCents * l.Qty)));
+                        conn.Exec("INSERT INTO stock_reservations(slip_id,batch_id,qty,expires_at) VALUES(@s,@b,@q,datetime('now',@e))",
+                            ("@s", slipId), ("@b", l.BatchId), ("@q", l.Qty), ("@e", expiry));
                     }
-                    slipNo = $"SL{slipId:D6}";
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE slips SET slip_no=@sn WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@sn", slipNo));
-                        cmd.Parameters.Add(new SQLiteParameter("@id", slipId));
-                        cmd.ExecuteNonQuery();
-                    }
-
-                    var linesDtos = new List<SlipLineDto>();
-                    foreach (var line in req.Lines)
-                    {
-                        // insert slip_line
-                        long lineId;
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO slip_lines(slip_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
-                                                VALUES(@s,@i,@b,@q,@p,@t); SELECT last_insert_rowid();";
-                            cmd.Parameters.Add(new SQLiteParameter("@s", slipId));
-                            cmd.Parameters.Add(new SQLiteParameter("@i", line.ItemId));
-                            cmd.Parameters.Add(new SQLiteParameter("@b", line.BatchId));
-                            cmd.Parameters.Add(new SQLiteParameter("@q", line.Qty));
-                            cmd.Parameters.Add(new SQLiteParameter("@p", line.UnitPriceCents));
-                            cmd.Parameters.Add(new SQLiteParameter("@t", line.UnitPriceCents * line.Qty));
-                            lineId = (long)cmd.ExecuteScalar();
-                        }
-                        // insert reservation
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = @"INSERT INTO stock_reservations(slip_id,batch_id,qty,expires_at)
-                                                VALUES(@s,@b,@q,datetime('now',@exp))";
-                            cmd.Parameters.Add(new SQLiteParameter("@s", slipId));
-                            cmd.Parameters.Add(new SQLiteParameter("@b", line.BatchId));
-                            cmd.Parameters.Add(new SQLiteParameter("@q", line.Qty));
-                            cmd.Parameters.Add(new SQLiteParameter("@exp", $"+{expiryMin} minutes"));
-                            cmd.ExecuteNonQuery();
-                        }
-                        linesDtos.Add(new SlipLineDto { Id=(int)lineId, ItemId=line.ItemId, BatchId=line.BatchId, Qty=line.Qty, UnitPriceCents=line.UnitPriceCents });
-                    }
-
-                    // read back expires_at
-                    string expiresAt;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT expires_at FROM slips WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", slipId));
-                        expiresAt = (string)cmd.ExecuteScalar();
-                    }
-
-                    result = new SlipResponse { Id=(int)slipId, SlipNo=slipNo, Status="open", ExpiresAt=expiresAt, Lines=linesDtos };
                 });
-
-                if (conflict) throw new HttpException(409, "insufficient stock");
-                return result;
+                return Load(conn, slipId);
             }
         }
 
         // ── GET /api/v1/slips/{id} ───────────────────────────────────────────
         public static object Get(RequestContext rc)
         {
-            rc.Auth("assistant","preparer","cashier","pharmacist","owner");
-            int id = rc.RouteId();
-            using (var conn = Db.Open())
-            {
-                return GetSlipById(conn, id);
-            }
+            rc.Auth("assistant", "preparer", "cashier", "pharmacist", "owner");
+            using (var conn = Db.Open()) return Load(conn, rc.RouteId());
         }
 
-        // ── GET /api/v1/slips?status=open&cashier=unassigned ─────────────────
+        // ── GET /api/v1/slips?status=open | ?slip_no=SL000001 ────────────────
         public static object List(RequestContext rc)
         {
-            rc.Auth("cashier","owner");
-            string status  = rc.Q("status");
-            string cashier = rc.Q("cashier");
+            rc.Auth("cashier", "owner");
             using (var conn = Db.Open())
-            {
-                using (var cmd = conn.CreateCommand())
+                return new
                 {
-                    string where = "1=1";
-                    if (!string.IsNullOrEmpty(status))  where += " AND s.status=@st";
-                    cmd.CommandText = $"SELECT id,slip_no,status,expires_at FROM slips s WHERE {where} ORDER BY id DESC LIMIT 100";
-                    if (!string.IsNullOrEmpty(status))  cmd.Parameters.Add(new SQLiteParameter("@st", status));
-                    var slips = new List<object>();
-                    using (var r = cmd.ExecuteReader())
-                        while (r.Read())
-                            slips.Add(new { id=r.GetInt32(0), slip_no=r.GetString(1), status=r.GetString(2), expires_at=r.IsDBNull(3)?null:r.GetString(3) });
-                    return new { slips };
-                }
-            }
+                    slips = conn.Rows(@"SELECT id,slip_no,status,expires_at FROM slips
+                                        WHERE (@st='' OR status=@st) AND (@no='' OR slip_no=@no COLLATE NOCASE)
+                                        ORDER BY id DESC LIMIT 100",
+                        r => new { id = r.Int(0), slip_no = r.Str(1), status = r.Str(2), expires_at = r.Str(3) },
+                        ("@st", rc.Q("status")), ("@no", rc.Q("slip_no").Trim()))
+                };
         }
 
         // ── POST /api/v1/slips/{id}/cancel ───────────────────────────────────
         public static object Cancel(RequestContext rc)
         {
-            var info = rc.Auth("preparer","cashier","owner");
-            int id   = rc.RouteId();
-            var req  = rc.Body<CancelRequest>();
-
+            var info = rc.Auth("preparer", "cashier", "owner");
+            int id = rc.RouteId();
+            var req = rc.Body<CancelRequest>();
             using (var conn = Db.Open())
             {
-                bool conflict = false;
-                Db.WithImmediate(conn, tx =>
+                Db.WithImmediate(conn, () =>
                 {
-                    string status;
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT status FROM slips WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        var v = cmd.ExecuteScalar();
-                        if (v == null) throw new HttpException(404, "slip not found");
-                        status = (string)v;
-                    }
-                    if (status == "paid") { conflict = true; return; }
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE slips SET status='cancelled' WHERE id=@id";
-                        cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                        cmd.ExecuteNonQuery();
-                    }
-                    ReleaseReservations(conn, tx, id);
+                    string status = conn.Text("SELECT status FROM slips WHERE id=@id", ("@id", id))
+                                    ?? throw new HttpException(404, "slip not found");
+                    if (status == "paid") throw new HttpException(409, "slip already paid");
+                    if (status != "open") return;
+                    conn.Exec("UPDATE slips SET status='cancelled' WHERE id=@id", ("@id", id));
+                    ReleaseReservations(conn, id);
+                    Audit.Write(conn, info.UserId, "slip_cancel", "slip", id, after: new { reason = req?.Reason });
                 });
-                if (conflict) throw new HttpException(409, "slip already paid");
                 return new { status = "cancelled" };
             }
         }
@@ -217,69 +115,46 @@ namespace Madara.Service.Handlers
         public static object Expire(RequestContext rc)
         {
             rc.RequireLoopback();
+            return new { expired_count = ExpireDue() };
+        }
+
+        /// <summary>Releases the stock held by unpaid slips past their time limit.</summary>
+        public static int ExpireDue()
+        {
             using (var conn = Db.Open())
             {
                 int count = 0;
-                Db.WithImmediate(conn, tx =>
+                Db.WithImmediate(conn, () =>
                 {
-                    var expiredIds = new List<int>();
-                    using (var cmd = conn.CreateCommand())
+                    var due = conn.Rows("SELECT id FROM slips WHERE status='open' AND expires_at <= datetime('now')", r => r.Int(0));
+                    foreach (int id in due)
                     {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "SELECT id FROM slips WHERE status='open' AND expires_at < datetime('now')";
-                        using (var r = cmd.ExecuteReader())
-                            while (r.Read()) expiredIds.Add(r.GetInt32(0));
+                        conn.Exec("UPDATE slips SET status='expired' WHERE id=@id", ("@id", id));
+                        ReleaseReservations(conn, id);
                     }
-                    foreach (int sid in expiredIds)
-                    {
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.Transaction = tx;
-                            cmd.CommandText = "UPDATE slips SET status='expired' WHERE id=@id";
-                            cmd.Parameters.Add(new SQLiteParameter("@id", sid));
-                            cmd.ExecuteNonQuery();
-                        }
-                        ReleaseReservations(conn, tx, sid);
-                        count++;
-                    }
+                    count = due.Count;
                 });
-                return new { expired_count = count };
+                return count;
             }
         }
 
-        internal static void ReleaseReservations(SQLiteConnection conn, SQLiteTransaction tx, int slipId)
-        {
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.Transaction = tx;
-                cmd.CommandText = "UPDATE stock_reservations SET released_at=datetime('now') WHERE slip_id=@sid AND released_at IS NULL";
-                cmd.Parameters.Add(new SQLiteParameter("@sid", slipId));
-                cmd.ExecuteNonQuery();
-            }
-        }
+        internal static void ReleaseReservations(SQLiteConnection conn, long slipId)
+            => conn.Exec("UPDATE stock_reservations SET released_at=datetime('now') WHERE slip_id=@s AND released_at IS NULL", ("@s", slipId));
 
-        internal static SlipResponse GetSlipById(SQLiteConnection conn, int id)
+        private static SlipResponse Load(SQLiteConnection conn, long id)
         {
-            SlipResponse slip;
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "SELECT id,slip_no,status,expires_at FROM slips WHERE id=@id";
-                cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                using (var r = cmd.ExecuteReader())
+            var slip = conn.Rows("SELECT id,slip_no,status,expires_at FROM slips WHERE id=@id",
+                r => new SlipResponse { Id = r.Int(0), SlipNo = r.Str(1), Status = r.Str(2), ExpiresAt = r.Str(3) }, ("@id", id))
+                .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
+            slip.Lines = conn.Rows(@"
+                SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,i.name,b.batch_no,b.expiry_date
+                FROM slip_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id
+                WHERE l.slip_id=@id ORDER BY l.id",
+                r => new SlipLineDto
                 {
-                    if (!r.Read()) throw new HttpException(404, "slip not found");
-                    slip = new SlipResponse { Id=r.GetInt32(0), SlipNo=r.GetString(1), Status=r.GetString(2),
-                        ExpiresAt=r.IsDBNull(3)?null:r.GetString(3) };
-                }
-            }
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "SELECT id,item_id,batch_id,qty,unit_price_cents FROM slip_lines WHERE slip_id=@id";
-                cmd.Parameters.Add(new SQLiteParameter("@id", id));
-                using (var r = cmd.ExecuteReader())
-                    while (r.Read())
-                        slip.Lines.Add(new SlipLineDto { Id=r.GetInt32(0), ItemId=r.GetInt32(1), BatchId=r.GetInt32(2), Qty=r.GetInt32(3), UnitPriceCents=r.GetInt64(4) });
-            }
+                    Id = r.Int(0), ItemId = r.Int(1), BatchId = r.Int(2), Qty = r.Int(3), UnitPriceCents = r.Num(4),
+                    Name = r.Str(5), BatchNo = r.Str(6), ExpiryDate = r.Str(7)
+                }, ("@id", id));
             return slip;
         }
     }

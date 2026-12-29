@@ -9,7 +9,7 @@ namespace Madara.Shared
     public class UserDto       { public int Id; public string Username; [JsonProperty("display_name")] public string DisplayName; public string Role; public bool Active; [JsonProperty("created_at")] public string CreatedAt; }
 
     // ── Items ────────────────────────────────────────────────────────────────
-    public class ItemSearchResponse { public int Total; public List<ItemDto> Items = new List<ItemDto>(); }
+    public class ItemSearchResponse { public int Total; public List<ItemDto> Items = new List<ItemDto>(); [JsonProperty("barcode_item_id")] public int? BarcodeItemId; }
     public class ItemDto
     {
         public int Id; public string Code; public string Name; [JsonProperty("generic_name")] public string GenericName;
@@ -20,6 +20,7 @@ namespace Madara.Shared
         [JsonProperty("wholesale_price_cents")] public long WholesalePriceCents;
         [JsonProperty("on_hand_qty")] public int OnHandQty;
         [JsonProperty("nearest_expiry")] public string NearestExpiry;
+        [JsonProperty("available_qty")] public int AvailableQty;
         [JsonProperty("cost_cents")] public long? CostCents;
     }
     public class BatchDto
@@ -35,7 +36,7 @@ namespace Madara.Shared
     public class CreateSlipRequest  { [JsonProperty("prescription_id")] public int? PrescriptionId; public List<SlipLineRequest> Lines = new List<SlipLineRequest>(); }
     public class SlipLineRequest    { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }
     public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); }
-    public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }
+    public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; }
     public class CancelRequest      { public string Reason; }
 
     // ── Bills ────────────────────────────────────────────────────────────────
@@ -46,6 +47,8 @@ namespace Madara.Shared
         [JsonProperty("discount_type")] public string DiscountType;
         [JsonProperty("discount_value")] public int DiscountValue;
         [JsonProperty("discount_reason")] public string DiscountReason;
+        [JsonProperty("override_username")] public string OverrideUsername;
+        [JsonProperty("override_pin")] public string OverridePin;
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
     }
     public class PaymentRequest { public string Method; [JsonProperty("amount_cents")] public long AmountCents; public string Reference; [JsonProperty("card_last4")] public string CardLast4; }
@@ -53,6 +56,39 @@ namespace Madara.Shared
     public class DispenseRequest  { public string Notes; }
     public class DispenseResponse { public int Id; public string Status; [JsonProperty("dispensed_at")] public string DispensedAt; [JsonProperty("pharmacist_id")] public int PharmacistId; }
     public class BillCancelRequest { public string Reason; [JsonProperty("return_to_stock")] public bool ReturnToStock; }
+
+    public class BillDetail : BillResponse
+    {
+        [JsonProperty("discount_cents")] public long DiscountCents;
+        [JsonProperty("discount_reason")] public string DiscountReason;
+        public string Cashier;
+        [JsonProperty("dispensed_at")] public string DispensedAt;
+        public List<BillLineDto> Lines = new List<BillLineDto>();
+        public List<PaymentRequest> Payments = new List<PaymentRequest>();
+    }
+    public class BillLineDto
+    {
+        [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public string Name;
+        [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; public int Qty;
+        [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("line_total_cents")] public long LineTotalCents;
+    }
+
+    // ── Credit notes ─────────────────────────────────────────────────────────
+    public class CreditNoteRequest { [JsonProperty("original_bill_id")] public int? OriginalBillId; public string Reason; public List<CreditLineRequest> Lines = new List<CreditLineRequest>(); }
+    public class CreditLineRequest { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int? BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("return_stock")] public bool ReturnStock; }
+    public class CreditNoteResponse { public int Id; [JsonProperty("cn_no")] public string CnNo; [JsonProperty("total_cents")] public long TotalCents; public string Status; }
+
+    // ── Catalogue, users, cash ───────────────────────────────────────────────
+    public class CreateItemRequest
+    {
+        public string Code; public string Name; [JsonProperty("generic_name")] public string GenericName;
+        [JsonProperty("unit_name")] public string UnitName; [JsonProperty("pack_size")] public int PackSize; public string Barcode;
+        [JsonProperty("is_schedule3")] public bool IsSchedule3; [JsonProperty("is_non_returnable")] public bool IsNonReturnable;
+        [JsonProperty("allowed_discount_bps")] public int AllowedDiscountBps;
+    }
+    public class CreateSupplierRequest { public string Name; public string Phone; public string Address; }
+    public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; }
+    public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; }
 
     // ── Prescriptions ────────────────────────────────────────────────────────
     public class CreatePrescriptionRequest

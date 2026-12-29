@@ -1,74 +1,54 @@
 using System.Collections.Generic;
-using System.Data.SQLite;
+using System.Text.RegularExpressions;
 using Madara.Shared;
 
 namespace Madara.Service.Handlers
 {
     public static class SettingsHandler
     {
+        // value rules per key; keys not listed accept any text
+        private static readonly Dictionary<string, string> Rules = new Dictionary<string, string>
+        {
+            { "slip_expiry_minutes", @"^([1-9]\d{0,3})$" },
+            { "expiry_alert_days", @"^([1-9]\d{0,3})$" },
+            { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },
+            { "require_rx_for_schedule3", "^[01]$" },
+            { "assistant_can_create_credit_notes", "^[01]$" },
+            { "backup_rclone_remote", @"^$|^[A-Za-z0-9_][A-Za-z0-9_-]*:[A-Za-z0-9_./ -]*$" },
+        };
+
         public static object GetAll(RequestContext rc)
         {
             rc.Auth("owner");
             using (var conn = Db.Open())
-            {
-                var settings = new List<SettingDto>();
-                using (var cmd = conn.CreateCommand())
+                return new
                 {
-                    cmd.CommandText = "SELECT key,value,updated_at,updated_by FROM settings ORDER BY key";
-                    using (var r = cmd.ExecuteReader())
-                        while (r.Read())
-                            settings.Add(new SettingDto { Key=r.GetString(0), Value=r.GetString(1),
-                                UpdatedAt=r.IsDBNull(2)?null:r.GetString(2), UpdatedBy=r.IsDBNull(3)?0:r.GetInt32(3) });
-                }
-                return new { settings };
-            }
+                    settings = conn.Rows("SELECT key,value,updated_at,updated_by FROM settings ORDER BY key",
+                        r => new SettingDto { Key = r.Str(0), Value = r.Str(1), UpdatedAt = r.Str(2), UpdatedBy = r.Int(3) })
+                };
         }
 
         public static object Put(RequestContext rc)
         {
             var info = rc.Auth("owner");
             string key = rc.RouteParam("key");
-            var req    = rc.Body<UpdateSettingRequest>();
-            if (req == null || req.Value == null) throw new HttpException(400, "value required");
+            var req = rc.Required<UpdateSettingRequest>();
+            if (req.Value == null) throw new HttpException(400, "value required");
+            if (Rules.TryGetValue(key, out var rule) && !Regex.IsMatch(req.Value, rule))
+                throw new HttpException(400, "invalid value for " + key);
 
             using (var conn = Db.Open())
             {
-                string oldVal;
-                using (var cmd = conn.CreateCommand())
+                Db.WithImmediate(conn, () =>
                 {
-                    cmd.CommandText = "SELECT value FROM settings WHERE key=@k";
-                    cmd.Parameters.Add(new SQLiteParameter("@k", key));
-                    var v = cmd.ExecuteScalar();
-                    if (v == null) throw new HttpException(404, "setting not found");
-                    oldVal = v.ToString();
-                }
-
-                Db.WithImmediate(conn, tx =>
-                {
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = "UPDATE settings SET value=@v, updated_at=datetime('now'), updated_by=@u WHERE key=@k";
-                        cmd.Parameters.Add(new SQLiteParameter("@v", req.Value));
-                        cmd.Parameters.Add(new SQLiteParameter("@u", info.UserId));
-                        cmd.Parameters.Add(new SQLiteParameter("@k", key));
-                        cmd.ExecuteNonQuery();
-                    }
-                    AuthHandler.AuditLog(conn, info.UserId, "settings_put",
-                        $"{{\"key\":\"{key}\",\"value\":\"{oldVal}\"}}",
-                        $"{{\"key\":\"{key}\",\"value\":\"{req.Value}\"}}");
+                    string before = conn.Text("SELECT value FROM settings WHERE key=@k", ("@k", key));
+                    if (before == null) throw new HttpException(404, "setting not found");
+                    conn.Exec("UPDATE settings SET value=@v, updated_at=datetime('now'), updated_by=@u WHERE key=@k",
+                        ("@v", req.Value), ("@u", info.UserId), ("@k", key));
+                    Audit.Write(conn, info.UserId, "settings_put", "settings",
+                        before: new { key, value = before }, after: new { key, value = req.Value });
                 });
-
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.CommandText = "SELECT key,value,updated_at FROM settings WHERE key=@k";
-                    cmd.Parameters.Add(new SQLiteParameter("@k", key));
-                    using (var r = cmd.ExecuteReader())
-                    {
-                        r.Read();
-                        return new { key=r.GetString(0), value=r.GetString(1), updated_at=r.IsDBNull(2)?null:r.GetString(2) };
-                    }
-                }
+                return new { key, value = req.Value };
             }
         }
     }

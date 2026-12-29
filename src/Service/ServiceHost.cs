@@ -1,0 +1,117 @@
+using System;
+using System.IO;
+using System.Threading;
+using Madara.Service.Handlers;
+
+namespace Madara.Service
+{
+    /// <summary>The running service: database, routes, listener and background workers.</summary>
+    public sealed class ServiceHost : IDisposable
+    {
+        private HttpServer _server;
+        private Timer _expiry, _purge, _backup;
+
+        public static string DefaultDataDir =>
+            Environment.GetEnvironmentVariable("MADARA_DATA")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MadaraPOS");
+
+        /// <summary>Opens the data key and database. Also used by the command-line tools.</summary>
+        public static void OpenData(string dataDir)
+        {
+            Directory.CreateDirectory(dataDir);
+            Crypto.InitOrGenerate(Path.Combine(dataDir, "data.key"));
+            Db.Init(Path.Combine(dataDir, "madara.db"));
+        }
+
+        public void Start(string dataDir, string prefix, bool workers = true)
+        {
+            OpenData(dataDir);
+            Logger.ToFile(Path.Combine(dataDir, "service.log"));
+            Backup.Current = new Backup(dataDir);
+
+            _server = new HttpServer(prefix, BuildRoutes());
+            _server.Start();
+            Logger.Info($"Listening on {prefix}, data in {dataDir}");
+
+            if (!workers) return;
+            var minute = TimeSpan.FromSeconds(60);
+            _expiry = new Timer(_ => Guard("slip expiry", () =>
+            {
+                int n = SlipHandler.ExpireDue();
+                if (n > 0) Logger.Info($"Expired {n} slips");
+            }), null, TimeSpan.FromSeconds(5), minute);
+            _purge = new Timer(_ => Guard("token purge", TokenStore.PurgeExpired), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
+            _backup = new Timer(_ => Guard("backup", Backup.Current.RunIfDue), null, TimeSpan.FromSeconds(30), minute);
+        }
+
+        private static void Guard(string what, Action work)
+        {
+            try { work(); }
+            catch (Exception ex) { Logger.Error(what + ": " + ex.Message); }
+        }
+
+        public void Dispose()
+        {
+            _expiry?.Dispose();
+            _purge?.Dispose();
+            _backup?.Dispose();
+            _server?.Stop();
+        }
+
+        private static Router BuildRoutes()
+        {
+            var r = new Router();
+            r.Add("GET", "/healthz", AuthHandler.Health);
+            r.Add("GET", "/api/v1/healthz", AuthHandler.Health);
+            r.Add("POST", "/api/v1/auth/login", AuthHandler.Login);
+            r.Add("POST", "/api/v1/auth/logout", AuthHandler.Logout, 204);
+
+            r.Add("GET", "/api/v1/items/search", ItemHandler.Search);
+            r.Add("GET", @"/api/v1/items/(?<id>\d+)", ItemHandler.GetItem);
+            r.Add("GET", @"/api/v1/items/(?<id>\d+)/batches", ItemHandler.GetBatches);
+            r.Add("POST", "/api/v1/items", ItemHandler.Create, 201);
+            r.Add("GET", "/api/v1/suppliers", ItemHandler.ListSuppliers);
+            r.Add("POST", "/api/v1/suppliers", ItemHandler.CreateSupplier, 201);
+
+            r.Add("POST", "/api/v1/slips", SlipHandler.Create, 201);
+            r.Add("GET", @"/api/v1/slips/(?<id>\d+)", SlipHandler.Get);
+            r.Add("GET", "/api/v1/slips", SlipHandler.List);
+            r.Add("POST", @"/api/v1/slips/(?<id>\d+)/cancel", SlipHandler.Cancel);
+            r.Add("POST", "/internal/slips/expire", SlipHandler.Expire);
+
+            r.Add("POST", "/api/v1/bills", BillHandler.Create, 201);
+            r.Add("GET", "/api/v1/bills", BillHandler.Find);
+            r.Add("GET", @"/api/v1/bills/(?<id>\d+)", BillHandler.Get);
+            r.Add("POST", @"/api/v1/bills/(?<id>\d+)/dispense", BillHandler.Dispense);
+            r.Add("POST", @"/api/v1/bills/(?<id>\d+)/cancel", BillHandler.Cancel);
+            r.Add("POST", "/api/v1/credit-notes", CreditNoteHandler.Create, 201);
+
+            r.Add("POST", "/api/v1/shifts/open", ShiftHandler.Open, 201);
+            r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/close", ShiftHandler.Close);
+            r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/cash-movements", ShiftHandler.AddCashMovement, 201);
+            r.Add("GET", "/api/v1/shifts/current", ShiftHandler.Current);
+
+            r.Add("GET", "/api/v1/settings", SettingsHandler.GetAll);
+            r.Add("PUT", @"/api/v1/settings/(?<key>[^/]+)", SettingsHandler.Put);
+
+            r.Add("GET", "/api/v1/users", UserHandler.List);
+            r.Add("POST", "/api/v1/users", UserHandler.Create, 201);
+            r.Add("PATCH", @"/api/v1/users/(?<id>\d+)", UserHandler.Patch);
+
+            r.Add("POST", "/api/v1/prescriptions", PrescriptionHandler.Create, 201);
+            r.Add("GET", "/api/v1/prescriptions", PrescriptionHandler.List);
+            r.Add("GET", @"/api/v1/prescriptions/(?<id>\d+)", PrescriptionHandler.Get);
+
+            r.Add("POST", "/api/v1/grns", GrnHandler.Create, 201);
+            r.Add("POST", @"/api/v1/grns/(?<id>\d+)/confirm", GrnHandler.Confirm);
+
+            r.Add("GET", "/api/v1/reports/daily-summary", ReportHandler.DailySummary);
+            r.Add("GET", "/api/v1/reports/cashier-summary", ReportHandler.CashierSummary);
+            r.Add("GET", "/api/v1/reports/expiring-batches", ReportHandler.ExpiringBatches);
+
+            r.Add("GET", "/api/v1/backup/status", BackupHandler.Status);
+            r.Add("POST", "/api/v1/backup/run", BackupHandler.Run);
+            return r;
+        }
+    }
+}
