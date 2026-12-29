@@ -2,6 +2,8 @@
 # Blocks destructive or deploying commands. A seatbelt, not a sandbox.
 command -v jq >/dev/null || { echo "guard.sh needs jq; blocking until it is installed." >&2; exit 2; }
 cmd=$(jq -r '.tool_input.command // empty')
+[[ "$cmd" =~ ^git\ push\ (-u\ )?origin\ (feature|fix)/[A-Za-z0-9._-]+$ ]] && exit 0
+[[ "$cmd" =~ ^git\ push\ (-u\ )?origin\ (feature|fix)/[A-Za-z0-9._-]+$ ]] && exit 0
 pat='terraform +([^;&|]* )?(apply|destroy|import|state +(rm|mv|push))'
 pat+='|kubectl +([^;&|]* )?(apply|delete|patch|edit|replace|scale|drain|cordon|exec|rollout +(restart|undo))'
 pat+='|helm +([^;&|]* )?(install|upgrade|uninstall|delete|rollback)'
