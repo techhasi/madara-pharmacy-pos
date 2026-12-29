@@ -1,0 +1,99 @@
+# Open Questions
+
+Each item has a default assumption used for development. Confirm with the owner before go-live.
+
+---
+
+## Business rules
+
+**OQ-01 — Daily bill count**
+Assumed: ~120 bills/day.
+Evidence: LKR ~180,000 sales/day (from December P&L visible in video) ÷ average ~LKR 1,500/bill.
+The prompt says ~200. Invoice numbers 723228 and 723231 were issued 49 seconds apart, suggesting ~180–220/hour during peak, but that is not the daily average.
+*Action: ask the owner for end-of-day "Total Bills" from any recent shift summary.*
+
+**OQ-02 — Discount rules**
+Assumed: 5% for best customers (confirmed: Invoice #723231 shows exactly 5% on LKR 3,204).
+Assumed: 3% for bills over LKR 7,000 (from prompt). Both rules are configurable.
+*Action: confirm thresholds and whether discounts stack.*
+
+**OQ-03 — VAT applicability**
+Sri Lanka VAT Act (as of 2024, rate 18%): pharmaceutical products and drugs with therapeutic/prophylactic effect **purchased on a physician's prescription** are VAT-exempt.
+OTC items (vitamins, cosmetics, medical devices sold without prescription) may be VAT-taxable at 18%.
+The existing receipts show no VAT line, which is consistent with prescription drugs being the dominant product.
+Assumption: Most sales are VAT-exempt prescription drugs. A small fraction of OTC/non-medicine items may carry VAT.
+*Action: confirm with the owner whether any items are VAT-applicable; check if the business is below the VAT-registration threshold or whether it currently charges VAT on OTC.*
+
+**OQ-04 — Gross margin per item**
+Prompt: default 15%, recent actual ~20%.
+*Assumed: configurable per item/group, default 20% for display on profitability reports.*
+
+**OQ-05 — Loyalty: best-customer threshold**
+Prompt: 5% for best customers. Exact eligibility criteria unknown.
+*Assumed: owner marks customers as "preferred" in the customer profile; discount applied automatically.*
+
+**OQ-06 — Supplier payment method**
+Not confirmed. Some pharmacies use cheque + bank transfer per batch.
+*Assumed: record payment method per bill as free text; full AP (accounts payable) reconciliation in Release 2.*
+
+**OQ-07 — Prescription register: Schedule III scope**
+Which drugs are Schedule III in this shop? NMRA maintains the list.
+*Assumed: pharmacist marks items as "Schedule III requires register" in item master.*
+
+**OQ-08 — Pharmacist counter access**
+Prompt: "ask whether the pharmacist sees purchase history at the counter".
+*Assumed: pharmacist cannot see cost/purchase history; can see stock and expiry.*
+
+**OQ-09 — Card terminal integration**
+Type of terminal and protocol unknown (Banktech, VeriFone, Ingenico etc).
+*Assumed: manual entry of card approval code; terminal is not integrated in Release 1.*
+
+**OQ-10 — LankaQR / wallet payments**
+*Assumed: cashier manually enters reference number; no API integration in Release 1.*
+
+**OQ-11 — Wholesale price level**
+Seen in old system; conditions and authorized users unknown.
+*Assumed: separate price column per item, applied when cashier selects "Wholesale" bill type.*
+
+**OQ-12 — Expiry buffer for printing own barcodes**
+*Assumed: items with expiry < 30 days are highlighted in orange, < 7 days in red; blocked from sale if expired.*
+
+**OQ-13 — Minimum Windows version on counter PCs**
+Confirmed Windows 8.1 (Pro, possibly not activated on one screen). 32-bit or 64-bit unknown for each PC.
+*Action: check each PC before building the installer.*
+
+**OQ-14 — Fridge / cold-chain items**
+Fridge log mentioned. What sensors or records are needed?
+*Assumed: manual entry of temperature and humidity readings twice per shift; stored in log table.*
+
+**OQ-15 — Staff commission and targets**
+Deferred to Release 3 in the prompt.
+*No assumption needed yet; left as TODO.*
+
+---
+
+## Data migration
+
+**OQ-16 — Glenzsoft backup format**
+Need to read a Glenzsoft System Data Backup to verify import feasibility.
+*Action: owner to provide a backup file; check if it is a SQL Server / Access / proprietary format.*
+
+**OQ-17 — Opening stock count**
+Prompt: "All opening stock is counted with batch and expiry before go-live."
+*Assumed: a bulk-import tool accepts a CSV with item code, batch, expiry, qty.*
+
+---
+
+## Technical
+
+**OQ-18 — Main PC hardware upgrade**
+Owner may upgrade to i3 8th gen, 8 GB, SSD. Current unknown.
+*System must run on current hardware; upgrade is optional.*
+
+**OQ-19 — Network topology**
+LAN layout (switch, IP range) unknown.
+*Assumed: single switch, all PCs on 192.168.1.x/24. Service address is configurable via client config file.*
+
+**OQ-20 — Google Drive backup credentials**
+Whose Google account? Automated or manual upload?
+*Assumed: service account with rclone; OAuth token stored securely on main PC. Confirm account ownership.*
