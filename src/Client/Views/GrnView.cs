@@ -41,6 +41,10 @@ namespace Madara.Client.Views
             InvoiceDate = Make.Box(90);
             InvoiceDate.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             Item = Make.Box(180, () => Run(AddLine));
+            // an edited header is a new record, not a retry of the one that failed to confirm
+            InvoiceNo.TextChanged += (s, e) => _pendingGrn = null;
+            InvoiceDate.TextChanged += (s, e) => _pendingGrn = null;
+            Suppliers.SelectionChangeCommitted += (s, e) => _pendingGrn = null;
             Lines = Make.Grid("Item:240", "Batch:90", "Expiry:90", "Received:70", "Free:50", "Cost:80", "Sell:80");
 
             Controls.Add(Lines);

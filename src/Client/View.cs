@@ -28,7 +28,7 @@ namespace Madara.Client
         /// <summary>Runs one action at a time, so a double click cannot save a bill twice.</summary>
         protected Task Run(Func<Task> action)
         {
-            if (_busy) return Pending;
+            if (_busy) { Say("Still working - try that again."); return Pending; }
             _busy = true;
             return Pending = Guarded(action);
         }

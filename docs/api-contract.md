@@ -1,8 +1,9 @@
 # Madara Pharmacy POS - HTTP API Contract (Release 1)
 
-Base URL: `http://127.0.0.1:5100/api/v1`
-Transport: HTTP/JSON. Service is loopback-only on the main PC; counters reach it on LAN via the configured service address.
-Auth: Bearer token in `Authorization: Bearer <token>` header. Tokens are issued by `POST /auth/login`, held in-process on the service, and expire with the user's shift or after 12 h idle.
+Base URL: `http://<main-pc>:5100/api/v1` (on the main PC itself, `http://localhost:5100/api/v1`)
+Transport: HTTP/JSON. Run by hand the service listens on localhost only; the installer opens it to the LAN.
+Auth: `Authorization: Bearer <token>` plus `X-Station: <station>` on every call after login; the token works only with the station that signed in. Tokens are held in memory, so a service restart signs everyone out.
+Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `prescription_required`, `discount_override_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`.
 Money: all `_cents` fields are `INTEGER` (LKR x 100). Percent fields are basis points (`2000` = 20.00%).
 Timestamps: ISO-8601 UTC strings, e.g. `2026-12-30T07:15:21.123Z`.
 Common errors: `400` validation, `401` missing/invalid token, `403` role denied, `404` not found, `409` concurrency/stock conflict, `422` business rule violation, `500` internal.
@@ -227,3 +228,25 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - All stock-mutating writes (`POST /slips`, `POST /bills`, `POST /slips/{id}/cancel`, `POST /grns/{id}/confirm`, `POST /credit-notes`, `POST /bills/{id}/cancel`) run inside `BEGIN IMMEDIATE`.
 - If a concurrent writer holds the lock, the service retries up to 3 times with 50 ms backoff before returning `409`.
 - Clients MUST retry `409` only once and surface a user-visible message.
+
+---
+
+## 12. Changes and additions made during Release 1
+
+Where this section differs from the text above, this section is what the service does.
+
+- `GET /items/search` also returns `barcode_item_id` (set when `q` is a barcode) and `available_qty` per item.
+  `cost_cents` is only ever sent to cashier and owner.
+- `POST /items` (preparer, owner): `{ code, name, generic_name?, unit_name?, pack_size?, barcode?, is_schedule3?, is_non_returnable?, allowed_discount_bps? }`
+- `GET /suppliers`, `POST /suppliers` (preparer, owner): `{ name, phone?, address? }`
+- `GET /slips?slip_no=SL000001` (cashier, owner). Slip lines include `name`, `batch_no`, `expiry_date`.
+- `POST /slips` refuses a price that is not the current selling price (422 `price_mismatch`).
+- `POST /bills` accepts `override_username` and `override_pin` (owner) for a discount above the limit.
+  `discount_type` is `percent` (value in basis points) or `fixed` (value in cents).
+- `GET /bills?bill_no=BL000001` and `GET /bills/{id}` also return `discount_cents`, `discount_reason`, `cashier`,
+  `dispensed_at`, `receipt_header`, `receipt_footer`, `lines`, `payments`.
+- `POST /credit-notes` also allows assistant when the setting `assistant_can_create_credit_notes` is `1`.
+- `POST /shifts/{id}/cash-movements` (cashier, owner): `{ type: paid_in|paid_out|petty|expense, amount_cents, reason }`
+- `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner).
+- `GET /backup/status` (any signed-in user), `POST /backup/run` (owner).
+  `GET /reports/daily-summary` also returns `backup_status`.

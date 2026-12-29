@@ -97,3 +97,41 @@ LAN layout (switch, IP range) unknown.
 **OQ-20 — Google Drive backup credentials**
 Whose Google account? Automated or manual upload?
 *Assumed: service account with rclone; OAuth token stored securely on main PC. Confirm account ownership.*
+Built: nightly local backup plus optional rclone upload. No account is configured yet.
+
+---
+
+## Assumptions made while building Release 1
+
+Each is how the software behaves today. Confirm or change before go-live.
+
+**OQ-21 — Which discount needs the owner's PIN?**
+The limit is the lowest of the slip items' own `allowed_discount_pct`; items without one use the
+setting `max_discount_pct_bps` (default 5%). The automatic "3% over LKR 7,000" rule in OQ-02 is **not built**.
+
+**OQ-22 — Plain HTTP on the shop LAN**
+PINs, session tokens and prescription details cross the LAN unencrypted. Acceptable on a wired,
+private network, or should HTTPS with a local certificate be set up?
+
+**OQ-23 — Cancelled bill and the cash drawer**
+Cancelling gives the customer a credit note; the shift still expects the cash. A cash refund is
+recorded by the cashier as `paid_out`. Both paid and dispensed bills can be cancelled within 24 h.
+
+**OQ-24 — Selling without an open shift**
+The software warns and allows it. Such cash is in no shift count. Should it be blocked?
+
+**OQ-25 — Wholesale bills**
+Not built: only retail bills are accepted, although OQ-11 assumed a wholesale option.
+
+**OQ-26 — Return without the original bill**
+The person issuing it enters the refund price. Is owner approval or a limit needed?
+
+**OQ-27 — Status code for not enough stock**
+US-01 says 422 and US-02 says 409. The service returns 409.
+
+**OQ-28 — Encryption algorithm**
+US-09 names AES-256-GCM, which .NET Framework 4.8 does not provide. The service uses
+AES-256-CBC with an HMAC-SHA256 tag (encrypted and tamper-checked). Is that acceptable?
+
+**OQ-29 — Installer**
+PowerShell scripts instead of an MSI, and updates are copied by hand. Is an MSI required?

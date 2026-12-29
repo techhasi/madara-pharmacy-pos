@@ -54,7 +54,7 @@ namespace Madara.Client
         public Api(string serverUrl, string station)
         {
             Station = station;
-            _http = new HttpClient { BaseAddress = new Uri(serverUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(10) };
+            _http = new HttpClient { BaseAddress = new Uri(serverUrl.TrimEnd('/') + "/"), Timeout = System.Threading.Timeout.InfiniteTimeSpan };     // set per request below
             _http.DefaultRequestHeaders.Add("X-Station", station);
         }
 
@@ -88,12 +88,17 @@ namespace Madara.Client
             string text;
             try
             {
-                response = await _http.SendAsync(request);
+                // a backup with its upload takes far longer than a sale
+                var limit = path == "backup/run" ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(10);
+                using (var cancel = new System.Threading.CancellationTokenSource(limit))
+                    response = await _http.SendAsync(request, cancel.Token);
                 text = await response.Content.ReadAsStringAsync();
             }
             catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException)
             {
-                throw new ApiException(0, "Cannot reach the service. Nothing was saved unless you saw a confirmation.");
+                throw new ApiException(0, method == HttpMethod.Get
+                    ? "Cannot reach the service."
+                    : "No answer from the service. Check whether it was saved before trying again.");
             }
 
             var settings = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
@@ -109,7 +114,11 @@ namespace Madara.Client
 
         public async Task<bool> Ping()
         {
-            try { return (await _http.GetAsync("healthz")).IsSuccessStatusCode; }
+            try
+            {
+                using (var cancel = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(4)))
+                    return (await _http.GetAsync("healthz", cancel.Token)).IsSuccessStatusCode;
+            }
             catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException) { return false; }
         }
 
