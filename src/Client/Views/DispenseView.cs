@@ -22,11 +22,11 @@ namespace Madara.Client.Views
         {
             BillNo = Make.Box(180, () => Run(LoadBill));
             Info = Make.Label("", bold: true);
-            Lines = Make.Grid("Name:320", "Batch:140", "Expiry:120", "Qty:80");
+            Lines = Make.Grid("Name:320", "Batch:140", "Expiry:120", "Qty:80:r");
             DispenseButton = Make.Button("Dispense [F5]", () => Run(Dispense), Color.DarkGreen);
             DispenseButton.Enabled = false;
 
-            Controls.Add(Lines);
+            Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Info));
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no / barcode"), BillNo, Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
             Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton));
@@ -59,7 +59,7 @@ namespace Madara.Client.Views
             if (bill == null) return;
 
             Info.Text = $"{bill.BillNo}  -  {bill.Status.ToUpperInvariant()}  -  Rs {Money.Format(bill.NetCents)}  -  paid {Fmt.Time(bill.PaidAt)}";
-            Info.ForeColor = bill.Status == "paid" ? Color.DarkGreen : Color.Firebrick;
+            Info.ForeColor = bill.Status == "paid" ? Theme.Good : Theme.Danger;
             foreach (var l in bill.Lines)
                 Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty).ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
         }

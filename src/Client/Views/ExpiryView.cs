@@ -15,8 +15,8 @@ namespace Madara.Client.Views
         public ExpiryView(Api api) : base(api)
         {
             Days = Make.Box(60, () => Run(LoadData));
-            Batches = Make.Grid("Item:320", "Batch:140", "Expiry:110", "Days:60", "Qty:80");
-            Controls.Add(Batches);
+            Batches = Make.Grid("Item:320", "Batch:140", "Expiry:110", "Days:60:r", "Qty:80:r");
+            Controls.Add(Make.Fill(Batches));
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Within days (blank = shop setting)"), Days, Make.Button("Show", () => Run(LoadData))));
         }
 

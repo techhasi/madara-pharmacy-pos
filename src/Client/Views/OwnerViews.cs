@@ -17,15 +17,33 @@ namespace Madara.Client.Views
 
         internal readonly TextBox Date, BillNo;
         internal readonly TextBox Summary;
+        private readonly Label _net, _bills, _discount, _returns;
 
         public ReportView(Api api) : base(api)
         {
             Date = Make.Box(90, () => Run(LoadData));
             Date.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             BillNo = Make.Box(120, () => Run(CancelBill));
-            Summary = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 10.5f) };
+            Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = new Font("Consolas", 11f) };
 
-            Controls.Add(Summary);
+            var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 108, ColumnCount = 4 };
+            Label Tile(string caption)
+            {
+                var value = new Label { Text = "-", Dock = DockStyle.Fill, Font = Theme.Figure, TextAlign = ContentAlignment.MiddleLeft };
+                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 10) };
+                card.Controls.Add(value);
+                card.Controls.Add(new Label { Text = caption, Dock = DockStyle.Top, ForeColor = Theme.Muted, AutoSize = true });
+                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+                tiles.Controls.Add(card);
+                return value;
+            }
+            _net = Tile("Net sales, Rs");
+            _bills = Tile("Bills");
+            _discount = Tile("Discounts, Rs");
+            _returns = Tile("Returns, Rs");
+
+            Controls.Add(Make.Fill(Summary));
+            Controls.Add(tiles);
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Make.Button("Show", () => Run(LoadData)),
                 Make.Button("Back up now", () => Run(BackUp))));
             Controls.Add(Make.Row(DockStyle.Bottom, Make.Label("Cancel bill (within 24 h)"), BillNo,
@@ -51,6 +69,10 @@ namespace Madara.Client.Views
             text.AppendLine().AppendLine($"Last backup: {backup?["state"] ?? "never"} {Fmt.LocalTime((string)backup?["last_run"])}");
             if (backup?["error"] != null) text.AppendLine("Backup error: " + backup["error"]);
             Summary.Text = text.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
+            _net.Text = Money.Format((long)r["net_cents"]);
+            _bills.Text = (string)r["bills_count"];
+            _discount.Text = Money.Format((long)r["discount_cents"]);
+            _returns.Text = Money.Format((long)r["returns_cents"]);
         }
 
         internal async Task BackUp()
@@ -96,7 +118,7 @@ namespace Madara.Client.Views
         public UserView(Api api) : base(api)
         {
             Users = Make.Grid("Username:160", "Name:240", "Role:120", "Active:60");
-            Controls.Add(Users);
+            Controls.Add(Make.Fill(Users));
             Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Make.Button("Edit / reset PIN", () => Run(Edit))));
             Users.ItemActivate += (s, e) => Run(Edit);
         }
@@ -151,7 +173,7 @@ namespace Madara.Client.Views
         public SettingsView(Api api) : base(api)
         {
             Settings = Make.Grid("Setting:320", "Value:420");
-            Controls.Add(Settings);
+            Controls.Add(Make.Fill(Settings));
             Controls.Add(Make.Row(DockStyle.Top, Make.Button("Change", () => Run(Change))));
             Settings.ItemActivate += (s, e) => Run(Change);
         }

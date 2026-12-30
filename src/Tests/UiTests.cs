@@ -294,6 +294,16 @@ namespace Madara.Tests
             Assert.Empty(_errors);
         });
 
+        [Fact]
+        public void Login_screen_draws() => Sta(async () =>
+        {
+            var login = new LoginForm(new ClientConfig()) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+            login.Show();
+            Shot(login, "0-login");
+            login.Close();
+            await Task.CompletedTask;
+        });
+
         [Theory]
         [InlineData("assistant", "Slip,Returns,Prescriptions")]
         [InlineData("preparer", "Slip,Prescriptions,Expiring,Goods received")]

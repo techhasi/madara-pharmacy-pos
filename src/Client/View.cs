@@ -21,6 +21,10 @@ namespace Madara.Client
         {
             Api = api;
             Dock = DockStyle.Fill;
+            Font = Theme.Body;
+            BackColor = Theme.Page;
+            ForeColor = Theme.Ink;
+            Padding = new Padding(18, 8, 18, 16);
         }
 
         protected void Say(string message) => Status?.Invoke(message);

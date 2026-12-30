@@ -35,7 +35,7 @@ namespace Madara.Client.Views
                     Make.Button("Search", () => Run(Search)), Make.Button("Open", () => Run(Open))
                 });
                 Entries.ItemActivate += (s, e) => Run(Open);
-                Controls.Add(Entries);
+                Controls.Add(Make.Fill(Entries));
             }
             Controls.Add(top);
         }

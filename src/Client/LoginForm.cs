@@ -15,35 +15,42 @@ namespace Madara.Client
         {
             _config = config;
             Text = "Madara POS - Log in";
-            Font = new Font("Segoe UI", 10);
+            Font = Theme.Body;
+            BackColor = Theme.Card;
+            ForeColor = Theme.Ink;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(380, 280);
+            ClientSize = new Size(700, 480);
 
-            var table = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, Padding = new Padding(16) };
+            var brand = new Panel { Dock = DockStyle.Left, Width = 290, BackColor = Theme.Side };
+            brand.Controls.Add(new Label { Text = "Madara\nPharmacy", Location = new Point(34, 140), AutoSize = true, ForeColor = Color.White, Font = Theme.Figure });
+            brand.Controls.Add(new Label { Text = "Point of sale", Location = new Point(38, 250), AutoSize = true, ForeColor = Theme.SideText, Font = Theme.Body });
+
+            var form = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(52, 26, 0, 0) };
+            form.Controls.Add(new Label { Text = "Sign in", AutoSize = true, Font = Theme.Heading, Margin = new Padding(0, 0, 0, 8) });
             TextBox Add(string label, string value)
             {
-                var box = new TextBox { Width = 230, Text = value };
-                table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left });
-                table.Controls.Add(box);
+                var box = new TextBox { Width = 300, Text = value, Font = new Font("Segoe UI", 11.5f), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 2, 0, 8) };
+                form.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0) });
+                form.Controls.Add(box);
                 return box;
             }
-            _url = Add("Service URL", config.ServerUrl);
-            _station = Add("Station", config.Station);
             _user = Add("Username", "");
             _pin = Add("PIN", "");
             _pin.UseSystemPasswordChar = true;
             _pin.MaxLength = 6;
 
-            _ok = new Button { Text = "Log in", Width = 230, Height = 34 };
+            _ok = new FlatButton { Text = "Log in", Width = 300, Height = 44, Kind = ButtonKind.Primary, Margin = new Padding(0, 6, 0, 6) };
             _ok.Click += async (s, e) => await Login();
-            table.Controls.Add(new Label());
-            table.Controls.Add(_ok);
-            _status = new Label { AutoSize = true, ForeColor = Color.Firebrick, MaximumSize = new Size(340, 0) };
-            table.Controls.Add(_status);
-            table.SetColumnSpan(_status, 2);
-            Controls.Add(table);
+            form.Controls.Add(_ok);
+            _status = new Label { AutoSize = true, ForeColor = Theme.Danger, MaximumSize = new Size(300, 0), MinimumSize = new Size(300, 22), Margin = new Padding(0) };
+            form.Controls.Add(_status);
+            // set once per PC, so they sit below the everyday fields
+            _url = Add("Service URL", config.ServerUrl);
+            _station = Add("Station", config.Station);
+            Controls.Add(form);
+            Controls.Add(brand);
             AcceptButton = _ok;
             Shown += (s, e) => _user.Focus();
         }

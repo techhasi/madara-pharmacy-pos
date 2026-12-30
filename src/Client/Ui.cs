@@ -38,10 +38,11 @@ namespace Madara.Client
             {
                 Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                 MaximizeBox = false, MinimizeBox = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Font = new Font("Segoe UI", 9.5f)
+                BackColor = Theme.Card, ForeColor = Theme.Ink,
+                Font = Theme.Body
             })
             {
-                var table = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Padding = new Padding(12) };
+                var table = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Padding = new Padding(20) };
                 var inputs = new Dictionary<string, Control>();
                 foreach (var f in fields)
                 {
@@ -60,8 +61,8 @@ namespace Madara.Client
                     inputs[f.Name] = input;
                 }
 
-                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+                var ok = new FlatButton { Text = "OK", DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 100 };
+                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 100 };
                 var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
                 buttons.Controls.Add(cancel);
                 buttons.Controls.Add(ok);
@@ -81,44 +82,63 @@ namespace Madara.Client
     /// <summary>Small layout helpers shared by the screens.</summary>
     public static class Make
     {
+        /// <summary>No colour gives an outlined button; Firebrick a red one; any other colour the main action.</summary>
         public static Button Button(string text, Action click, Color? back = null)
         {
-            var b = new Button { Text = text, AutoSize = true, Height = 28, Margin = new Padding(4) };
-            if (back != null) { b.BackColor = back.Value; b.ForeColor = Color.White; b.FlatStyle = FlatStyle.Flat; }
+            var b = new FlatButton
+            {
+                Text = text, AutoSize = true, Margin = new Padding(4),
+                Kind = back == null ? ButtonKind.Secondary : back == Color.Firebrick ? ButtonKind.Danger : ButtonKind.Primary
+            };
             b.Click += (s, e) => click();
             return b;
         }
 
         public static Label Label(string text, bool bold = false) => new Label
         {
-            Text = text, AutoSize = true, Margin = new Padding(4, 9, 4, 4),
-            Font = bold ? new Font("Segoe UI", 11, FontStyle.Bold) : null
+            Text = text, AutoSize = true, Margin = new Padding(8, 12, 2, 4),
+            Font = bold ? Theme.Heading : Theme.Body, ForeColor = bold ? Theme.Ink : Theme.Muted
         };
 
         public static TextBox Box(int width, Action onEnter = null)
         {
-            var t = new TextBox { Width = width, Margin = new Padding(4, 6, 4, 4) };
+            var t = new TextBox { Width = width, Margin = new Padding(4, 9, 4, 4), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 11f) };
             if (onEnter != null)
                 t.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; onEnter(); } };
             return t;
         }
 
+        public static ComboBox Combo(int width) => new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(4, 9, 4, 4),
+            FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 11f)
+        };
+
         public static FlowLayoutPanel Row(DockStyle dock, params Control[] controls)
         {
-            var row = new FlowLayoutPanel { Dock = dock, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(4) };
+            var row = new FlowLayoutPanel { Dock = dock, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 2, 0, 6) };
             row.Controls.AddRange(controls);
             return row;
         }
 
-        /// <summary>A details list; columns are "Title:width".</summary>
+        public static CardPanel Fill(Control content)
+        {
+            var card = new CardPanel { Dock = DockStyle.Fill };
+            content.Dock = DockStyle.Fill;
+            card.Controls.Add(content);
+            return card;
+        }
+
+        /// <summary>A details list; columns are "Title:width", with ":r" for right-aligned figures.</summary>
         public static ListView Grid(params string[] columns)
         {
             var list = new ListView { Dock = DockStyle.Fill, View = System.Windows.Forms.View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
             foreach (var c in columns)
             {
                 var parts = c.Split(':');
-                list.Columns.Add(parts[0], int.Parse(parts[1]));
+                list.Columns.Add(parts[0], int.Parse(parts[1]), parts.Length > 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
             }
+            Theme.Style(list);
             return list;
         }
 
@@ -153,7 +173,7 @@ namespace Madara.Client
         public static Color ExpiryColor(string date)
         {
             int days = DaysTo(date);
-            return days < 7 ? Color.Red : days < 30 ? Color.DarkOrange : SystemColors.WindowText;
+            return days < 7 ? Theme.Danger : days < 30 ? Color.FromArgb(194, 101, 0) : SystemColors.WindowText;
         }
     }
 }

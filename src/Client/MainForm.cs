@@ -12,9 +12,12 @@ namespace Madara.Client
     public class MainForm : Form
     {
         private readonly Api _api;
-        private readonly TabControl _tabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly Panel _content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Page };
+        private readonly Label _heading = new Label { Dock = DockStyle.Top, Height = 52, Font = Theme.Heading, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(16, 0, 0, 4) };
+        private readonly List<(View View, FlatButton Button)> _pages = new List<(View, FlatButton)>();
+        private View _current;
         private readonly ToolStripStatusLabel _status = new ToolStripStatusLabel("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-        private readonly ToolStripStatusLabel _online = new ToolStripStatusLabel("Online") { ForeColor = Color.DarkGreen };
+        private readonly ToolStripStatusLabel _online = new ToolStripStatusLabel("Online") { ForeColor = Theme.Good };
         private readonly Timer _health = new Timer { Interval = 10000 };
         private NotifyIcon _tray;
         private bool _backupAlerted;
@@ -45,16 +48,21 @@ namespace Madara.Client
         {
             _api = api;
             Text = $"Madara POS - {api.DisplayName} ({api.Role}) - {api.Station}";
-            Font = new Font("Segoe UI", 9.5f);
-            ClientSize = new Size(1000, 620);
-            MinimumSize = new Size(820, 520);
+            Font = Theme.Body;
+            BackColor = Theme.Page;
+            ClientSize = new Size(1180, 660);
+            MinimumSize = new Size(1000, 640);
             StartPosition = FormStartPosition.CenterScreen;
 
+            var menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(10, 0, 10, 0) };
             foreach (var view in ViewsFor(api))
             {
-                var page = new TabPage(view.Title) { UseVisualStyleBackColor = true };
-                page.Controls.Add(view);
-                _tabs.TabPages.Add(page);
+                var button = new FlatButton { Text = view.Title, Kind = ButtonKind.Navigation, Width = 180, Height = 42, Margin = new Padding(0, 2, 0, 2) };
+                button.Click += (s, e) => Open(view);
+                menu.Controls.Add(button);
+                _pages.Add((view, button));
+                view.Visible = false;
+                _content.Controls.Add(view);
                 view.Status += m => _status.Text = m;
                 view.SessionExpired += () =>
                 {
@@ -62,31 +70,44 @@ namespace Madara.Client
                     LogOut();
                 };
             }
-            _tabs.SelectedIndexChanged += (s, e) => Current?.Activated();
+            var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
+            var brand = new Label { Text = "Madara\nPharmacy", Dock = DockStyle.Top, Height = 84, ForeColor = Color.White, Font = Theme.Heading, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+            var who = new Label { Text = api.DisplayName + "\n" + api.Role + "  -  " + api.Station, Dock = DockStyle.Bottom, Height = 58, ForeColor = Theme.SideText, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+            side.Controls.Add(menu);
+            side.Controls.Add(brand);
+            side.Controls.Add(who);
 
-            var strip = new StatusStrip();
+            var strip = new StatusStrip { BackColor = Theme.Card, SizingGrip = false };
             strip.Items.Add(_status);
             strip.Items.Add(_online);
             var logout = new ToolStripStatusLabel("Log out") { IsLink = true };
             logout.Click += async (s, e) => { await _api.Logout(); LogOut(); };
             strip.Items.Add(logout);
 
-            Controls.Add(_tabs);
+            Controls.Add(_content);
+            Controls.Add(_heading);
+            Controls.Add(side);
             Controls.Add(strip);
 
             _health.Tick += async (s, e) =>
             {
                 bool ok = await _api.Ping();
                 _online.Text = ok ? "Online" : "SERVICE OFFLINE";
-                _online.ForeColor = ok ? Color.DarkGreen : Color.Red;
+                _online.ForeColor = ok ? Theme.Good : Color.Red;
                 _health.Interval = ok ? 10000 : 5000;      // reconnect within 5 s (US-13)
                 if (ok && ++_ticks % 30 == 0) CheckBackup();
             };
-            Shown += (s, e) => { _health.Start(); Current?.Activated(); CheckBackup(); };
+            Shown += (s, e) => { _health.Start(); if (_pages.Count > 0) Open(_pages[0].View); CheckBackup(); };
             FormClosed += (s, e) => { _health.Dispose(); _tray?.Dispose(); };
         }
 
-        private View Current => _tabs.SelectedTab?.Controls.OfType<View>().FirstOrDefault();
+        private void Open(View view)
+        {
+            _current = view;
+            foreach (var page in _pages) { page.Button.Current = page.View == view; page.View.Visible = page.View == view; }
+            _heading.Text = view.Title;
+            view.Activated();
+        }
 
         private void LogOut()
         {
@@ -116,7 +137,7 @@ namespace Madara.Client
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (Current != null && Current.HandleKey(keyData)) return true;
+            if (_current != null && _current.HandleKey(keyData)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
     }

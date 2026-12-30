@@ -37,21 +37,41 @@ namespace Madara.Client.Views
             Search = Make.Box(260, () => Run(ScanOrPick));
             Qty = Make.Box(60, () => Run(AddSelected));
             Qty.Text = "1";
-            Items = Make.Grid("Code:80", "Name:210", "Price:80", "Available:70", "Rack:60");
-            Cart = Make.Grid("Name:180", "Batch:80", "Qty:45", "Unit:70", "Amount:80");
+            Items = Make.Grid("Code:80", "Name:210", "Price:80:r", "Available:90:r", "Rack:60");
+            Cart = Make.Grid("Name:140", "Batch:60", "Qty:45:r", "Unit:65:r", "Amount:80:r");
             Total = Make.Label("Total Rs 0.00", bold: true);
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Width = 990, SplitterDistance = 510 };
-            split.Panel1.Controls.Add(Items);
-            split.Panel1.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Code / barcode / name"), Search,
-                Make.Label("Qty"), Qty, Make.Button("Add [F2]", () => Run(AddSelected), Color.ForestGreen)));
-            split.Panel2.Controls.Add(Cart);
-            split.Panel2.Controls.Add(Make.Row(DockStyle.Bottom, Total,
-                Make.Button("Confirm slip [F5]", () => Run(Confirm), Color.SteelBlue),
-                Make.Button("Remove [Del]", RemoveSelected),
-                Make.Button("Prescription", () => Run(AddPrescription)),
-                Make.Button("Clear [Esc]", Clear)));
-            Controls.Add(split);
+            var find = new CardPanel { Dock = DockStyle.Fill };
+            find.Controls.Add(Items);
+            find.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Search"), Search, Make.Label("Qty"), Qty,
+                Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen)));
+
+            var confirm = Make.Button("Confirm slip   F5", () => Run(Confirm), Color.SteelBlue);
+            confirm.Dock = DockStyle.Top;
+            confirm.MinimumSize = new Size(0, 46);
+            Total.Dock = DockStyle.Top;
+            Total.AutoSize = false;
+            Total.Height = 58;
+            Total.Font = Theme.Figure;
+            Total.TextAlign = ContentAlignment.MiddleRight;
+
+            var cart = new CardPanel { Dock = DockStyle.Right, Width = 430 };
+            cart.Controls.Add(Cart);
+            var heading = Make.Label("Current slip", bold: true);
+            heading.Dock = DockStyle.Top;
+            heading.AutoSize = false;
+            heading.Height = 40;
+            cart.Controls.Add(heading);
+            var actions = new Panel { Dock = DockStyle.Bottom, Height = 156 };
+            actions.Controls.Add(confirm);
+            actions.Controls.Add(Total);
+            actions.Controls.Add(Make.Row(DockStyle.Bottom, Make.Button("Remove  Del", RemoveSelected),
+                Make.Button("Prescription", () => Run(AddPrescription)), Make.Button("Clear  Esc", Clear)));
+            cart.Controls.Add(actions);
+
+            Controls.Add(find);
+            Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
+            Controls.Add(cart);
 
             Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
             _debounce.Tick += async (s, e) =>
@@ -87,7 +107,7 @@ namespace Madara.Client.Views
             foreach (var item in found.Items)
             {
                 var row = Items.Add(item, item.Code, item.Name, Money.Format(item.SellingPriceCents), item.AvailableQty, item.RackLocation);
-                if (item.AvailableQty == 0) row.ForeColor = Color.Gray;
+                if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
             }
             if (Items.Items.Count > 0) Items.Items[0].Selected = true;
             Say($"{found.Total} item(s)");

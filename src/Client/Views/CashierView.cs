@@ -26,8 +26,8 @@ namespace Madara.Client.Views
         public CashierView(Api api) : base(api)
         {
             SlipNo = Make.Box(160, () => Run(LoadSlip));
-            Lines = Make.Grid("Name:280", "Batch:110", "Expiry:100", "Qty:60", "Unit:100", "Amount:110");
-            DiscountType = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90, Margin = new Padding(4, 6, 4, 4) };
+            Lines = Make.Grid("Name:200", "Batch:70", "Expiry:115", "Qty:45:r", "Unit:70:r", "Amount:90:r");
+            DiscountType = Make.Combo(90);
             DiscountType.Items.AddRange(new object[] { "none", "percent", "rupees" });
             DiscountType.SelectedIndex = 0;
             DiscountValue = Make.Box(70);
@@ -35,7 +35,7 @@ namespace Madara.Client.Views
             Totals = Make.Label("", bold: true);
             Cash = Make.Box(100, () => Run(Pay));
             Other = Make.Box(100, () => Run(Pay));
-            Method = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90, Margin = new Padding(4, 6, 4, 4) };
+            Method = Make.Combo(90);
             Method.Items.AddRange(OtherMethods);
             Method.SelectedIndex = 0;
             CardLast4 = Make.Box(50);
@@ -44,20 +44,63 @@ namespace Madara.Client.Views
             Change = Make.Label("", bold: true);
             Shift = Make.Label("Checking shift...");
 
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 1 };
-            bottom.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Discount"), DiscountType, DiscountValue,
-                Make.Label("Reason"), DiscountReason, Totals));
-            bottom.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Cash Rs"), Cash, Make.Label("or / and"), Method, Other,
-                Make.Label("Last 4"), CardLast4, Make.Label("Ref"), Reference));
-            bottom.Controls.Add(Make.Row(DockStyle.Top, Make.Button("Save bill [F5]", () => Run(Pay), Color.DarkGreen), Change));
+            var pay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
+            pay.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            pay.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            void Wide(Control c)
+            {
+                c.Dock = DockStyle.Top;
+                pay.Controls.Add(c);
+                pay.SetColumnSpan(c, 2);
+            }
+            void Pair(string label, Control input)
+            {
+                input.Dock = DockStyle.Top;
+                var caption = Make.Label(label);
+                caption.Margin = new Padding(4, 7, 2, 0);
+                input.Margin = new Padding(4, 3, 4, 2);
+                pay.Controls.Add(caption);
+                pay.Controls.Add(input);
+            }
 
-            Controls.Add(Lines);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Slip no / barcode"), SlipNo,
+            Wide(Make.Label("To pay"));
+            Totals.AutoSize = false;
+            Totals.Height = 62;
+            Totals.TextAlign = ContentAlignment.MiddleLeft;
+            Wide(Totals);
+            Pair("Discount", DiscountType);
+            Pair("Value", DiscountValue);
+            Pair("Reason", DiscountReason);
+            Pair("Cash Rs", Cash);
+            Pair("Other", Method);
+            Pair("Amount", Other);
+            Pair("Card last 4", CardLast4);
+            Pair("Reference", Reference);
+            Change.AutoSize = false;
+            Change.Dock = DockStyle.Top;
+            Change.Height = 34;
+            Change.TextAlign = ContentAlignment.MiddleLeft;
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 86 };
+            var save = Make.Button("Save bill   F5", () => Run(Pay), Color.DarkGreen);
+            save.MinimumSize = new Size(0, 46);
+            save.Dock = DockStyle.Bottom;
+            footer.Controls.Add(Change);
+            footer.Controls.Add(save);
+
+            var side = new CardPanel { Dock = DockStyle.Right, Width = 320, Padding = new Padding(12, 6, 12, 8) };
+            side.Controls.Add(pay);
+            side.Controls.Add(footer);
+            var main = new Panel { Dock = DockStyle.Fill };
+            main.Controls.Add(Make.Fill(Lines));
+            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Slip no / barcode"), SlipNo,
                 Make.Button("Load", () => Run(LoadSlip), Color.SteelBlue)));
+
+            Controls.Add(main);
+            Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
+            Controls.Add(side);
             Controls.Add(Make.Row(DockStyle.Top, Shift, Make.Button("Open shift", () => Run(OpenShift)),
                 Make.Button("Cash in / out", () => Run(CashMovement)), Make.Button("Shift summary", () => Run(Summary)),
                 Make.Button("Close shift", () => Run(CloseShift))));
-            Controls.Add(bottom);
 
             foreach (var box in new[] { DiscountValue, Cash, Other }) box.TextChanged += (s, e) => Recalculate();
             DiscountType.SelectedIndexChanged += (s, e) => Recalculate();
@@ -85,7 +128,7 @@ namespace Madara.Client.Views
             ShiftId = (int?)shift["id"];
             Shift.Text = ShiftId == null ? "No shift open"
                 : $"Shift open since {Fmt.Time((string)shift["opened_at"])}, float Rs {Money.Format((long)shift["opening_cash_cents"])}";
-            Shift.ForeColor = ShiftId == null ? Color.Firebrick : SystemColors.ControlText;
+            Shift.ForeColor = ShiftId == null ? Theme.Danger : Theme.Muted;
         }
 
         internal async Task OpenShift()
@@ -181,13 +224,14 @@ namespace Madara.Client.Views
         {
             bool discountOk = TryDiscount(out _, out _, out long discount);
             long net = Gross - discount;
-            Totals.Text = discountOk ? $"Gross {Money.Format(Gross)}   Discount {Money.Format(discount)}   NET Rs {Money.Format(net)}" : "Check the discount";
+            Totals.Text = discountOk ? "Rs " + Money.Format(net) + (discount > 0 ? $"\nafter {Money.Format(discount)} off {Money.Format(Gross)}" : "") : "Check the discount";
+            Totals.Font = discount > 0 || !discountOk ? Theme.Heading : Theme.Figure;
 
             Money.TryParse(Cash.Text, out long cash);
             Money.TryParse(Other.Text, out long other);
             long balance = cash + other - net;
             Change.Text = Slip == null ? "" : balance >= 0 ? "Change Rs " + Money.Format(balance) : "Still due Rs " + Money.Format(-balance);
-            Change.ForeColor = balance >= 0 ? Color.DarkGreen : Color.Firebrick;
+            Change.ForeColor = balance >= 0 ? Theme.Good : Theme.Danger;
         }
 
         internal async Task Pay()

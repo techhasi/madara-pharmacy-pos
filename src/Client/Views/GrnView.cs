@@ -36,7 +36,7 @@ namespace Madara.Client.Views
 
         public GrnView(Api api) : base(api)
         {
-            Suppliers = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new Padding(4, 6, 4, 4) };
+            Suppliers = Make.Combo(200);
             InvoiceNo = Make.Box(120);
             InvoiceDate = Make.Box(90);
             InvoiceDate.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -45,9 +45,9 @@ namespace Madara.Client.Views
             InvoiceNo.TextChanged += (s, e) => _pendingGrn = null;
             InvoiceDate.TextChanged += (s, e) => _pendingGrn = null;
             Suppliers.SelectionChangeCommitted += (s, e) => _pendingGrn = null;
-            Lines = Make.Grid("Item:240", "Batch:90", "Expiry:90", "Received:70", "Free:50", "Cost:80", "Sell:80");
+            Lines = Make.Grid("Item:240", "Batch:90", "Expiry:90", "Received:70:r", "Free:50:r", "Cost:80:r", "Sell:80:r");
 
-            Controls.Add(Lines);
+            Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Item code / barcode"), Item, Make.Button("Add line", () => Run(AddLine)),
                 Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Supplier"), Suppliers, Make.Button("New supplier", () => Run(NewSupplier)),

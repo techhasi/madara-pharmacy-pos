@@ -30,13 +30,13 @@ namespace Madara.Client.Views
             BillNo = Make.Box(140, () => Run(LoadBill));
             Item = Make.Box(160, () => Run(AddWithoutBill));
             Reason = Make.Box(260);
-            BillLines = Make.Grid("Sold item:300", "Batch:120", "Qty:60", "Price:100");
-            Returns = Make.Grid("Returning:300", "Qty:60", "Price:100", "Back to stock:110");
+            BillLines = Make.Grid("Sold item:300", "Batch:120", "Qty:60:r", "Price:100:r");
+            Returns = Make.Grid("Returning:300", "Qty:60:r", "Price:100:r", "Back to stock:110");
             Total = Make.Label("Credit Rs 0.00", bold: true);
 
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-            split.Panel1.Controls.Add(BillLines);
-            split.Panel2.Controls.Add(Returns);
+            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 10 };
+            split.Panel1.Controls.Add(Make.Fill(BillLines));
+            split.Panel2.Controls.Add(Make.Fill(Returns));
             Controls.Add(split);
             Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no"), BillNo, Make.Button("Load", () => Run(LoadBill)),
                 Make.Button("Return selected line", () => Run(AddFromBill)),
