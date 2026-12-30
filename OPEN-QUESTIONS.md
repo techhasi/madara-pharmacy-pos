@@ -135,3 +135,13 @@ AES-256-CBC with an HMAC-SHA256 tag (encrypted and tamper-checked). Is that acce
 
 **OQ-29 — Installer**
 PowerShell scripts instead of an MSI, and updates are copied by hand. Is an MSI required?
+
+**OQ-30 — What counts as low or out of stock**
+Out = no unexpired units. Low = the item has a minimum level and unexpired units are at or below it.
+Items with no minimum level are never "low", so the levels must be imported or entered. Is this right?
+There is no screen yet to change an item's minimum level.
+
+**OQ-31 — Dashboard figures and reprints**
+"Sales today" matches the daily report (cancelled bills included, returns shown separately); top sellers
+leave cancelled bills out and do not subtract returns. Cashiers can reprint any bill, marked COPY.
+Is that acceptable?

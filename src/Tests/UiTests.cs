@@ -286,11 +286,92 @@ namespace Madara.Tests
             var settings = new SettingsView(owner);
             var f2 = Host(settings);
             await settings.LoadData();
-            settings.Settings.Items.Cast<ListViewItem>().Single(i => i.Text == "slip_expiry_minutes").Selected = true;
+            settings.Settings.Items.Cast<ListViewItem>().Single(i => (string)((Newtonsoft.Json.Linq.JToken)i.Tag)["key"] == "slip_expiry_minutes").Selected = true;
             Answer(("value", "45"));
             await settings.Change();
             Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM settings WHERE key='slip_expiry_minutes' AND value='45'"));
             Shot(f2, "12-settings");
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Dashboard_items_bills_and_cart_buttons() => Sta(async () =>
+        {
+            var x = _t.Stock(qty: 10, price: 2550, barcode: "4790001");
+            var low = _t.Stock(qty: 2);
+            _t.Sql($"UPDATE items SET min_stock=5 WHERE id={low.Item}");
+            _t.Stock(qty: 4, expiryDays: -3);
+            _t.Stock(qty: 8, expiryDays: 12);
+
+            var slips = new SlipView(await SignIn("cashier", "S1"));
+            var f0 = Host(slips);
+            slips.Search.Text = "4790001";
+            await slips.ScanOrPick();
+            await slips.Change(slips.Lines.Single(), 1);
+            await slips.Change(slips.Lines.Single(), 1);
+            await slips.Change(slips.Lines.Single(), -1);
+            Assert.Equal(2, slips.Lines.Single().Qty);
+            Assert.Equal("Total Rs 51.00", slips.Total.Text);
+            Shot(f0, "13-cart-buttons");
+            // a real click on the "+" and then the "-" drawn in the quantity cell
+            var cell = slips.Cart.Items[0].SubItems[2].Bounds;
+            slips.CartClicked(new Point(cell.Left + cell.Width / 2 + 18, cell.Top + cell.Height / 2));
+            await slips.Pending;
+            Assert.Equal(3, slips.Lines.Single().Qty);
+            cell = slips.Cart.Items[0].SubItems[2].Bounds;
+            slips.CartClicked(new Point(cell.Left + cell.Width / 2 - 18, cell.Top + cell.Height / 2));
+            await slips.Pending;
+            Assert.Equal(2, slips.Lines.Single().Qty);
+            await slips.Change(slips.Lines.Single(), -1);
+            await slips.Change(slips.Lines.Single(), -1);
+            Assert.Empty(slips.Lines);
+
+            var counter = await SignIn("cashier", "C1");
+            var slip = await counter.Post<SlipResponse>("slips", new CreateSlipRequest
+            { Lines = { new SlipLineRequest { ItemId = x.Item, BatchId = x.Batch, Qty = 3, UnitPriceCents = 2550 } } });
+            await counter.Post<BillResponse>("bills", new CreateBillRequest
+            { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = "cash", AmountCents = 7650 } } });
+
+            var owner = await SignIn("owner", "O1");
+            var dash = new DashboardView(owner);
+            var f1 = Host(dash);
+            var went = "";
+            dash.Navigate += (title, filter) => went = title + ":" + filter;
+            await dash.LoadData();
+            Assert.Equal("76.50", dash.Sales.Text);
+            Assert.Equal("1", dash.Stock.Text);
+            Assert.Equal("1", dash.Expiry.Text);
+            Assert.Equal(1, dash.Low.Items.Count);
+            Assert.Equal(2, dash.Expiring.Items.Count);
+            Assert.Equal(1, dash.Latest.Items.Count);
+            Shot(f1, "14-dashboard");
+
+            var items = new ItemsView(owner);
+            var f2 = Host(items);
+            await items.LoadData();
+            Assert.Equal(4, items.List.Items.Count);
+            Assert.Equal("1-4 of 4", items.Range.Text);
+            Shot(f2, "15-items");
+            items.Choose("low");
+            await items.LoadData();
+            Assert.Equal(1, items.List.Items.Count);
+
+            var bills = new BillsView(owner);
+            var f3 = Host(bills);
+            await bills.LoadData();
+            bills.List.Items[0].Selected = true;
+            await bills.Reprint();
+            Assert.Contains(_printed.Last().Doc, l => l.Left == "*** COPY ***");
+            await bills.Details();
+            Assert.Contains("Net Rs 76.50", _infos.Last());
+            Shot(f3, "16-bills");
+
+            var settings = new SettingsView(owner);
+            var f4 = Host(settings);
+            await settings.LoadData();
+            Shot(f4, "17-settings");
+            settings.Sections.Single(b => b.Text == "Receipt").PerformClick();
+            Assert.Equal(2, settings.Settings.Items.Count);
             Assert.Empty(_errors);
         });
 
@@ -306,10 +387,10 @@ namespace Madara.Tests
 
         [Theory]
         [InlineData("assistant", "Slip,Returns,Prescriptions")]
-        [InlineData("preparer", "Slip,Prescriptions,Expiring,Goods received")]
-        [InlineData("cashier", "Slip,Cashier,Returns")]
-        [InlineData("pharmacist", "Dispense,Prescriptions,Expiring")]
-        [InlineData("owner", "Cashier,Dispense,Returns,Prescriptions,Expiring,Goods received,Reports,Users,Settings")]
+        [InlineData("preparer", "Slip,Items,Goods received,Expiring,Prescriptions")]
+        [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
+        [InlineData("pharmacist", "Dispense,Bills,Items,Expiring,Prescriptions")]
+        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Items,Goods received,Expiring,Prescriptions,Reports,Users,Settings")]
         public void Each_role_gets_its_own_tabs(string role, string tabs) => Sta(async () =>
         {
             var api = await SignIn(role);

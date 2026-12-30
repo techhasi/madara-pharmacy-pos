@@ -17,6 +17,7 @@ namespace Madara.Client.Views
         public long Price;
         public string Name, BatchNo, Expiry;
         public bool Schedule3;
+        public ItemDto Item;
     }
 
     /// <summary>Search items, build a slip, print its barcode (US-01, US-02).</summary>
@@ -38,8 +39,9 @@ namespace Madara.Client.Views
             Qty = Make.Box(60, () => Run(AddSelected));
             Qty.Text = "1";
             Items = Make.Grid("Code:80", "Name:210", "Price:80:r", "Available:90:r", "Rack:60");
-            Cart = Make.Grid("Name:140", "Batch:60", "Qty:45:r", "Unit:65:r", "Amount:80:r");
+            Cart = Make.Grid("Name:110", "Batch:66", "Qty:84:r", "Unit:60:r", "Amount:75:r");
             Total = Make.Label("Total Rs 0.00", bold: true);
+            Cart.Columns[2].TextAlign = HorizontalAlignment.Center;
 
             var find = new CardPanel { Dock = DockStyle.Fill };
             find.Controls.Add(Items);
@@ -81,6 +83,8 @@ namespace Madara.Client.Views
                 catch (ApiException ex) { Say(ex.Message); }
             };
             Items.ItemActivate += (s, e) => Run(AddSelected);
+            Cart.MouseClick += (s, e) => CartClicked(e.Location);
+            Cart.MouseDoubleClick += (s, e) => CartClicked(e.Location);      // a fast second click counts too
             Disposed += (s, e) => _debounce.Dispose();
         }
 
@@ -92,6 +96,8 @@ namespace Madara.Client.Views
             else if (key == Keys.F5) Run(Confirm);
             else if (key == Keys.Escape) Clear();
             else if (key == Keys.Delete && Cart.Focused) RemoveSelected();
+            else if (Cart.Focused && Cart.Selected<CartLine>() is CartLine more && (key == Keys.Add || key == Keys.Oemplus)) Run(() => Change(more, 1));
+            else if (Cart.Focused && Cart.Selected<CartLine>() is CartLine less && (key == Keys.Subtract || key == Keys.OemMinus)) Run(() => Change(less, -1));
             else return false;
             return true;
         }
@@ -151,7 +157,7 @@ namespace Madara.Client.Views
                 take.Add(new CartLine
                 {
                     ItemId = item.Id, BatchId = b.Id, Qty = n, Price = item.SellingPriceCents, Name = item.Name,
-                    BatchNo = b.BatchNo, Expiry = b.ExpiryDate, Schedule3 = item.IsSchedule3
+                    BatchNo = b.BatchNo, Expiry = b.ExpiryDate, Schedule3 = item.IsSchedule3, Item = item
                 });
                 wanted -= n;
                 if (wanted == 0) break;
@@ -171,9 +177,34 @@ namespace Madara.Client.Views
         private void ShowCart()
         {
             Cart.Items.Clear();
-            foreach (var l in Lines) Cart.Add(l, l.Name, l.BatchNo, l.Qty, Money.Format(l.Price), Money.Format(l.Price * l.Qty));
+            foreach (var l in Lines) Cart.Add(l, l.Name, l.BatchNo, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
             Total.Text = "Total Rs " + Money.Format(Lines.Sum(l => l.Price * l.Qty))
                        + (PrescriptionId == null ? "" : $"   (Rx {PrescriptionId})");
+        }
+
+        /// <summary>One more (from the earliest batch with stock) or one fewer of a line on the slip.</summary>
+        internal async Task Change(CartLine line, int by)
+        {
+            if (by > 0) { if (!await Add(line.Item, 1)) return; }
+            else
+            {
+                if (--line.Qty <= 0) Lines.Remove(line);
+                ShowCart();
+            }
+            var row = Cart.Items.Cast<ListViewItem>().FirstOrDefault(r => r.Tag == line);
+            if (row != null) row.Selected = true;
+        }
+
+        /// <summary>The quantity cell reads "- 3 +", centred: a click left or right of the figure is that button.</summary>
+        internal void CartClicked(Point at)
+        {
+            var hit = Cart.HitTest(at);
+            var line = hit.Item?.Tag as CartLine;
+            if (line == null || hit.SubItem != hit.Item.SubItems[2]) return;
+            var cell = hit.SubItem.Bounds;
+            int middle = cell.Left + cell.Width / 2;
+            if (at.X < middle - 8) Run(() => Change(line, -1));
+            else if (at.X > middle + 8) Run(() => Change(line, 1));
         }
 
         private void RemoveSelected()

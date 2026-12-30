@@ -59,6 +59,53 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── GET /api/v1/items?filter=&q=&limit=&offset= ──────────────────────
+        public static object List(RequestContext rc)
+        {
+            var info = rc.Auth("preparer", "pharmacist", "owner");
+            string q = rc.Q("q").Trim(), filter = rc.Q("filter");
+            string where = filter == "" || filter == "all" ? "1=1"
+                         : filter == "low" ? StockQueries.Low : filter == "out" ? StockQueries.Out
+                         : filter == "expiring" ? StockQueries.Expiring : filter == "expired" ? StockQueries.Expired
+                         : throw new HttpException(400, "unknown filter");
+            int limit = Math.Max(1, Math.Min(rc.QInt("limit", 50), 200));
+            int offset = Math.Max(0, rc.QInt("offset", 0));
+            bool cost = SeesCost(info.Role);
+            string search = q.Length == 0 ? "i.active=1" : Match;
+            string like = "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+
+            using (var conn = Db.Open())
+            {
+                var p = new (string, object)[]
+                {
+                    ("@today", Db.Today), ("@soon", StockQueries.SoonDate(conn)), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset)
+                };
+                // counts for every filter button, under the same search text
+                var counts = conn.Rows(StockQueries.With +
+                    $@"SELECT COUNT(*), SUM({StockQueries.Low}), SUM({StockQueries.Out}), SUM({StockQueries.Expiring}), SUM({StockQueries.Expired})"
+                    + StockQueries.From + "WHERE " + search,
+                    r => new ItemCounts { All = r.Int(0), Low = r.Int(1), Out = r.Int(2), Expiring = r.Int(3), Expired = r.Int(4) }, p)[0];
+
+                var items = conn.Rows(StockQueries.With + @"
+                    SELECT i.id, i.code, i.name, i.generic_name, i.rack_location, i.unit_name, i.min_stock,
+                           ip.selling_price_cents, ip.cost_cents, COALESCE(st.onhand,0),
+                           COALESCE(st.onhand,0) - COALESCE(rs.reserved,0), st.nearest, COALESCE(st.expired,0), COALESCE(st.expiring,0)"
+                    + StockQueries.From + "LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) "
+                    + $"WHERE {search} AND {where} ORDER BY i.name, i.id LIMIT @lim OFFSET @off",
+                    r => new ItemRow
+                    {
+                        Id = r.Int(0), Code = r.Str(1), Name = r.Str(2), GenericName = r.Str(3), RackLocation = r.Str(4),
+                        UnitName = r.Str(5), MinStock = r.Int(6), SellingPriceCents = r.Num(7),
+                        CostCents = cost && !r.IsDBNull(8) ? r.Num(8) : (long?)null, OnHandQty = r.Int(9),
+                        AvailableQty = Math.Max(0, r.Int(10)), NearestExpiry = r.Str(11), ExpiredQty = r.Int(12), ExpiringQty = r.Int(13)
+                    }, p);
+
+                int total = filter == "low" ? counts.Low : filter == "out" ? counts.Out
+                          : filter == "expiring" ? counts.Expiring : filter == "expired" ? counts.Expired : counts.All;
+                return new ItemListResponse { Total = total, Counts = counts, Items = items };
+            }
+        }
+
         // ── GET /api/v1/items/{id} ───────────────────────────────────────────
         public static object GetItem(RequestContext rc)
         {

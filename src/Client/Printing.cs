@@ -43,7 +43,8 @@ namespace Madara.Client
             return doc;
         }
 
-        public static List<PrintLine> Receipt(BillDetail bill)
+        /// <summary>A reprint says so, so it cannot pass for a second sale.</summary>
+        public static List<PrintLine> Receipt(BillDetail bill, bool copy = false)
         {
             var doc = new List<PrintLine>
             {
@@ -52,6 +53,8 @@ namespace Madara.Client
                 new PrintLine("Cashier: " + bill.Cashier),
                 new PrintLine { Barcode = bill.BillNo }
             };
+            if (copy) doc.Insert(1, new PrintLine("*** COPY ***", bold: true, center: true));
+            if (bill.Status == "cancelled") doc.Insert(1, new PrintLine("*** CANCELLED ***", bold: true, center: true));
             foreach (var l in bill.Lines)
             {
                 doc.Add(new PrintLine(l.Name));

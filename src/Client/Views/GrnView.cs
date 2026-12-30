@@ -77,6 +77,15 @@ namespace Madara.Client.Views
 
         internal async Task NewItem()
         {
+            var code = await CreateItem(Api);
+            if (code == null) return;
+            Item.Text = code;
+            Say($"Item {code} created.");
+        }
+
+        /// <summary>Asks for a new item and saves it. Returns its code, or null if nothing was made.</summary>
+        internal static async Task<string> CreateItem(Api api)
+        {
             var v = Ui.Ask("New item", new[]
             {
                 Field.Text("code", "Item code"), Field.Text("name", "Name"), Field.Text("generic", "Generic name"),
@@ -84,19 +93,18 @@ namespace Madara.Client.Views
                 Field.Text("discount", "Max discount % (0 = shop limit)", "0"),
                 Field.Flag("schedule3", "Schedule III"), Field.Flag("nonreturn", "Cannot be returned")
             });
-            if (v == null) return;
+            if (v == null) return null;
             if (!int.TryParse(v["pack"], out int pack) || pack < 1 || !Money.TryParse(v["discount"], out long bps) || bps > 10000)
             {
                 Ui.Error("Pack size must be 1 or more and discount between 0 and 100.");
-                return;
+                return null;
             }
-            await Api.Post<JObject>("items", new CreateItemRequest
+            await api.Post<JObject>("items", new CreateItemRequest
             {
                 Code = v["code"], Name = v["name"], GenericName = v["generic"], UnitName = v["unit"], PackSize = pack,
                 Barcode = v["barcode"], AllowedDiscountBps = (int)bps, IsSchedule3 = v["schedule3"] == "1", IsNonReturnable = v["nonreturn"] == "1"
             });
-            Item.Text = v["code"];
-            Say($"Item {v["code"]} created.");
+            return v["code"];
         }
 
         internal async Task AddLine()

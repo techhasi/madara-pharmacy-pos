@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Madara.Shared;
+
+namespace Madara.Client.Views
+{
+    /// <summary>The catalogue with stock levels, filtered by name and stock state.</summary>
+    public class ItemsView : View
+    {
+        public override string Title => "Items";
+        private const int PageSize = 50;
+
+        internal readonly TextBox Search;
+        internal readonly ListView List;
+        internal readonly Label Range;
+        internal readonly FilterBar Filters;
+        private readonly Button _previous, _next;
+        private readonly bool _cost;
+        private readonly Timer _debounce = new Timer { Interval = 250 };
+        private int _offset, _total, _loadNo;
+
+        public ItemsView(Api api) : base(api)
+        {
+            _cost = api.Role == "owner";
+            var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Stock:60:r", "Free:55:r", "Min:55:r", "Expiry:108", "State:85" };
+            if (_cost) columns.Insert(4, "Cost:80:r");
+            List = Make.Grid(columns.ToArray());
+            Search = Make.Box(200, () => Reload());
+            Range = Make.Label("");
+            Filters = new FilterBar(Reload, ("", "All"), ("low", "Low stock"), ("out", "Out of stock"), ("expiring", "Expiring"), ("expired", "Expired"));
+            _previous = Make.Button("Previous", () => { _offset = Math.Max(0, _offset - PageSize); Run(LoadData); });
+            _next = Make.Button("Next", () => { _offset += PageSize; Run(LoadData); });
+
+            var top = Make.Row(DockStyle.Top, Make.Label("Search"), Search);
+            if (api.Role == "owner" || api.Role == "preparer")
+                top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
+            top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
+
+            Controls.Add(Make.Fill(List));
+            Controls.Add(Filters);
+            Controls.Add(top);
+            Controls.Add(Make.Row(DockStyle.Bottom, _previous, _next, Range));
+
+            Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
+            _debounce.Tick += async (s, e) =>
+            {
+                _debounce.Stop();
+                _offset = 0;
+                try { await LoadData(); }
+                catch (ApiException ex) { Say(ex.Message); }
+            };
+            List.ItemActivate += (s, e) => Run(Batches);
+            Disposed += (s, e) => _debounce.Dispose();
+        }
+
+        public override void Activated() => Run(LoadData);
+
+        /// <summary>Set by the dashboard before the screen is shown.</summary>
+        public override void Choose(string filter)
+        {
+            Search.Text = "";
+            _debounce.Stop();
+            _offset = 0;
+            Filters.Current = filter;
+        }
+
+        private void Reload()
+        {
+            _debounce.Stop();
+            _offset = 0;
+            Run(LoadData);
+        }
+
+        internal async Task LoadData()
+        {
+            int no = ++_loadNo;
+            var r = await Api.Get<ItemListResponse>($"items?limit={PageSize}&offset={_offset}&filter={Filters.Current}&q={Uri.EscapeDataString(Search.Text.Trim())}");
+            if (no != _loadNo) return;          // a newer search has overtaken this one
+
+            _total = r.Total;
+            Filters.Counts(r.Counts.All, r.Counts.Low, r.Counts.Out, r.Counts.Expiring, r.Counts.Expired);
+            List.Items.Clear();
+            foreach (var i in r.Items)
+            {
+                string state = i.ExpiredQty > 0 ? "Expired" : i.OnHandQty == 0 ? "Out" : i.MinStock > 0 && i.OnHandQty <= i.MinStock ? "Low" : i.ExpiringQty > 0 ? "Expiring" : "OK";
+                var cells = new List<object> { i.Code, i.Name, i.RackLocation, Money.Format(i.SellingPriceCents), i.OnHandQty, i.AvailableQty,
+                                               i.MinStock == 0 ? "" : i.MinStock.ToString(), i.NearestExpiry, state };
+                if (_cost) cells.Insert(4, i.CostCents == null ? "" : Money.Format(i.CostCents.Value));
+                var row = List.Add(i, cells.ToArray());
+                if (state == "Expired") row.ForeColor = Theme.Danger;
+                else if (state == "Low" || state == "Expiring") row.ForeColor = Theme.Warning;
+                else if (state == "Out") row.ForeColor = Theme.Muted;
+            }
+            Range.Text = _total == 0 ? "No items" : $"{_offset + 1}-{_offset + r.Items.Count} of {_total}";
+            _previous.Enabled = _offset > 0;
+            _next.Enabled = _offset + r.Items.Count < _total;
+        }
+
+        internal async Task Add()
+        {
+            var code = await GrnView.CreateItem(Api);
+            if (code == null) return;
+            Say($"Item {code} created.");
+            Search.Text = code;
+            _debounce.Stop();
+            Filters.Current = "";
+            _offset = 0;
+            await LoadData();
+        }
+
+        internal async Task Batches()
+        {
+            var item = List.Selected<ItemRow>();
+            if (item == null) return;
+            var r = await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true");
+            var lines = r.Batches.Select(b => $"Batch {b.BatchNo}   expires {b.ExpiryDate}   {b.RemainingQty} in stock"
+                                              + (Fmt.DaysTo(b.ExpiryDate) < 0 ? "   EXPIRED" : ""));
+            Ui.Info($"{item.Name}\n{item.GenericName}\n\n" + (r.Batches.Count == 0 ? "No stock." : string.Join("\n", lines)));
+        }
+    }
+}

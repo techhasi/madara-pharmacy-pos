@@ -6,7 +6,7 @@ returns, expiry alerts, backup. Release 1 acceptance criteria are in `docs/specs
 | Part | What it is |
 |---|---|
 | `src/Service` | Windows service on the main PC: HTTP/JSON on port 5100, SQLite |
-| `src/Client` | WinForms program on every PC; tabs depend on the signed-in role |
+| `src/Client` | WinForms program on every PC; screens depend on the signed-in role (the owner starts on a dashboard) |
 | `src/Shared` | Messages, money and barcode code used by both |
 | `src/Tests` | Service, screen and speed tests |
 | `infra/installer` | Install scripts (not yet run) |
@@ -29,7 +29,7 @@ src\Service\bin\Release\net48\MadaraService.exe
 src\Client\bin\Release\net48\MadaraClient.exe
 ```
 
-As owner, add the other users (Users tab), then stock (Goods received tab).
+As owner, add the other users (Users screen), then stock (Goods received screen).
 Without `MADARA_DATA`, data lives in `%ProgramData%\MadaraPOS`.
 
 ## Install in the shop

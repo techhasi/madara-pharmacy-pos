@@ -1,0 +1,41 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+
+namespace Madara.Client
+{
+    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings }
+
+    /// <summary>Simple line icons on a 16x16 grid. Drawn here because Windows 8.1 has no icon font to rely on.</summary>
+    public static class NavIcons
+    {
+        public static void Draw(Graphics g, NavIcon icon, int x, int y, Color colour)
+        {
+            var state = g.Save();
+            g.TranslateTransform(x, y);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = new Pen(colour, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                void L(float x1, float y1, float x2, float y2) => g.DrawLine(p, x1, y1, x2, y2);
+                void Box(float l, float t, float w, float h) => g.DrawRectangle(p, l, t, w, h);
+                void Ring(float l, float t, float w, float h) => g.DrawEllipse(p, l, t, w, h);
+                switch (icon)
+                {
+                    case NavIcon.Dashboard: Box(1, 1, 5, 5); Box(10, 1, 5, 5); Box(1, 10, 5, 5); Box(10, 10, 5, 5); break;
+                    case NavIcon.Slip: Box(3, 1, 10, 14); L(5.5f, 5, 10.5f, 5); L(5.5f, 8, 10.5f, 8); L(5.5f, 11, 8.5f, 11); break;
+                    case NavIcon.Cashier: Box(1, 3, 14, 10); Ring(5.5f, 5.5f, 5, 5); break;
+                    case NavIcon.Dispense: Box(2, 2, 12, 12); L(8, 5, 8, 11); L(5, 8, 11, 8); break;
+                    case NavIcon.Returns: g.DrawArc(p, 3, 4, 11, 10, -90, 225); L(8, 4, 3, 4); L(3, 4, 5.5f, 1.5f); L(3, 4, 5.5f, 6.5f); break;
+                    case NavIcon.Bills: g.DrawLines(p, new[] { new PointF(3, 15), new PointF(3, 1), new PointF(13, 1), new PointF(13, 15), new PointF(10.5f, 13), new PointF(8, 15), new PointF(5.5f, 13), new PointF(3, 15) }); L(6, 5, 10, 5); L(6, 8.5f, 10, 8.5f); break;
+                    case NavIcon.Items: L(2, 3, 14, 3); L(2, 8, 14, 8); L(2, 13, 14, 13); break;
+                    case NavIcon.Goods: Box(2, 5, 12, 9); L(2, 5, 4, 2); L(4, 2, 12, 2); L(12, 2, 14, 5); L(8, 7, 8, 12); L(5.8f, 10, 8, 12); L(10.2f, 10, 8, 12); break;
+                    case NavIcon.Expiring: Ring(1.5f, 1.5f, 13, 13); L(8, 4.5f, 8, 8); L(8, 8, 11, 10); break;
+                    case NavIcon.Prescriptions: Box(3, 3, 10, 12); Box(5.5f, 1, 5, 3); L(5.5f, 8, 10.5f, 8); L(5.5f, 11, 10.5f, 11); break;
+                    case NavIcon.Reports: L(1.5f, 1, 1.5f, 14.5f); L(1.5f, 14.5f, 15, 14.5f); L(5, 14, 5, 9); L(9, 14, 9, 4); L(13, 14, 13, 7); break;
+                    case NavIcon.Users: Ring(5, 1.5f, 6, 6); g.DrawArc(p, 2, 9.5f, 12, 11, 180, 180); break;
+                    case NavIcon.Settings: L(2, 4, 14, 4); Ring(8.5f, 2, 4, 4); L(2, 12, 14, 12); Ring(3.5f, 10, 4, 4); break;
+                }
+            }
+            g.Restore(state);
+        }
+    }
+}

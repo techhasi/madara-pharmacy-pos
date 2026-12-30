@@ -16,6 +16,8 @@ namespace Madara.Client
 
         public event Action<string> Status;
         public event Action SessionExpired;
+        /// <summary>Asks the window to open another screen: its title and an optional filter.</summary>
+        public event Action<string, string> Navigate;
 
         protected View(Api api)
         {
@@ -48,6 +50,11 @@ namespace Madara.Client
             }
             finally { _busy = false; }
         }
+
+        protected void Go(string title, string filter = null) => Navigate?.Invoke(title, filter);
+
+        /// <summary>A filter handed over by the screen that opened this one.</summary>
+        public virtual void Choose(string filter) { }
 
         /// <summary>Called when the tab is shown.</summary>
         public virtual void Activated() { }

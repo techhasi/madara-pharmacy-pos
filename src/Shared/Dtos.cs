@@ -32,6 +32,48 @@ namespace Madara.Shared
         [JsonProperty("cost_cents")] public long? CostCents;
     }
 
+    public class ItemRow : ItemDto
+    {
+        [JsonProperty("min_stock")] public int MinStock;
+        [JsonProperty("expired_qty")] public int ExpiredQty;
+        [JsonProperty("expiring_qty")] public int ExpiringQty;
+    }
+    public class ItemCounts { public int All; public int Low; public int Out; public int Expiring; public int Expired; }
+    public class ItemListResponse { public int Total; public ItemCounts Counts = new ItemCounts(); public List<ItemRow> Items = new List<ItemRow>(); }
+
+    // ── Bill list and dashboard ──────────────────────────────────────────────
+    public class BillRow
+    {
+        public int Id; [JsonProperty("bill_no")] public string BillNo; public string Status; [JsonProperty("paid_at")] public string PaidAt;
+        [JsonProperty("net_cents")] public long NetCents; public string Cashier; public int Units; public string Methods;
+    }
+    public class BillListResponse { public List<BillRow> Bills = new List<BillRow>(); public Dictionary<string, int> Counts = new Dictionary<string, int>(); }
+
+    public class DaySales    { public string Date; [JsonProperty("net_cents")] public long NetCents; public int Bills; }
+    public class NamedAmount { public string Name; public long Value; }
+    public class StockAlert  { public string Name; [JsonProperty("on_hand")] public int OnHand; [JsonProperty("min_stock")] public int MinStock; }
+    public class ExpiryAlert { public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; public int Qty; }
+
+    public class DashboardDto
+    {
+        [JsonProperty("net_today_cents")] public long NetTodayCents;
+        [JsonProperty("net_yesterday_cents")] public long NetYesterdayCents;
+        [JsonProperty("returns_today_cents")] public long ReturnsTodayCents;
+        [JsonProperty("bills_today")] public int BillsToday;
+        [JsonProperty("to_dispense")] public int ToDispense;
+        [JsonProperty("open_slips")] public int OpenSlips;
+        [JsonProperty("low_count")] public int LowCount;
+        [JsonProperty("out_count")] public int OutCount;
+        [JsonProperty("expiring_count")] public int ExpiringCount;
+        [JsonProperty("expired_count")] public int ExpiredCount;
+        [JsonProperty("backup_state")] public string BackupState;
+        public List<DaySales> Week = new List<DaySales>();
+        public List<NamedAmount> Methods = new List<NamedAmount>();
+        [JsonProperty("top_items")] public List<NamedAmount> TopItems = new List<NamedAmount>();
+        [JsonProperty("stock_alerts")] public List<StockAlert> StockAlerts = new List<StockAlert>();
+        public List<ExpiryAlert> Expiry = new List<ExpiryAlert>();
+    }
+
     // ── Slips ────────────────────────────────────────────────────────────────
     public class CreateSlipRequest  { [JsonProperty("prescription_id")] public int? PrescriptionId; public List<SlipLineRequest> Lines = new List<SlipLineRequest>(); }
     public class SlipLineRequest    { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }

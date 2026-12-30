@@ -173,7 +173,7 @@ namespace Madara.Client
         public static Color ExpiryColor(string date)
         {
             int days = DaysTo(date);
-            return days < 7 ? Theme.Danger : days < 30 ? Color.FromArgb(194, 101, 0) : SystemColors.WindowText;
+            return days < 7 ? Theme.Danger : days < 30 ? Theme.Warning : SystemColors.WindowText;
         }
     }
 }

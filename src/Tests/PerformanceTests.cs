@@ -37,6 +37,18 @@ namespace Madara.Tests
             }
             _out.WriteLine("ms: " + string.Join(", ", times));
             Assert.True(times.Max() < 200, "slowest search took " + times.Max() + " ms: " + string.Join(", ", times));
+
+            // the items list and dashboard count stock states over the whole catalogue
+            var owner = _t.Login("owner", "O1");
+            long Time(string path)
+            {
+                var watch = Stopwatch.StartNew();
+                Assert.Equal(200, owner.Get(path).Status);
+                _out.WriteLine(path + ": " + watch.ElapsedMilliseconds + " ms");
+                return watch.ElapsedMilliseconds;
+            }
+            foreach (var path in new[] { "items", "items?filter=low", "items?filter=out&offset=100", "items?q=tab", "reports/dashboard" })
+                Assert.InRange(Time(path), 0, 1000);
         }
     }
 }

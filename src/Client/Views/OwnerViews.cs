@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
@@ -163,17 +164,42 @@ namespace Madara.Client.Views
         }
     }
 
-    /// <summary>Shop settings.</summary>
+    /// <summary>Shop settings, grouped under a small menu.</summary>
     public class SettingsView : View
     {
         public override string Title => "Settings";
 
+        private static readonly (string Section, string Key, string Label)[] Known =
+        {
+            ("Sales rules", "slip_expiry_minutes", "Minutes an unpaid slip holds stock"),
+            ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
+            ("Sales rules", "require_rx_for_schedule3", "Schedule III needs a prescription (1 = yes)"),
+            ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
+            ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
+            ("Receipt", "receipt_header", "Heading on the receipt"),
+            ("Receipt", "receipt_footer", "Last line on the receipt"),
+            ("Backup", "backup_rclone_remote", "Online backup folder (blank = this PC only)"),
+        };
+
         internal readonly ListView Settings;
+        internal readonly List<FlatButton> Sections = new List<FlatButton>();
+        private JToken _all;
+        private string _section = "Sales rules";
 
         public SettingsView(Api api) : base(api)
         {
-            Settings = Make.Grid("Setting:320", "Value:420");
+            Settings = Make.Grid("Setting:340", "Value:300");
+            var menu = new CardPanel { Dock = DockStyle.Left, Width = 170 };
+            foreach (var name in Known.Select(k => k.Section).Distinct().Concat(new[] { "Other" }).Reverse())
+            {
+                var button = new FlatButton { Text = name, Dock = DockStyle.Top, Height = 38 };
+                button.Click += (s, e) => { _section = name; ShowSection(); };
+                menu.Controls.Add(button);
+                Sections.Insert(0, button);
+            }
             Controls.Add(Make.Fill(Settings));
+            Controls.Add(new Panel { Dock = DockStyle.Left, Width = 12 });
+            Controls.Add(menu);
             Controls.Add(Make.Row(DockStyle.Top, Make.Button("Change", () => Run(Change))));
             Settings.ItemActivate += (s, e) => Run(Change);
         }
@@ -183,8 +209,25 @@ namespace Madara.Client.Views
         internal async Task LoadData()
         {
             var r = await Api.Get<JObject>("settings");
+            _all = r["settings"];
+            ShowSection();
+        }
+
+        private void ShowSection()
+        {
+            foreach (var button in Sections)
+            {
+                button.Kind = button.Text == _section ? ButtonKind.Primary : ButtonKind.Secondary;
+                button.Invalidate();
+            }
             Settings.Items.Clear();
-            foreach (var s in r["settings"]) Settings.Add(s, s["key"], s["value"]);
+            if (_all == null) return;
+            foreach (var s in _all)
+            {
+                string key = (string)s["key"];
+                var known = Known.FirstOrDefault(k => k.Key == key);
+                if ((known.Section ?? "Other") == _section) Settings.Add(s, known.Label ?? key, s["value"]);
+            }
         }
 
         internal async Task Change()
@@ -192,7 +235,7 @@ namespace Madara.Client.Views
             var setting = Settings.Selected<JToken>();
             if (setting == null) return;
             string key = (string)setting["key"];
-            var v = Ui.Ask(key, new[] { Field.Text("value", "Value", (string)setting["value"]) });
+            var v = Ui.Ask(Settings.SelectedItems[0].Text, new[] { Field.Text("value", "Value", (string)setting["value"]) });
             if (v == null) return;
             await Api.Put<JObject>("settings/" + Uri.EscapeDataString(key), new UpdateSettingRequest { Value = v["value"] });
             await LoadData();

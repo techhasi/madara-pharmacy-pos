@@ -250,3 +250,9 @@ Where this section differs from the text above, this section is what the service
 - `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner).
 - `GET /backup/status` (any signed-in user), `POST /backup/run` (owner).
   `GET /reports/daily-summary` also returns `backup_status`.
+- `GET /items?filter=all|low|out|expiring|expired&q=&limit=50&offset=` (preparer, pharmacist, owner):
+  `{ total, counts: { all, low, out, expiring, expired }, items: [ item + min_stock, expired_qty, expiring_qty ] }`
+- `GET /bills?from=&to=&status=paid|dispensed|cancelled&q=` without `bill_no` (cashier, pharmacist, owner):
+  `{ bills: [...], counts: { <status>: n } }`, newest first, at most 200. Dates default to today.
+- `GET /reports/dashboard` (owner): today's and yesterday's totals, `week`, `methods`, `top_items`,
+  stock counts, `stock_alerts`, `expiry`.

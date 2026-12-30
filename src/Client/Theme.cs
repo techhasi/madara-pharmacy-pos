@@ -20,6 +20,7 @@ namespace Madara.Client
         public static readonly Color AccentSoft = Color.FromArgb(225, 243, 240);
         public static readonly Color Danger = Color.FromArgb(196, 53, 53);
         public static readonly Color Good = Color.FromArgb(21, 128, 61);
+        public static readonly Color Warning = Color.FromArgb(194, 101, 0);
         public static readonly Color Side = Color.FromArgb(17, 43, 48);
         public static readonly Color SideText = Color.FromArgb(184, 204, 206);
 
@@ -76,14 +77,15 @@ namespace Madara.Client
                 designed = designed ?? list.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
                 int widest = Array.IndexOf(designed, designed.Max());
                 int others = designed.Where((w, i) => i != widest).Sum();
-                list.Columns[widest].Width = Math.Max(120, list.ClientSize.Width - others - 2);
+                list.Columns[widest].Width = Math.Max(90, list.ClientSize.Width - others - 2);
             };
         }
 
         private static void Text(Graphics g, string text, Font font, Rectangle bounds, Color colour, HorizontalAlignment align)
         {
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
-                        (align == HorizontalAlignment.Right ? TextFormatFlags.Right : TextFormatFlags.Left);
+                        (align == HorizontalAlignment.Right ? TextFormatFlags.Right
+                         : align == HorizontalAlignment.Center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left);
             TextRenderer.DrawText(g, text, font, Rectangle.Inflate(bounds, -8, 0), colour, flags);
         }
     }
@@ -101,6 +103,10 @@ namespace Madara.Client
         /// <summary>The page now shown, for navigation buttons.</summary>
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public bool Current { get => _current; set { _current = value; Invalidate(); } }
+
+        /// <summary>Drawn left of a navigation button's text.</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public NavIcon Icon { get; set; }
 
         public FlatButton()
         {
@@ -144,7 +150,13 @@ namespace Madara.Client
             }
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
                         (Kind == ButtonKind.Navigation ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
-            TextRenderer.DrawText(g, Text, Font, Rectangle.Inflate(area, Kind == ButtonKind.Navigation ? -14 : -4, 0), text, flags);
+            var words = Rectangle.Inflate(area, Kind == ButtonKind.Navigation ? -14 : -4, 0);
+            if (Icon != NavIcon.None)
+            {
+                NavIcons.Draw(g, Icon, 12, (Height - 16) / 2, text);
+                words = new Rectangle(38, 0, Width - 42, Height - 1);
+            }
+            TextRenderer.DrawText(g, Text, Font, words, text, flags);
         }
     }
 

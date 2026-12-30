@@ -217,10 +217,40 @@ namespace Madara.Service.Handlers
             rc.Auth("cashier", "pharmacist", "owner");
             using (var conn = Db.Open())
             {
+                if (rc.Request.QueryString["bill_no"] == null) return List(conn, rc);
                 var id = conn.Scalar("SELECT id FROM bills WHERE bill_no=@n COLLATE NOCASE", ("@n", rc.Q("bill_no").Trim()))
                          ?? throw new HttpException(404, "bill not found");
                 return Load(conn, Convert.ToInt32(id));
             }
+        }
+
+        // ── GET /api/v1/bills?from=&to=&status=&q= ───────────────────────────
+        private static object List(SQLiteConnection conn, RequestContext rc)
+        {
+            string from = rc.Q("from"), to = rc.Q("to"), status = rc.Q("status"), q = rc.Q("q").Trim();
+            if (from == "") from = Db.Today;
+            if (to == "") to = from;
+            if (!GrnHandler.IsDate(from) || !GrnHandler.IsDate(to)) throw new HttpException(400, "from and to must be yyyy-MM-dd");
+            if (status != "" && status != "paid" && status != "dispensed" && status != "cancelled")
+                throw new HttpException(400, "unknown status");
+
+            const string where = @" WHERE date(b.paid_at,'localtime') BETWEEN @from AND @to
+                                    AND (@q='' OR b.bill_no LIKE '%' || @q || '%') ";
+            var p = new (string, object)[] { ("@from", from), ("@to", to), ("@q", q), ("@status", status) };
+
+            var counts = conn.Rows("SELECT b.status, COUNT(*) FROM bills b" + where + "GROUP BY b.status",
+                r => new { Status = r.Str(0), Count = r.Int(1) }, p).ToDictionary(x => x.Status, x => x.Count);
+            var rows = conn.Rows(@"SELECT b.id, b.bill_no, b.status, b.paid_at, b.net_cents, u.display_name,
+                                          (SELECT SUM(qty) FROM bill_lines WHERE bill_id=b.id),
+                                          (SELECT GROUP_CONCAT(DISTINCT method) FROM bill_payments WHERE bill_id=b.id)
+                                   FROM bills b JOIN users u ON u.id=b.cashier_id" + where +
+                                 "AND (@status='' OR b.status=@status) ORDER BY b.id DESC LIMIT 200",
+                r => new BillRow
+                {
+                    Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), PaidAt = r.Str(3), NetCents = r.Num(4),
+                    Cashier = r.Str(5), Units = r.Int(6), Methods = r.Str(7)
+                }, p);
+            return new BillListResponse { Bills = rows, Counts = counts };
         }
 
         private static BillDetail Load(SQLiteConnection conn, int id)

@@ -29,18 +29,42 @@ namespace Madara.Client
         {
             string role = api.Role;
             bool Is(params string[] roles) => roles.Contains(role);
+            if (Is("owner")) yield return new DashboardView(api);
             if (Is("assistant", "preparer", "cashier")) yield return new SlipView(api);
             if (Is("cashier", "owner")) yield return new CashierView(api);
             if (Is("pharmacist", "owner")) yield return new DispenseView(api);
             if (Is("assistant", "cashier", "owner")) yield return new CreditNoteView(api);
-            if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new PrescriptionView(api);
-            if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
+            if (Is("cashier", "pharmacist", "owner")) yield return new BillsView(api);
+            if (Is("preparer", "pharmacist", "owner")) yield return new ItemsView(api);
             if (Is("preparer", "owner")) yield return new GrnView(api);
+            if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
+            if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new PrescriptionView(api);
             if (Is("owner"))
             {
                 yield return new ReportView(api);
                 yield return new UserView(api);
                 yield return new SettingsView(api);
+            }
+        }
+
+        /// <summary>Which heading a screen sits under in the side menu, and its icon.</summary>
+        private static (string Group, NavIcon Icon) Place(View view)
+        {
+            switch (view.Title)
+            {
+                case "Dashboard": return ("OVERVIEW", NavIcon.Dashboard);
+                case "Slip": return ("SALES", NavIcon.Slip);
+                case "Cashier": return ("SALES", NavIcon.Cashier);
+                case "Dispense": return ("SALES", NavIcon.Dispense);
+                case "Returns": return ("SALES", NavIcon.Returns);
+                case "Bills": return ("SALES", NavIcon.Bills);
+                case "Items": return ("STOCK", NavIcon.Items);
+                case "Goods received": return ("STOCK", NavIcon.Goods);
+                case "Expiring": return ("STOCK", NavIcon.Expiring);
+                case "Prescriptions": return ("RECORDS", NavIcon.Prescriptions);
+                case "Reports": return ("ADMIN", NavIcon.Reports);
+                case "Users": return ("ADMIN", NavIcon.Users);
+                default: return ("ADMIN", NavIcon.Settings);
             }
         }
 
@@ -54,16 +78,27 @@ namespace Madara.Client
             MinimumSize = new Size(1000, 640);
             StartPosition = FormStartPosition.CenterScreen;
 
-            var menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(10, 0, 10, 0) };
+            var menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(10, 0, 0, 0) };
+            string group = null;
             foreach (var view in ViewsFor(api))
             {
-                var button = new FlatButton { Text = view.Title, Kind = ButtonKind.Navigation, Width = 180, Height = 42, Margin = new Padding(0, 2, 0, 2) };
+                var place = Place(view);
+                if (place.Group != group)
+                    menu.Controls.Add(new Label { Text = group = place.Group, Width = 180, Height = 19, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), ForeColor = Color.FromArgb(122, 154, 158), TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(8, 0, 0, 1) });
+                var button = new FlatButton { Text = view.Title, Icon = place.Icon, Kind = ButtonKind.Navigation, Width = 180, MinimumSize = new Size(0, 30), Height = 30, Margin = new Padding(0, 1, 0, 1) };
                 button.Click += (s, e) => Open(view);
                 menu.Controls.Add(button);
                 _pages.Add((view, button));
                 view.Visible = false;
                 _content.Controls.Add(view);
                 view.Status += m => _status.Text = m;
+                view.Navigate += (title, filter) =>
+                {
+                    var target = _pages.Select(p => p.View).FirstOrDefault(v => v.Title == title);
+                    if (target == null) return;
+                    if (filter != null) target.Choose(filter);
+                    Open(target);
+                };
                 view.SessionExpired += () =>
                 {
                     Ui.Error("Your session has ended. Please log in again.");
@@ -71,7 +106,7 @@ namespace Madara.Client
                 };
             }
             var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
-            var brand = new Label { Text = "Madara\nPharmacy", Dock = DockStyle.Top, Height = 84, ForeColor = Color.White, Font = Theme.Heading, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
+            var brand = new Label { Text = "Madara\nPharmacy", Dock = DockStyle.Top, Height = 62, ForeColor = Color.White, Font = Theme.Heading, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
             var who = new Label { Text = api.DisplayName + "\n" + api.Role + "  -  " + api.Station, Dock = DockStyle.Bottom, Height = 58, ForeColor = Theme.SideText, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
             side.Controls.Add(menu);
             side.Controls.Add(brand);
