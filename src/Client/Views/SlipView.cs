@@ -21,7 +21,7 @@ namespace Madara.Client.Views
     }
 
     /// <summary>Search items, build a slip, print its barcode (US-01, US-02).</summary>
-    public class SlipView : View
+    public partial class SlipView : View
     {
         public override string Title => "Slip";
 
@@ -33,7 +33,8 @@ namespace Madara.Client.Views
         private int _searchNo;
 
         private readonly CardPanel _results;
-        private readonly Label _expiry, _count, _info;
+        private readonly Label _expiry, _count, _info, _caption;
+        private bool _resultsShown;
 
         public override string MenuText => "Sale";
 
@@ -64,6 +65,8 @@ namespace Madara.Client.Views
             // middle: matches appear above the bill lines while you search
             _results = new CardPanel { Dock = DockStyle.Top, Height = 190, Visible = false };
             _results.Controls.Add(Items);
+            _caption = new Label { Dock = DockStyle.Top, Height = 22, Font = Theme.Strong, Visible = false, UseMnemonic = false, AutoEllipsis = true };
+            _results.Controls.Add(_caption);
 
             _expiry = Make.Label("", bold: true);
             _expiry.Dock = DockStyle.Bottom;
@@ -85,6 +88,13 @@ namespace Madara.Client.Views
             Total.Font = Theme.Figure;
             Total.TextAlign = ContentAlignment.MiddleRight;
             Theme.Fit(Total, Theme.Figure, Theme.Heading, Theme.Strong);
+            // fitting the font resets the label to its small default size while the window is laying out; dock it again
+            void Redock()
+            {
+                if (Total.IsHandleCreated) Total.BeginInvoke((Action)(() => Total.Parent?.PerformLayout()));
+            }
+            Total.SizeChanged += (s, e) => Redock();
+            Total.HandleCreated += (s, e) => Redock();
             _count = Make.Label("Number of items: 0");
             _count.ForeColor = Theme.Muted;
             _count.Font = Theme.Small;
@@ -102,13 +112,15 @@ namespace Madara.Client.Views
             bottom.Controls.Add(left);
 
             Controls.Add(lines);
+            Controls.Add(BuildTools());
             Controls.Add(_results);
+            Controls.Add(BuildFavouriteRow());
             Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
             Controls.Add(entry);
             Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8 });
             Controls.Add(bottom);
             // a small window gives the matches less room, so the slip stays readable
-            SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 200) / 2));
+            SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 250) / 2));
 
             Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
             _debounce.Tick += async (s, e) =>
@@ -126,7 +138,8 @@ namespace Madara.Client.Views
 
         public override void Activated()
         {
-            _info.Text = $"{Api.DisplayName}  |  {Api.Station}  |  {DateTime.Now:ddd d MMM yyyy}";
+            ShowInfo();
+            RefreshFavourites();
             Search.Focus();
         }
 
@@ -135,6 +148,11 @@ namespace Madara.Client.Views
             if (key == Keys.F2) Run(AddSelected);
             else if (key == Keys.F3) { Search.Focus(); Search.SelectAll(); }
             else if (key == Keys.F5) Run(Confirm);
+            else if (key == Keys.F4) Run(Alternatives);
+            else if (key == Keys.F6) Run(Hold);
+            else if (key == Keys.F7) Run(HeldSales);
+            else if (key == Keys.F8) Run(ChangeBatch);
+            else if (FavouriteKey(key) >= 0) Run(() => AddFavourite(FavouriteKey(key)));
             else if (key == Keys.F9) Go("Returns");
             else if (key == Keys.Escape) Clear();
             else if (key == Keys.Delete && Cart.Focused) RemoveSelected();
@@ -147,7 +165,24 @@ namespace Madara.Client.Views
         private void HideResults()
         {
             Items.Items.Clear();
-            _results.Visible = false;
+            _results.Visible = _resultsShown = false;
+            _caption.Visible = false;
+            ShowFavouriteRow();
+        }
+
+        private void ShowResults(List<ItemDto> found, string caption = null)
+        {
+            Items.Items.Clear();
+            _results.Visible = _resultsShown = found.Count > 0;
+            _caption.Text = caption;
+            _caption.Visible = caption != null;
+            ShowFavouriteRow();
+            foreach (var item in found)
+            {
+                var row = Items.Add(item, item.Code, item.Name, item.GenericName, Money.Format(PriceOf(item)), item.AvailableQty, item.RackLocation, item.NearestExpiry);
+                if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
+            }
+            if (Items.Items.Count > 0) Items.Items[0].Selected = true;
         }
 
         /// <summary>"Expires 2027-03-01: in 2 months and 2 days", coloured like the expiry lists.</summary>
@@ -174,14 +209,7 @@ namespace Madara.Client.Views
             var found = await Api.Get<ItemSearchResponse>("items/search?limit=50&q=" + Uri.EscapeDataString(q));
             if (no != _searchNo) return null;       // a newer search has overtaken this one
 
-            Items.Items.Clear();
-            _results.Visible = found.Items.Count > 0;
-            foreach (var item in found.Items)
-            {
-                var row = Items.Add(item, item.Code, item.Name, item.GenericName, Money.Format(item.SellingPriceCents), item.AvailableQty, item.RackLocation, item.NearestExpiry);
-                if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
-            }
-            if (Items.Items.Count > 0) Items.Items[0].Selected = true;
+            ShowResults(found.Items);
             Say($"{found.Total} item(s)");
             return found;
         }
@@ -209,20 +237,25 @@ namespace Madara.Client.Views
             if (await Add(item, qty)) { Qty.Text = "1"; Search.Clear(); HideResults(); Search.Focus(); }
         }
 
-        /// <summary>Takes stock from the batch that expires first, moving to the next when it runs out.</summary>
-        private async Task<bool> Add(ItemDto item, int qty)
+        /// <summary>
+        /// Takes stock from the batch that expires first, moving to the next when it runs out. A resumed sale asks for
+        /// the batch it had first.
+        /// </summary>
+        private async Task<bool> Add(ItemDto item, int qty, int? batch = null)
         {
-            var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches")).Batches;
+            if (Wholesale && item.WholesalePriceCents <= 0) { Ui.Error($"{item.Name} has no wholesale price."); return false; }
+            var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches")).Batches
+                          .OrderByDescending(b => b.Id == batch).ToList();      // stable: the rest stay by expiry
             var take = new List<CartLine>();
             int wanted = qty;
             foreach (var b in batches)
             {
-                int free = b.AvailableQty - Lines.Where(l => l.BatchId == b.Id).Sum(l => l.Qty);
+                int free = b.AvailableQty + Reserved(b.Id) - Lines.Where(l => l.BatchId == b.Id).Sum(l => l.Qty);
                 int n = Math.Min(free, wanted);
                 if (n <= 0) continue;
                 take.Add(new CartLine
                 {
-                    ItemId = item.Id, BatchId = b.Id, Qty = n, Price = item.SellingPriceCents, Name = item.Name,
+                    ItemId = item.Id, BatchId = b.Id, Qty = n, Price = PriceOf(item), Name = item.Name,
                     BatchNo = b.BatchNo, Expiry = b.ExpiryDate, Item = item
                 });
                 wanted -= n;
@@ -247,7 +280,7 @@ namespace Madara.Client.Views
             foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
             _count.Text = "Number of items: " + Lines.Count;
             if (Lines.Count == 0) _expiry.Text = "";
-            Total.Text = "Total Rs " + Money.Format(Lines.Sum(l => l.Price * l.Qty));
+            Total.Text = (Wholesale ? "Wholesale Rs " : "Total Rs ") + Money.Format(Lines.Sum(l => l.Price * l.Qty));
         }
 
         /// <summary>One more (from the earliest batch with stock) or one fewer of a line on the slip.</summary>
@@ -283,9 +316,19 @@ namespace Madara.Client.Views
             ShowCart();
         }
 
+        /// <summary>A resumed sale that is abandoned gives its stock back at once, not at the time limit.</summary>
+        private async void Release(int slipId)
+        {
+            try { await Api.Post<JObject>($"holds/{slipId}/discard", new { }); }
+            catch (ApiException ex) { Say(ex.Message); }
+        }
+
         private void Clear()
         {
+            if (_resumed != null) Release(_resumed.Id);
+            _resumed = null;
             Lines.Clear();
+            SetWholesale(false, null);
             ShowCart();
             Search.Clear();
             HideResults();
@@ -296,11 +339,8 @@ namespace Madara.Client.Views
         {
             if (Lines.Count == 0) { Ui.Error("Add items first."); return; }
 
-            var request = new CreateSlipRequest
-            {
-                Lines = Lines.Select(l => new SlipLineRequest { ItemId = l.ItemId, BatchId = l.BatchId, Qty = l.Qty, UnitPriceCents = l.Price }).ToList()
-            };
-            var slip = await Api.Post<SlipResponse>("slips", request);
+            var slip = await Api.Post<SlipResponse>("slips", SaleRequest());
+            _resumed = null;        // replaced by the new slip; nothing to release
             Printing.Print("Slip " + slip.SlipNo, Printing.Slip(slip));
             Clear();
             Say($"Slip {slip.SlipNo} created. Pay before {Fmt.Time(slip.ExpiresAt)}.");

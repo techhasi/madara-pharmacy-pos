@@ -513,6 +513,7 @@ namespace Madara.Client.Views
                 return;
             }
             doc.Add(new PrintLine("Slip " + Slip.SlipNo, center: true));
+            if (Slip.Wholesale) doc.Add(new PrintLine("WHOLESALE: " + Slip.BuyerName, bold: true, center: true));
             doc.Add(new PrintLine { Rule = true });
             foreach (var l in Slip.Lines)
             {

@@ -44,10 +44,12 @@ namespace Madara.Client.Views
         private JObject _daily;
 
         // filters
-        internal readonly ComboBox Period, GroupBy, Staff, Method, ChartType;
+        internal readonly ComboBox Period, GroupBy, Staff, Method, SaleType, ChartType;
+        /// <summary>Which ranking (Top items) or which breakdown (Profit) is shown.</summary>
+        internal readonly ComboBox Variant;
         internal readonly DateTimePicker From, To;
         // figures
-        internal readonly Label NetSales, BillCount, AverageBill, Discounts, Returns;
+        internal readonly Label NetSales, BillCount, AverageBill, Discounts, Returns, GrossProfit, Margin;
         internal readonly FilterBar Tabs;
         internal readonly ReportChart Chart = new ReportChart { Dock = DockStyle.Fill };
         private readonly Label _note = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
@@ -60,7 +62,8 @@ namespace Madara.Client.Views
         private SalesReportDto _sales;
         private StockReportDto _stock;
         private readonly Dictionary<string, ReportChartKind> _kinds = new Dictionary<string, ReportChartKind>
-            { { "", ReportChartKind.Column }, { "method", ReportChartKind.Bar } };
+            { { "", ReportChartKind.Column }, { "method", ReportChartKind.Bar }, { "profit", ReportChartKind.Column } };
+        private readonly Dictionary<string, int> _variants = new Dictionary<string, int> { { "items", 0 }, { "profit", 0 } };
         private bool _filling, _stale, _staffLoaded;
         // the dates of the figures on the screen, which the filters may have moved past
         private string _salesRange, _stockDay;
@@ -82,20 +85,22 @@ namespace Madara.Client.Views
             GroupBy = Combo(new object[] { new Choice("day", "Day"), new Choice("week", "Week"), new Choice("month", "Month") }, 0);
             Staff = Combo(new object[] { new Choice("", "All staff") }, 0);
             Method = Combo(new object[] { new Choice("", "All methods") }.Concat(Methods.Select(m => (object)new Choice(m, MethodName(m)))).ToArray(), 0);
+            SaleType = SaleTypes();
             ApplyPeriod();
             _filling = false;
 
             Period.SelectedIndexChanged += (s, e) => { if (_filling) return; ApplyPeriod(); Changed(); };
-            foreach (var combo in new[] { GroupBy, Staff, Method }) combo.SelectedIndexChanged += (s, e) => { if (!_filling) Changed(); };
+            foreach (var combo in new[] { GroupBy, Staff, Method, SaleType }) combo.SelectedIndexChanged += (s, e) => { if (!_filling) Changed(); };
             From.ValueChanged += (s, e) => CustomDate(From);
             To.ValueChanged += (s, e) => CustomDate(To);
 
-            var filters = new TableLayoutPanel { Dock = DockStyle.Top, Height = 56, ColumnCount = 7, RowCount = 2, Padding = new Padding(0, 0, 0, 6) };
+            var filters = new TableLayoutPanel { Dock = DockStyle.Top, Height = 56, ColumnCount = 8, RowCount = 2, Padding = new Padding(0, 0, 0, 6) };
             filters.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
             filters.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             var cells = new (string Caption, Control Input, float Width)[]
             {
-                ("Period", Period, 18), ("From", From, 17), ("To", To, 17), ("Group by", GroupBy, 12), ("Staff", Staff, 19), ("Payment", Method, 17)
+                ("Period", Period, 16), ("From", From, 15), ("To", To, 15), ("Group by", GroupBy, 11), ("Staff", Staff, 15), ("Payment", Method, 15),
+                ("Sale type", SaleType, 13)
             };
             for (int i = 0; i < cells.Length; i++)
             {
@@ -107,12 +112,13 @@ namespace Madara.Client.Views
             var refresh = Make.Button("Refresh", Reload, Theme.Accent);
             refresh.Dock = DockStyle.Fill;
             refresh.Margin = new Padding(4, 0, 0, 0);
-            filters.Controls.Add(refresh, 6, 0);
+            filters.Controls.Add(refresh, 7, 0);
             filters.SetRowSpan(refresh, 2);
 
-            var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 78, ColumnCount = 5, RowCount = 1 };
+            var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 78, ColumnCount = 7, RowCount = 1 };
             tiles.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            Label Tile(string caption)
+            // money needs more room than a count or a percentage
+            Label Tile(string caption, float width)
             {
                 var value = new Label { Text = "-", Dock = DockStyle.Fill, Margin = new Padding(0), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, Font = FigureFonts[0] };
                 var inside = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Card };
@@ -121,21 +127,23 @@ namespace Madara.Client.Views
                 inside.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 inside.Controls.Add(new Label { Text = caption, Dock = DockStyle.Fill, ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0), AutoEllipsis = true }, 0, 0);
                 inside.Controls.Add(value, 0, 1);
-                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 6), Padding = new Padding(8, 6, 8, 6) };
+                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 6, 6), Padding = new Padding(6) };
                 card.Controls.Add(inside);
-                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
                 tiles.Controls.Add(card);
                 value.SizeChanged += (s, e) => FitFigures();
                 return value;
             }
-            NetSales = Tile("Net sales, Rs");
-            BillCount = Tile("Bills");
-            AverageBill = Tile("Average bill, Rs");
-            Discounts = Tile("Discounts, Rs");
-            Returns = Tile("Returns, Rs");
+            NetSales = Tile("Net sales, Rs", 17);
+            BillCount = Tile("Bills", 10);
+            AverageBill = Tile("Average bill, Rs", 15);
+            Discounts = Tile("Discounts, Rs", 15);
+            Returns = Tile("Returns, Rs", 15);
+            GrossProfit = Tile("Gross profit, Rs", 17);
+            Margin = Tile("Margin %", 11);
 
-            Tabs = new FilterBar(TabClicked, ("", "Sales over time"), ("method", "By payment method"), ("staff", "By staff"),
-                ("items", "Top items"), ("stock", "Stock"), ("day", "Daily summary"));
+            Tabs = new FilterBar(TabClicked, ("", "Sales over time"), ("method", "By payment"), ("staff", "By staff"),
+                ("items", "Top items"), ("profit", "Profit"), ("stock", "Stock"), ("day", "Daily summary"));
 
             // chart over table; the table is the readable view of the same numbers
             ChartType = Make.Combo(110);
@@ -147,17 +155,27 @@ namespace Madara.Client.Views
                 Render();
             };
             _chartLabel = new Label { Text = "Chart", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Right };
+            Variant = Make.Combo(120);
+            Variant.Anchor = AnchorStyles.Right;
+            Variant.SelectedIndexChanged += (s, e) =>
+            {
+                if (_filling || Variant.SelectedIndex < 0) return;
+                _variants[Tabs.Current] = Variant.SelectedIndex;
+                Prepare();
+                Fill();
+            };
             var export = ReportExport.Button("Export", type => Export(type), on => IncludeChart = on);
             export.Anchor = AnchorStyles.Right;
 
-            var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0) };
+            var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = new Padding(0) };
             head.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 3; i++) head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 4; i++) head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             head.Controls.Add(_note, 0, 0);
-            head.Controls.Add(_chartLabel, 1, 0);
-            head.Controls.Add(ChartType, 2, 0);
-            head.Controls.Add(export, 3, 0);
+            head.Controls.Add(Variant, 1, 0);
+            head.Controls.Add(_chartLabel, 2, 0);
+            head.Controls.Add(ChartType, 3, 0);
+            head.Controls.Add(export, 4, 0);
 
             var tableHost = new Panel { Dock = DockStyle.Fill };
             void Table(string tab, params string[] columns)
@@ -172,7 +190,9 @@ namespace Madara.Client.Views
             Table("", "Period:260", "Bills:90:r", "Net sales, Rs:160:r");
             Table("method", "Payment method:260", "Bills:90:r", "Amount, Rs:160:r");
             Table("staff", "Staff:120", "Bills:58:r", "Gross, Rs:102:r", "Discount, Rs:108:r", "Net, Rs:102:r", "Average, Rs:100:r", "Returns, Rs:100:r");
-            Table("items", "Item:300", "Quantity:90:r", "Before bill discount, Rs:200:r");
+            Table("items", "Item:240", "Quantity:80:r", "Net, Rs:120:r", "Cost, Rs:120:r", "Profit, Rs:120:r", "Margin %:90:r");
+            Table("profit", "Period:200", "Sales, Rs:130:r", "Cost, Rs:130:r", "Profit, Rs:130:r", "Margin %:90:r");
+            Table("profit-staff", "Staff:200", "Sales, Rs:130:r", "Cost, Rs:130:r", "Profit, Rs:130:r", "Margin %:90:r");
             Table("stock", "Expiry month:220", "Batches:90:r", "Units:90:r", "Value at cost, Rs:170:r");
 
             var chartCard = Make.Fill(Chart);
@@ -248,7 +268,9 @@ namespace Madara.Client.Views
             if (Tabs.Current == "stock" && _stock == null && Pending.IsCompleted) Run(() => Then(LoadStock));
         }
 
-        internal ListView Table => _tables.TryGetValue(Tabs.Current, out var table) ? table : null;
+        internal ListView Table => _tables.TryGetValue(TableKey, out var table) ? table : null;
+
+        private string TableKey => Tabs.Current == "profit" && _variants["profit"] == 1 ? "profit-staff" : Tabs.Current;
 
         // ── loading ──────────────────────────────────────────────────────────
         /// <summary>Everything on the screen, for the filters now chosen.</summary>
@@ -286,9 +308,10 @@ namespace Madara.Client.Views
                 ApplyPeriod();
                 string from = Iso(From.Value), to = Iso(To.Value);
                 range = $"{from}_{to}";
-                filters = $"Group by: {GroupBy.SelectedItem}  |  Staff: {Staff.SelectedItem}  |  Payment: {Method.SelectedItem}";
+                filters = $"Group by: {GroupBy.SelectedItem}  |  Staff: {Staff.SelectedItem}  |  Payment: {Method.SelectedItem}  |  Sale type: {SaleType.SelectedItem}";
                 string path = $"reports/sales?from={from}&to={to}&group={((Choice)GroupBy.SelectedItem).Value}" +
-                              $"&user_id={((Choice)Staff.SelectedItem).Value}&method={((Choice)Method.SelectedItem).Value}";
+                              $"&user_id={((Choice)Staff.SelectedItem).Value}&method={((Choice)Method.SelectedItem).Value}" +
+                              $"&sale_type={((Choice)SaleType.SelectedItem).Value}";
                 sales = await Api.Get<SalesReportDto>(path);
             }
             while (_stale);         // a filter moved while we were asking
@@ -302,6 +325,9 @@ namespace Madara.Client.Views
             AverageBill.Text = Money.Format(t.AverageCents);
             Discounts.Text = Money.Format(t.DiscountCents);
             Returns.Text = Money.Format(t.ReturnsCents);
+            GrossProfit.Text = Money.Format(t.Profit.ProfitCents);
+            Margin.Text = t.Profit.MarginBps == null ? "-" : Text(Percent(t.Profit.MarginBps)) + "%";
+            GrossProfit.ForeColor = Margin.ForeColor = MarginColour(t.Profit.MarginBps, t.Profit.ProfitCents, Theme.Ink);
             FitFigures();
             Fill();
         }
@@ -395,13 +421,21 @@ namespace Madara.Client.Views
             string tab = Tabs.Current;
             _dayPage.Visible = tab == "day";
             _reportPage.Visible = tab != "day";
-            foreach (var pair in _tables) pair.Value.Parent.Visible = pair.Key == tab;
+            string key = TableKey;
+            foreach (var pair in _tables) pair.Value.Parent.Visible = pair.Key == key;
             _sizeChart();
-            if (_tables.TryGetValue(tab, out var shown)) Theme.FitColumns(shown);
+            if (_tables.TryGetValue(key, out var shown)) Theme.FitColumns(shown);
 
             var kinds = tab == "" ? new[] { ReportChartKind.Column, ReportChartKind.Line, ReportChartKind.Area }
-                : tab == "method" ? new[] { ReportChartKind.Bar, ReportChartKind.Doughnut } : new ReportChartKind[0];
+                : tab == "method" ? new[] { ReportChartKind.Bar, ReportChartKind.Doughnut }
+                : key == "profit" ? new[] { ReportChartKind.Column, ReportChartKind.Line } : new ReportChartKind[0];
+            var variants = tab == "items" ? new[] { "Top by value", "Top by profit" }
+                : tab == "profit" ? new[] { "Over time", "By staff" } : new string[0];
             _filling = true;
+            Variant.Items.Clear();
+            Variant.Items.AddRange(variants);
+            if (variants.Length > 0) Variant.SelectedIndex = _variants[tab];
+            Variant.Visible = variants.Length > 0;
             ChartType.Items.Clear();
             foreach (var kind in kinds) ChartType.Items.Add(kind);
             if (kinds.Length > 0) ChartType.SelectedItem = _kinds[tab];
@@ -420,19 +454,43 @@ namespace Madara.Client.Views
                     s.Name, s.Bills, new Cents(s.GrossCents), new Cents(s.DiscountCents), new Cents(s.NetCents),
                     new Cents(s.AverageCents), new Cents(s.ReturnsCents)
                 }));
-                FillTable("items", _sales.TopItems.Select(i => new object[] { i.Name, i.Qty, new Cents(i.SalesCents) }));
+                var top = TopShown();
+                FillTable("items", top.Select(i => Row(new object[] { i.Name, i.Qty }, i.Profit)), top.Select(i => i.Profit).ToList());
+                FillTable("profit", _sales.Series.Select(b => Row(new object[] { BucketName(b.Start, full: true) }, b.Profit)),
+                    _sales.Series.Select(b => b.Profit).ToList());
+                FillTable("profit-staff", _sales.Staff.Select(s => Row(new object[] { s.Name }, s.Profit)), _sales.Staff.Select(s => s.Profit).ToList());
             }
             if (_stock != null)
                 FillTable("stock", _stock.Expiry.Select(m => new object[] { MonthName(m.Month), m.Batches, m.Qty, new Cents(m.CostCents) }));
             Render();
         }
 
-        private void FillTable(string tab, IEnumerable<object[]> rows)
+        private List<ReportItem> TopShown() => _variants["items"] == 1 ? _sales.TopProfitItems : _sales.TopItems;
+
+        /// <summary>The leading cells, then net or sales, cost, profit and margin.</summary>
+        private static object[] Row(object[] first, ProfitFigures p)
+            => first.Concat(new object[] { new Cents(p.SalesCents), new Cents(p.CostCents), new Cents(p.ProfitCents), Percent(p.MarginBps) }).ToArray();
+
+        /// <summary>Basis points as a percentage, still an exact number; null when there is none.</summary>
+        internal static object Percent(int? bps) => bps == null ? null : (object)(bps.Value / 100m);
+
+        private static string Text(object value) => ReportExport.Text(value);
+
+        /// <summary>Margins below this are marked (OQ-55).</summary>
+        internal const int LowMarginBps = 1000;
+        internal static readonly Color LowColour = Color.FromArgb(176, 98, 0), LossColour = Color.Firebrick;
+
+        internal static Color MarginColour(int? bps, long profit, Color normal)
+            => profit < 0 ? LossColour : bps < LowMarginBps ? LowColour : normal;
+
+        private void FillTable(string tab, IEnumerable<object[]> rows, List<ProfitFigures> marks = null)
         {
             var table = _tables[tab];
             table.BeginUpdate();
             table.Items.Clear();
             foreach (var row in _rows[tab] = rows.ToList()) table.Add(null, row.Select(v => (object)ReportExport.Text(v)).ToArray());
+            for (int i = 0; marks != null && i < marks.Count; i++)
+                table.Items[i].ForeColor = MarginColour(marks[i].MarginBps, marks[i].ProfitCents, table.ForeColor);
             table.EndUpdate();
             Theme.FitColumns(table);
         }
@@ -442,10 +500,11 @@ namespace Madara.Client.Views
             string tab = Tabs.Current;
             if (tab == "day") return;
             if (tab == "stock") { RenderStock(); return; }
-            _note.Text = tab == "items" ? "Top 10 by value. Cancelled bills are left out; bill discounts are not deducted."
+            _note.Text = tab == "items" ? "Top 10. Net is after discounts and refunds; cancelled bills are left out.\nRed: loss. Amber: margin under 10%."
+                : tab == "profit" ? "Sales here leave out cancelled bills and take off refunds.\nRed: loss. Amber: margin under 10%."
                 : tab == "staff" ? "By the cashier of each bill. Includes cancelled bills; refunds are under Returns."
                 : tab == "method" && ((Choice)Method.SelectedItem).Value != "" ? "Amount taken by this method. The tiles count whole bills that used it."
-                : "Net of discounts. Includes cancelled bills; refunds are under Returns.";
+                : "Net sales include cancelled bills; refunds are under Returns.\nProfit leaves cancelled bills out.";
             if (_sales == null) return;
             const string none = "No sales in this period";
 
@@ -453,14 +512,19 @@ namespace Madara.Client.Views
                 Chart.Draw(_kinds[tab], _sales.Series.Select(b => Point(BucketName(b.Start, full: false), b.NetCents,
                     $"{BucketName(b.Start, full: true)}: Rs {Money.Format(b.NetCents)} ({b.Bills} bills)")).ToList(), none);
             else if (tab == "method") RenderMethods(none);
+            else if (tab == "profit" && TableKey == "profit")
+                Chart.Draw(_kinds["profit"], _sales.Series.Select(b => Point(BucketName(b.Start, full: false), b.Profit.ProfitCents,
+                    $"{BucketName(b.Start, full: true)}: profit Rs {Money.Format(b.Profit.ProfitCents)} on Rs {Money.Format(b.Profit.SalesCents)}")).ToList(), none);
+            else if (tab == "profit")
+                Chart.Draw(ReportChartKind.Bar, _sales.Staff.Take(7).Select(s => Point(s.Name, s.Profit.ProfitCents)).ToList(), none);
             else if (tab == "staff")
             {
                 var points = _sales.Staff.Take(6).Select(s => Point(s.Name, s.NetCents)).ToList();
                 if (_sales.Staff.Count > 6) points.Add(Point("Other", _sales.Staff.Skip(6).Sum(s => s.NetCents)));
                 Chart.Draw(ReportChartKind.Bar, points, none);
             }
-            else Chart.Draw(ReportChartKind.Bar, _sales.TopItems.Select(i => Point(i.Name, i.SalesCents,
-                    $"{i.Name}: {i.Qty} sold, Rs {Money.Format(i.SalesCents)}")).ToList(), none);
+            else Chart.Draw(ReportChartKind.Bar, TopShown().Select(i => Point(i.Name, _variants["items"] == 1 ? i.Profit.ProfitCents : i.Profit.SalesCents,
+                    $"{i.Name}: {i.Qty} sold, net Rs {Money.Format(i.Profit.SalesCents)}, profit Rs {Money.Format(i.Profit.ProfitCents)}")).ToList(), none);
         }
 
         private void RenderMethods(string none)
@@ -508,7 +572,7 @@ namespace Madara.Client.Views
         /// <summary>All headline figures use the largest size at which the longest one still fits its tile.</summary>
         private void FitFigures()
         {
-            var figures = new[] { NetSales, BillCount, AverageBill, Discounts, Returns };
+            var figures = new[] { NetSales, BillCount, AverageBill, Discounts, Returns, GrossProfit, Margin };
             if (figures.Any(f => f == null || f.Width <= 0)) return;       // still being built
             var font = FigureFonts.FirstOrDefault(f => figures.All(x => TextRenderer.MeasureText(x.Text, f).Width <= x.Width))
                        ?? FigureFonts[FigureFonts.Length - 1];
@@ -520,17 +584,18 @@ namespace Madara.Client.Views
         internal void Export(string type = "xlsx")
         {
             string tab = Tabs.Current;
-            string name = tab == "" ? "sales" : tab == "day" ? "daily-summary" : tab;
+            string name = tab == "" ? "sales" : tab == "day" ? "daily-summary" : TableKey;
             string range = tab == "stock" ? _stockDay : tab == "day" ? (string)_daily?["date"] : _salesRange;
             if (range == null || _shop == null) return;              // nothing loaded yet
             string path = PickFile($"{name}-{range}.{type}");
             if (path == null) return;
-            if (ReportExport.Save(Document(tab), path)) Say("Saved " + path);
+            if (ReportExport.Save(Document(TableKey), path)) Say("Saved " + path);
         }
 
         private ReportDocument Document(string tab)
         {
             string title = tab == "method" ? "PAYMENT METHOD REPORT" : tab == "staff" ? "STAFF SALES REPORT" : tab == "items" ? "TOP ITEMS REPORT"
+                : tab == "profit" ? "PROFIT REPORT" : tab == "profit-staff" ? "STAFF PROFIT REPORT"
                 : tab == "stock" ? "STOCK EXPIRY REPORT" : tab == "day" ? "DAILY SUMMARY REPORT" : "SALES REPORT";
             var doc = new ReportDocument
             {
@@ -567,6 +632,14 @@ namespace Madara.Client.Views
             {
                 doc.Period = ReportExport.Dates(_sales.From, _sales.To);
                 doc.Filters = _salesFilters;
+                var f = _sales.Totals;
+                doc.Summary.AddRange(new (string, object)[]
+                {
+                    ("Net sales, Rs", new Cents(f.NetCents)), ("Bills", f.Bills), ("Average bill, Rs", new Cents(f.AverageCents)),
+                    ("Discounts, Rs", new Cents(f.DiscountCents)), ("Returns, Rs", new Cents(f.ReturnsCents)),
+                    ("Sales for profit, Rs", new Cents(f.Profit.SalesCents)), ("Cost, Rs", new Cents(f.Profit.CostCents)),
+                    ("Gross profit, Rs", new Cents(f.Profit.ProfitCents)), ("Margin %", Percent(f.Profit.MarginBps))
+                });
             }
             doc.Totals = Totals(tab, doc.Rows);
             if (IncludeChart) { doc.Chart = Chart.Png(); doc.ChartCaption = "Chart"; }
@@ -586,10 +659,20 @@ namespace Madara.Client.Views
                 case "staff":
                     return new object[] { "Total", t.Bills, new Cents(t.GrossCents), new Cents(t.DiscountCents), new Cents(t.NetCents),
                                           new Cents(t.AverageCents), new Cents(t.ReturnsCents) };
-                case "items": return new object[] { "Total of those listed", rows.Sum(r => (long)r[1]), Sum(2) };
+                case "items":
+                {
+                    Cents net = Sum(2), cost = Sum(3), profit = Sum(4);
+                    return new object[] { "Total of those listed", rows.Sum(r => (long)r[1]), net, cost, profit,
+                                          Percent(Bps(net.Value, profit.Value)) };
+                }
+                case "profit": case "profit-staff": return Row(new object[] { "Total" }, t.Profit);
                 default: return new object[] { "Total of those listed", rows.Sum(r => (int)r[1]), rows.Sum(r => (long)r[2]), Sum(3) };
             }
         }
+
+        /// <summary>The margin of a total of listed rows, rounded as the service does.</summary>
+        private static int? Bps(long sales, long profit)
+            => sales <= 0 ? (int?)null : (int)Math.Round((decimal)profit * 10000 / sales, 0, MidpointRounding.AwayFromZero);
 
         // ── backup and cancellation ──────────────────────────────────────────
         internal async Task BackUp()
@@ -635,6 +718,9 @@ namespace Madara.Client.Views
             combo.SelectedIndex = selected;
             return combo;
         }
+
+        internal static ComboBox SaleTypes()
+            => Combo(new object[] { new Choice("", "All"), new Choice("retail", "Retail"), new Choice("wholesale", "Wholesale") }, 0);
 
         internal static DateTimePicker Picker() => new DateTimePicker
         {

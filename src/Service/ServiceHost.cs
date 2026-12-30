@@ -137,8 +137,26 @@ namespace Madara.Service
             r.Add("GET", "/api/v1/reports/medicines/filters", MedicineReportHandler.Filters);
             r.Add("GET", "/api/v1/reports/stock", SalesReportHandler.Stock);
 
+            r.Add("GET", "/api/v1/supplier-accounts", SupplierHandler.Accounts);
+            r.Add("PATCH", @"/api/v1/suppliers/(?<id>\d+)", SupplierHandler.Update);
+            r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/statement", SupplierHandler.Statement);
+            r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/batches", SupplierHandler.Batches);
+            r.Add("POST", "/api/v1/supplier-payments", SupplierHandler.Pay, 201);
+            r.Add("POST", "/api/v1/supplier-returns", SupplierHandler.Return, 201);
+            r.Add("GET", @"/api/v1/supplier-returns/(?<id>\d+)", SupplierHandler.GetReturn);
+
             r.Add("GET", "/api/v1/backup/status", BackupHandler.Status);
             r.Add("POST", "/api/v1/backup/run", BackupHandler.Run);
+
+            r.Add("GET", @"/api/v1/items/(?<id>\d+)/alternatives", ItemHandler.Alternatives);
+            r.Add("GET", "/api/v1/holds", SlipHandler.Holds);
+            r.Add("POST", @"/api/v1/holds/(?<id>\d+)/resume", SlipHandler.Resume);
+            r.Add("POST", @"/api/v1/holds/(?<id>\d+)/discard", SlipHandler.Discard);
+            r.Add("POST", "/api/v1/quotations", QuotationHandler.Create, 201);
+            r.Add("GET", "/api/v1/quotations", QuotationHandler.List);
+            r.Add("GET", @"/api/v1/quotations/(?<id>\d+)", QuotationHandler.Get);
+            r.Add("GET", "/api/v1/favourites", FavouriteHandler.List);
+            r.Add("PUT", "/api/v1/favourites", FavouriteHandler.Put);
             return r;
         }
     }

@@ -8,6 +8,8 @@ The old Glenzsoft counter screens set the order of work; the look is our own.
 - Bill lines in the middle. The added or selected line shows how long until it expires.
 - Bottom: number of items, Remove, New sale, Return, the total and Save slip.
 - Keys: F2 add, F3 item box, F5 save, F9 return, Esc new sale, Del remove.
+- Above the bottom row: Batch (F8), Alternatives (F4), Hold (F6), Held sales (F7), Quotation, Quote list and, for the
+  owner, Wholesale. Favourite item buttons (Alt+1 to Alt+9, F10 to F12) sit under the entry line while no search is open.
 
 ## Cashier menu
 - Slips waiting for payment are listed; picking one (or scanning it, F2) loads it. F3 refreshes.

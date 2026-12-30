@@ -35,6 +35,8 @@ namespace Madara.Client
         public bool[] Right;
         public List<object[]> Rows = new List<object[]>();
         public object[] Totals;
+        /// <summary>Headline figures above the table in Excel and PDF; the values are cells like any other.</summary>
+        public List<(string Label, object Value)> Summary = new List<(string, object)>();
         /// <summary>Leading columns repeated when a PDF has to split the rest over several tables.</summary>
         public int KeyColumns = 1;
         public byte[] Chart;
@@ -94,10 +96,11 @@ namespace Madara.Client
         private static void Csv(ReportDocument doc, string path)
         {
             var csv = new StringBuilder();
-            void Line(IEnumerable<string> cells) => csv.Append(string.Join(",", cells.Select(Quote))).Append("\r\n");
-            Line(doc.Columns);
+            void Line(IEnumerable<string> cells) => csv.Append(string.Join(",", cells)).Append("\r\n");
+            Line(doc.Columns.Select(Quote));
             foreach (var row in doc.Rows)
-                Line(row.Select(v => v is Cents c ? c.ToString().Replace(",", "") : Text(v)));
+                // a number may start with a minus sign and is still a number, so only text is guarded
+                Line(row.Select(v => v is Cents c ? c.ToString().Replace(",", "") : v is string s ? Quote(s) : Text(v)));
             File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true));
         }
 
@@ -133,7 +136,19 @@ namespace Madara.Client
                 Title(doc.Filters);
                 Title(PrintedOn());
 
+                int first = row + 1;
+                if (doc.Summary.Count > 0)
+                {
+                    row++;
+                    foreach (var (label, value) in doc.Summary)
+                    {
+                        Put(sheet.Cell(row, 1), label);
+                        Put(sheet.Cell(row++, 2), value);
+                    }
+                }
+
                 int head = row + 1;
+                if (doc.Summary.Count == 0) first = head;
                 for (int c = 0; c < doc.Columns.Length; c++)
                 {
                     var cell = sheet.Cell(head, c + 1);
@@ -158,7 +173,7 @@ namespace Madara.Client
                 }
                 sheet.SheetView.FreezeRows(head);
                 // from the header down, so the long title lines do not widen the first column
-                sheet.Columns(1, doc.Columns.Length).AdjustToContents(head, row, 6, 60);
+                sheet.Columns(1, Math.Max(2, doc.Columns.Length)).AdjustToContents(first, row, 6, 60);
                 sheet.PageSetup.SetRowsToRepeatAtTop(head, head);
                 book.SaveAs(path);
             }
@@ -253,6 +268,12 @@ namespace Madara.Client
             page.AddPageField();
             page.AddText(" of ");
             page.AddNumPagesField();
+
+            if (report.Summary.Count > 0)
+            {
+                var summary = section.AddParagraph(string.Join("     ", report.Summary.Select(s => $"{s.Label}: {(s.Value == null ? "-" : Text(s.Value))}")));
+                summary.Format.SpaceAfter = 6;
+            }
 
             if (report.Chart != null)
             {

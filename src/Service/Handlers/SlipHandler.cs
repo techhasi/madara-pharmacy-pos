@@ -8,19 +8,52 @@ namespace Madara.Service.Handlers
 {
     public static class SlipHandler
     {
+        /// <summary>Who may sell at wholesale prices (OQ-25): the owner and the staff the owner has chosen.</summary>
+        internal static void RequireWholesale(SQLiteConnection conn, TokenInfo info)
+        {
+            if (!StockAccess.Allowed(conn, info.UserId, info.Role))
+                throw new HttpException(403, "only the owner or chosen staff can make a wholesale sale", "wholesale_not_allowed");
+        }
+
+        /// <summary>The wholesale buyer's name, which a wholesale sale or quotation must carry; null for retail.</summary>
+        internal static string Buyer(SQLiteConnection conn, TokenInfo info, bool wholesale, string name)
+        {
+            if (!wholesale) return null;
+            RequireWholesale(conn, info);
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Length > 80) throw new HttpException(400, "enter the buyer's name (up to 80 characters)");
+            return name;
+        }
+
+        /// <summary>The shop's current price for the item; 422 when it has none.</summary>
+        internal static long Price(SQLiteConnection conn, int itemId, bool wholesale)
+        {
+            string column = wholesale ? "wholesale_price_cents" : "selling_price_cents";
+            var price = conn.Scalar($"SELECT {column} FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1", ("@i", itemId));
+            if (price == null || Convert.ToInt64(price) <= 0)
+                throw new HttpException(422, wholesale ? "item has no wholesale price" : "item has no selling price", "no_price");
+            return Convert.ToInt64(price);
+        }
+
         // ── POST /api/v1/slips ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
-            var info = rc.Auth("assistant", "preparer", "cashier");
+            var info = rc.Auth(Sellers);
             var req = rc.Required<CreateSlipRequest>();
             if (req.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
             if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 100000)) throw new HttpException(400, "qty must be a positive number");
 
+            string held = req.Hold ? (req.HoldName ?? "").Trim() : null;
+            if (held?.Length > 30) throw new HttpException(400, "the name can be up to 30 characters");
+
             using (var conn = Db.Open())
             {
+                string buyer = Buyer(conn, info, req.Wholesale, req.BuyerName);
                 long slipId = 0;
                 Db.WithImmediate(conn, () =>
                 {
+                    // the resumed sale's own reservation is swapped for the new one; a failure rolls both back
+                    if (req.ResumedSlipId.HasValue) Replace(conn, req.ResumedSlipId.Value);
                     if (req.PrescriptionId.HasValue &&
                         conn.Scalar("SELECT id FROM prescriptions WHERE id=@id", ("@id", req.PrescriptionId.Value)) == null)
                         throw new HttpException(422, "prescription not found");
@@ -40,18 +73,19 @@ namespace Madara.Service.Handlers
                         if (batch.Available < group.Sum(l => (long)l.Qty)) throw new HttpException(409, "insufficient stock");
 
                         // the price is the shop's, never the counter's
-                        var price = conn.Scalar("SELECT selling_price_cents FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1",
-                            ("@i", group.Key.ItemId));
-                        if (price == null || Convert.ToInt64(price) <= 0) throw new HttpException(422, "item has no selling price", "no_price");
-                        if (group.Any(l => l.UnitPriceCents != Convert.ToInt64(price)))
+                        long price = Price(conn, group.Key.ItemId, req.Wholesale);
+                        if (group.Any(l => l.UnitPriceCents != price))
                             throw new HttpException(422, "price differs from the current selling price", "price_mismatch");
                     }
 
                     string expiry = $"+{Db.GetIntSetting(conn, "slip_expiry_minutes", 30)} minutes";
-                    slipId = conn.Insert(@"INSERT INTO slips(slip_no,prescription_id,status,created_by,expires_at)
-                                           VALUES('tmp-'||hex(randomblob(8)),@rx,'open',@u,datetime('now',@e))",
-                        ("@rx", req.PrescriptionId), ("@u", info.UserId), ("@e", expiry));
-                    conn.Exec("UPDATE slips SET slip_no=@n WHERE id=@id", ("@n", $"SL{slipId:D6}"), ("@id", slipId));
+                    slipId = conn.Insert(@"INSERT INTO slips(slip_no,prescription_id,status,created_by,expires_at,sale_type,buyer_name)
+                                           VALUES('tmp-'||hex(randomblob(8)),@rx,'open',@u,datetime('now',@e),@t,@bn)",
+                        ("@rx", req.PrescriptionId), ("@u", info.UserId), ("@e", expiry),
+                        ("@t", req.Wholesale ? "wholesale" : "retail"), ("@bn", buyer));
+                    string slipNo = $"SL{slipId:D6}";
+                    conn.Exec("UPDATE slips SET slip_no=@n, held_name=@h WHERE id=@id",
+                        ("@n", slipNo), ("@h", held == "" ? slipNo : held), ("@id", slipId));
 
                     foreach (var l in req.Lines)
                     {
@@ -65,6 +99,17 @@ namespace Madara.Service.Handlers
                 });
                 return Load(conn, slipId);
             }
+        }
+
+        private static void Replace(SQLiteConnection conn, int id)
+        {
+            var old = conn.Rows("SELECT status, held_name FROM slips WHERE id=@id",
+                r => new { Status = r.Str(0), Held = r.Str(1) }, ("@id", id)).FirstOrDefault();
+            if (old?.Held != "") throw new HttpException(404, "resumed sale not found");
+            if (old.Status == "expired") return;        // its stock is already free; the new slip is checked like any other
+            if (old.Status != "open") throw new HttpException(409, "this held sale was already saved or discarded", "hold_gone");
+            conn.Exec("UPDATE slips SET status='cancelled' WHERE id=@id", ("@id", id));
+            ReleaseReservations(conn, id);
         }
 
         // ── GET /api/v1/slips/{id} ───────────────────────────────────────────
@@ -84,7 +129,7 @@ namespace Madara.Service.Handlers
                     slips = conn.Rows(@"SELECT s.id,s.slip_no,s.status,s.expires_at,s.created_at,u.display_name,
                                                COALESCE((SELECT SUM(l.qty*l.unit_price_cents) FROM slip_lines l WHERE l.slip_id=s.id),0)
                                         FROM slips s JOIN users u ON u.id=s.created_by
-                                        WHERE (@st='' OR s.status=@st) AND (@no='' OR s.slip_no=@no COLLATE NOCASE)
+                                        WHERE s.held_name IS NULL AND (@st='' OR s.status=@st) AND (@no='' OR s.slip_no=@no COLLATE NOCASE)
                                         ORDER BY s.id DESC LIMIT 100",
                         r => new { id = r.Int(0), slip_no = r.Str(1), status = r.Str(2), expires_at = r.Str(3), created_at = r.Str(4), created_by = r.Str(5), total_cents = r.Num(6) },
                         ("@st", rc.Q("status")), ("@no", rc.Q("slip_no").Trim()))
@@ -110,6 +155,72 @@ namespace Madara.Service.Handlers
                     Audit.Write(conn, info.UserId, "slip_cancel", "slip", id, after: new { reason = req?.Reason });
                 });
                 return new { status = "cancelled" };
+            }
+        }
+
+        // ── held sales: a slip parked under a name, its stock still reserved until it expires ──
+        private static readonly string[] Sellers = { "assistant", "preparer", "cashier", "owner" };
+
+        // ── GET /api/v1/holds ────────────────────────────────────────────────
+        public static object Holds(RequestContext rc)
+        {
+            rc.Auth(Sellers);
+            using (var conn = Db.Open())
+                return new HoldListResponse
+                {
+                    Holds = conn.Rows(@"SELECT s.id,s.slip_no,s.held_name,s.expires_at,u.display_name,s.sale_type,s.buyer_name,
+                                               COALESCE((SELECT SUM(l.qty*l.unit_price_cents) FROM slip_lines l WHERE l.slip_id=s.id),0)
+                                        FROM slips s JOIN users u ON u.id=s.created_by
+                                        WHERE s.status='open' AND s.held_name <> '' AND s.expires_at > datetime('now')
+                                        ORDER BY s.id",
+                        r => new HoldRow
+                        {
+                            Id = r.Int(0), SlipNo = r.Str(1), Name = r.Str(2), ExpiresAt = r.Str(3), CreatedBy = r.Str(4),
+                            Wholesale = r.Str(5) == "wholesale", BuyerName = r.Str(6), TotalCents = r.Num(7)
+                        })
+                };
+        }
+
+        // ── POST /api/v1/holds/{id}/resume and /discard ──────────────────────
+        /// <summary>
+        /// Resume hands the held lines to one counter. Their stock stays reserved, with the time limit started again,
+        /// until that counter saves the sale (CreateSlipRequest.ResumedSlipId) or discards it. A resumed slip has an
+        /// empty held_name: still not payable, and no longer offered to other counters.
+        /// </summary>
+        public static object Resume(RequestContext rc) => CloseHold(rc, resume: true);
+
+        public static object Discard(RequestContext rc) => CloseHold(rc, resume: false);
+
+        private static object CloseHold(RequestContext rc, bool resume)
+        {
+            var info = rc.Auth(Sellers);
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var slip = conn.Rows("SELECT status, held_name, sale_type, expires_at <= datetime('now') FROM slips WHERE id=@id",
+                        r => new { Status = r.Str(0), Held = r.Str(1), Wholesale = r.Str(2) == "wholesale", Expired = r.Int(3) == 1 }, ("@id", id))
+                        .FirstOrDefault();
+                    if (slip?.Held == null) throw new HttpException(404, "held sale not found");
+                    if (slip.Status != "open" || slip.Expired || (resume && slip.Held == ""))
+                        throw new HttpException(409, "this held sale was already taken up or has expired", "hold_gone");
+                    if (resume)
+                    {
+                        if (slip.Wholesale) RequireWholesale(conn, info);
+                        string expiry = $"+{Db.GetIntSetting(conn, "slip_expiry_minutes", 30)} minutes";
+                        conn.Exec("UPDATE slips SET held_name='', expires_at=datetime('now',@e) WHERE id=@id", ("@e", expiry), ("@id", id));
+                        conn.Exec("UPDATE stock_reservations SET expires_at=datetime('now',@e) WHERE slip_id=@id AND released_at IS NULL",
+                            ("@e", expiry), ("@id", id));
+                    }
+                    else
+                    {
+                        conn.Exec("UPDATE slips SET status='cancelled' WHERE id=@id", ("@id", id));
+                        ReleaseReservations(conn, id);
+                    }
+                    Audit.Write(conn, info.UserId, resume ? "hold_resume" : "hold_discard", "slip", id);
+                });
+                return Load(conn, id);
             }
         }
 
@@ -145,8 +256,12 @@ namespace Madara.Service.Handlers
 
         private static SlipResponse Load(SQLiteConnection conn, long id)
         {
-            var slip = conn.Rows("SELECT id,slip_no,status,expires_at FROM slips WHERE id=@id",
-                r => new SlipResponse { Id = r.Int(0), SlipNo = r.Str(1), Status = r.Str(2), ExpiresAt = r.Str(3) }, ("@id", id))
+            var slip = conn.Rows("SELECT id,slip_no,status,expires_at,sale_type,buyer_name FROM slips WHERE id=@id",
+                r => new SlipResponse
+                {
+                    Id = r.Int(0), SlipNo = r.Str(1), Status = r.Str(2), ExpiresAt = r.Str(3),
+                    Wholesale = r.Str(4) == "wholesale", BuyerName = r.Str(5)
+                }, ("@id", id))
                 .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
             slip.Lines = conn.Rows(@"
                 SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,i.name,b.batch_no,b.expiry_date

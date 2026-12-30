@@ -534,7 +534,7 @@ namespace Madara.Tests
             reports.Export();
             var csv = File.ReadAllLines(file);
             Assert.Equal(7, csv.Length);
-            Assert.Equal("Item,Quantity,\"Before bill discount, Rs\"", csv[0]);
+            Assert.Equal("Item,Quantity,\"Net, Rs\",\"Cost, Rs\",\"Profit, Rs\",Margin %", csv[0]);
 
             // the smallest window: every headline figure still fits its own tile
             f.ClientSize = new Size(784, 525);
@@ -595,7 +595,7 @@ namespace Madara.Tests
                 Application.DoEvents();
                 foreach (var figure in new[] { view.MedicinesSold, view.UnitsSold, view.NetSales })
                     Assert.True(TextRenderer.MeasureText(figure.Text, figure.Font).Width <= figure.Width, figure.Text + " does not fit");
-                foreach (var column in new[] { "Units", "Returned", "Net, Rs", "Bills", "Avg/day", "In stock", "Last sold" })
+                foreach (var column in new[] { "Units", "Returned", "Net, Rs", "Profit, Rs", "Cost, Rs", "Bills", "Avg/day", "In stock", "Last sold" })
                     WholeFigures(view.Table, column);
                 // the name and the figures up to Last sold need no sideways scrolling
                 Assert.True(view.Table.Columns.Cast<ColumnHeader>().Take(7).Sum(c => c.Width) <= view.Table.ClientSize.Width, "Last sold is out of view");
@@ -642,7 +642,7 @@ namespace Madara.Tests
             await view.ExportTable();
             var csv = File.ReadAllLines(file);
             Assert.Equal(7, csv.Length);
-            Assert.Equal("Code,Medicine,Generic name,Manufacturer,Units,Returned,\"Net, Rs\",Bills,Avg/day,In stock,Last sold", csv[0]);
+            Assert.Equal("Code,Medicine,Generic name,Manufacturer,Units,Returned,\"Net, Rs\",\"Cost, Rs\",\"Profit, Rs\",Margin %,Bills,Avg/day,In stock,Last sold", csv[0]);
             await view.ExportPivot();
             var pivot = File.ReadAllLines(file);
             Assert.Equal(7, pivot.Length);
@@ -854,10 +854,10 @@ namespace Madara.Tests
 
         [Theory]
         [InlineData("assistant", "Slip,Returns,Labels")]
-        [InlineData("preparer", "Slip,Labels,Items,Goods received,Expiring")]
+        [InlineData("preparer", "Slip,Labels,Items,Goods received,Suppliers,Expiring")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
         [InlineData("pharmacist", "Dispense,Bills,Labels,Items,Expiring,Prescriptions")]
-        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Labels,Items,Stock adjustment,Goods received,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
+        [InlineData("owner", "Dashboard,Slip,Cashier,Dispense,Returns,Bills,Labels,Items,Stock adjustment,Goods received,Suppliers,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
         public void Each_role_gets_its_own_tabs(string role, string tabs) => Sta(async () =>
         {
             var api = await SignIn(role);

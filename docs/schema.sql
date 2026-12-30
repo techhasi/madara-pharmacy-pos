@@ -67,6 +67,7 @@ CREATE TABLE suppliers (
     rep_name        TEXT,
     rep_phone       TEXT,
     payment_terms   TEXT,
+    credit_days     INTEGER NOT NULL DEFAULT 0,
     active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -151,7 +152,9 @@ CREATE TABLE grns (
     invoice_date    TEXT    NOT NULL,
     received_by     INTEGER NOT NULL REFERENCES users(id),
     received_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled'))
+    status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled')),
+    invoice_total_cents INTEGER,   -- supplier invoice value; NULL = what the lines add up to
+    due_date        TEXT
 );
 CREATE INDEX idx_grns_supplier ON grns(supplier_id);
 CREATE INDEX idx_grns_received_by ON grns(received_by);
@@ -169,7 +172,10 @@ CREATE TABLE grn_lines (
     free_qty                  INTEGER NOT NULL DEFAULT 0 CHECK (free_qty >= 0),
     unit_cost_cents           INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
     selling_price_cents       INTEGER NOT NULL CHECK (selling_price_cents >= 0),
-    wholesale_price_cents     INTEGER NOT NULL CHECK (wholesale_price_cents >= 0)
+    wholesale_price_cents     INTEGER NOT NULL CHECK (wholesale_price_cents >= 0),
+    packs                     INTEGER,   -- set when the line was received in packs
+    pack_size                 INTEGER,
+    pack_cost_cents           INTEGER
 );
 CREATE INDEX idx_grn_lines_grn ON grn_lines(grn_id);
 CREATE INDEX idx_grn_lines_item ON grn_lines(item_id);
@@ -250,7 +256,10 @@ CREATE TABLE slips (
     created_by           INTEGER NOT NULL REFERENCES users(id),
     created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     expires_at           TEXT    NOT NULL,
-    prescription_id      INTEGER REFERENCES prescriptions(id)
+    prescription_id      INTEGER REFERENCES prescriptions(id),
+    held_name            TEXT,            -- set: a held (parked) sale, not offered for payment
+    sale_type            TEXT    NOT NULL DEFAULT 'retail',   -- 'retail' or 'wholesale'
+    buyer_name           TEXT             -- wholesale buyer (a business or clinic, not patient data)
 );
 CREATE INDEX idx_slips_status ON slips(status);
 CREATE INDEX idx_slips_created_by ON slips(created_by);
@@ -325,9 +334,10 @@ CREATE TABLE bills (
     net_cents            INTEGER NOT NULL CHECK (net_cents >= 0),
     paid_cents           INTEGER NOT NULL CHECK (paid_cents >= 0),
     change_cents         INTEGER NOT NULL DEFAULT 0 CHECK (change_cents >= 0),
-    order_no             INTEGER          -- 1, 2, 3... within the shift; NULL only on bills from before shifts were required
+    order_no             INTEGER,         -- 1, 2, 3... for the whole shop per local day; NULL only on bills from before shifts were required
+    order_date           TEXT             -- local date (yyyy-MM-dd) order_no belongs to
 );
-CREATE UNIQUE INDEX idx_bills_shift_order ON bills(shift_id, order_no);
+CREATE UNIQUE INDEX idx_bills_day_order ON bills(order_date, order_no);
 CREATE INDEX idx_bills_slip ON bills(slip_id);
 CREATE INDEX idx_bills_shift ON bills(shift_id);
 CREATE INDEX idx_bills_cashier ON bills(cashier_id);
@@ -406,7 +416,8 @@ CREATE TABLE supplier_returns (
     total_cents     INTEGER NOT NULL CHECK (total_cents >= 0),
     issued_by       INTEGER NOT NULL REFERENCES users(id),
     issued_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled'))
+    status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled')),
+    note            TEXT
 );
 CREATE INDEX idx_supplier_returns_supplier ON supplier_returns(supplier_id);
 CREATE INDEX idx_supplier_returns_issued_by ON supplier_returns(issued_by);
@@ -423,6 +434,55 @@ CREATE TABLE supplier_return_lines (
 CREATE INDEX idx_supplier_return_lines_sr ON supplier_return_lines(supplier_return_id);
 CREATE INDEX idx_supplier_return_lines_item ON supplier_return_lines(item_id);
 CREATE INDEX idx_supplier_return_lines_batch ON supplier_return_lines(batch_id);
+
+-- =========================================================================
+-- Quotations: a printed price quote; no stock is reserved
+CREATE TABLE quotations (
+    id              INTEGER PRIMARY KEY,
+    quote_no        TEXT    NOT NULL UNIQUE,
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    valid_until     TEXT    NOT NULL,
+    sale_type       TEXT    NOT NULL DEFAULT 'retail',
+    buyer_name      TEXT,
+    total_cents     INTEGER NOT NULL CHECK (total_cents >= 0)
+);
+CREATE TABLE quotation_lines (
+    id               INTEGER PRIMARY KEY,
+    quotation_id     INTEGER NOT NULL REFERENCES quotations(id),
+    item_id          INTEGER NOT NULL REFERENCES items(id),
+    qty              INTEGER NOT NULL CHECK (qty > 0),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+    line_total_cents INTEGER NOT NULL CHECK (line_total_cents >= 0)
+);
+CREATE INDEX idx_quotation_lines_quote ON quotation_lines(quotation_id);
+
+-- =========================================================================
+-- R1: Supplier payments (user_version 5)
+-- =========================================================================
+
+CREATE TABLE supplier_payments (
+    id              INTEGER PRIMARY KEY,
+    supplier_id     INTEGER NOT NULL REFERENCES suppliers(id),
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+    method          TEXT    NOT NULL CHECK (method IN ('cash','cheque','transfer')),
+    cheque_no       TEXT,
+    cheque_date     TEXT,
+    reference       TEXT,
+    note            TEXT,
+    paid_by         INTEGER NOT NULL REFERENCES users(id),
+    paid_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX idx_supplier_payments_supplier ON supplier_payments(supplier_id);
+
+CREATE TABLE supplier_payment_allocations (
+    id              INTEGER PRIMARY KEY,
+    payment_id      INTEGER NOT NULL REFERENCES supplier_payments(id),
+    grn_id          INTEGER NOT NULL REFERENCES grns(id),
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0)
+);
+CREATE INDEX idx_supplier_allocations_payment ON supplier_payment_allocations(payment_id);
+CREATE INDEX idx_supplier_allocations_grn ON supplier_payment_allocations(grn_id);
 
 -- =========================================================================
 -- R1: Favourite keys & fridge log

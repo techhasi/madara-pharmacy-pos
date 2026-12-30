@@ -35,7 +35,7 @@ namespace Madara.Client
             string role = api.Role;
             bool Is(params string[] roles) => roles.Contains(role);
             if (Is("owner")) yield return new DashboardView(api);
-            if (Is("assistant", "preparer", "cashier")) yield return new SlipView(api);
+            if (Is("assistant", "preparer", "cashier", "owner")) yield return new SlipView(api);
             if (Is("cashier", "owner")) yield return new CashierView(api);
             if (Is("pharmacist", "owner")) yield return new DispenseView(api);
             if (Is("assistant", "cashier", "owner")) yield return new CreditNoteView(api);
@@ -44,6 +44,7 @@ namespace Madara.Client
             if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new ItemsView(api);
             if (api.CanManageStock) yield return new StockAdjustmentView(api);
             if (Is("preparer", "owner")) yield return new GrnView(api);
+            if (Is("preparer", "owner")) yield return new SuppliersView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
             if (Is("pharmacist", "owner")) yield return new PrescriptionView(api);
             if (Is("owner"))
@@ -70,6 +71,7 @@ namespace Madara.Client
                 case "Items": return ("STOCK", NavIcon.Items);
                 case "Goods received": return ("STOCK", NavIcon.Goods);
                 case "Stock adjustment": return ("STOCK", NavIcon.Items);
+                case "Suppliers": return ("STOCK", NavIcon.Goods);
                 case "Expiring": return ("STOCK", NavIcon.Expiring);
                 case "Prescriptions": return ("RECORDS", NavIcon.Prescriptions);
                 case "Reports":

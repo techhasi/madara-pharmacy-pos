@@ -32,10 +32,14 @@ namespace Madara.Service.Handlers
                 BillResponse result = null;
                 Db.WithImmediate(conn, () =>
                 {
-                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now') FROM slips WHERE id=@id",
-                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1 }, ("@id", req.SlipId))
+                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now'), held_name, sale_type FROM slips WHERE id=@id",
+                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1, Held = r.Str(2) != null, Wholesale = r.Str(3) == "wholesale" },
+                        ("@id", req.SlipId))
                         .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
                     if (slip.Status != "open" || slip.Expired) throw new HttpException(409, "slip is not open or has expired");
+
+                    if (slip.Held) throw new HttpException(409, "this sale is on hold; resume it on the Sale screen", "slip_held");
+                    if (req.Type == "wholesale" && !slip.Wholesale) throw new HttpException(422, "the slip is not a wholesale sale");
 
                     var lines = conn.Rows(@"
                         SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,b.expiry_date,
@@ -79,15 +83,18 @@ namespace Madara.Service.Handlers
                     var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
                                 ?? throw new HttpException(409, "open a shift before saving the bill", "shift_required");
 
+                    // one sequence for the shop per local day; taken under the write lock, so no two counters share a number
+                    string day = Db.Today;
+                    long orderNo = conn.Long("SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE order_date=@d", ("@d", day));
+
                     long billId = conn.Insert(@"
                         INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,gross_cents,discount_type,
-                                          discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,order_no)
-                        VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'),
-                               -- numbered under the write lock, so two counters on one shift never share a number
-                               (SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE shift_id=@sh))",
+                                          discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,order_date,order_no)
+                        VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,@ty,'paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'),@od,@on)",
                         ("@sl", req.SlipId), ("@ca", info.UserId), ("@sh", shift), ("@g", gross),
                         ("@dt", discount == 0 ? "none" : req.DiscountType == "percent" ? "pct" : "amount"),
-                        ("@dv", discount == 0 ? 0 : req.DiscountValue), ("@dr", reason), ("@n", net), ("@p", cash + other), ("@c", change));
+                        ("@dv", discount == 0 ? 0 : req.DiscountValue), ("@dr", reason), ("@n", net), ("@p", cash + other), ("@c", change),
+                        ("@ty", slip.Wholesale ? "wholesale" : "normal"), ("@od", day), ("@on", orderNo));
                     string billNo = $"BL{billId:D6}";
                     conn.Exec("UPDATE bills SET bill_no=@n WHERE id=@id", ("@n", billNo), ("@id", billId));
 
@@ -128,8 +135,8 @@ namespace Madara.Service.Handlers
         private static void Validate(CreateBillRequest req)
         {
             if (req.Payments == null || req.Payments.Count == 0) throw new HttpException(400, "payments required");
-            if (!string.IsNullOrEmpty(req.Type) && req.Type != "normal" && req.Type != "retail")
-                throw new HttpException(422, "only normal bills are supported");
+            if (!string.IsNullOrEmpty(req.Type) && req.Type != "normal" && req.Type != "retail" && req.Type != "wholesale")
+                throw new HttpException(422, "only retail and wholesale bills are supported");
             if (string.IsNullOrEmpty(req.DiscountType) || req.DiscountType == "none") req.DiscountType = null;
             else if (req.DiscountType != "percent" && req.DiscountType != "fixed") throw new HttpException(400, "unknown discount type");
             if (req.DiscountValue < 0 || (req.DiscountType == "percent" && req.DiscountValue > 10000))
@@ -247,13 +254,13 @@ namespace Madara.Service.Handlers
             var rows = conn.Rows(@"SELECT b.id, b.bill_no, b.status, b.paid_at, b.net_cents, u.display_name,
                                           (SELECT SUM(qty) FROM bill_lines WHERE bill_id=b.id),
                                           (SELECT GROUP_CONCAT(DISTINCT method) FROM bill_payments WHERE bill_id=b.id),
-                                          b.order_no
+                                          b.order_no, b.type
                                    FROM bills b JOIN users u ON u.id=b.cashier_id" + where +
                                  "AND (@status='' OR b.status=@status) ORDER BY b.id DESC LIMIT 200",
                 r => new BillRow
                 {
                     Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), PaidAt = r.Str(3), NetCents = r.Num(4),
-                    Cashier = r.Str(5), Units = r.Int(6), Methods = r.Str(7), OrderNo = r.IsDBNull(8) ? (int?)null : r.Int(8)
+                    Cashier = r.Str(5), Units = r.Int(6), Methods = r.Str(7), OrderNo = r.IsDBNull(8) ? (int?)null : r.Int(8), Type = r.Str(9)
                 }, p);
             return new BillListResponse { Bills = rows, Counts = counts };
         }
@@ -261,12 +268,12 @@ namespace Madara.Service.Handlers
         private static BillDetail Load(SQLiteConnection conn, int id)
         {
             var bill = conn.Rows(@"
-                SELECT b.id,b.bill_no,b.status,b.gross_cents,b.net_cents,b.paid_at,b.change_cents,b.discount_reason,u.display_name,b.dispensed_at
-                FROM bills b JOIN users u ON u.id=b.cashier_id WHERE b.id=@id",
+                SELECT b.id,b.bill_no,b.status,b.gross_cents,b.net_cents,b.paid_at,b.change_cents,b.discount_reason,u.display_name,b.dispensed_at,b.type,s.buyer_name
+                FROM bills b JOIN users u ON u.id=b.cashier_id JOIN slips s ON s.id=b.slip_id WHERE b.id=@id",
                 r => new BillDetail
                 {
                     Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), GrossCents = r.Num(3), NetCents = r.Num(4),
-                    PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9)
+                    PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9), Type = r.Str(10), BuyerName = r.Str(11)
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "bill not found");
             bill.DiscountCents = bill.GrossCents - bill.NetCents;
             bill.OrderNo = OrderNo(conn, id);

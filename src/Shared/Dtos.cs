@@ -47,6 +47,8 @@ namespace Madara.Shared
         public int Id; [JsonProperty("bill_no")] public string BillNo; public string Status; [JsonProperty("paid_at")] public string PaidAt;
         [JsonProperty("net_cents")] public long NetCents; public string Cashier; public int Units; public string Methods;
         [JsonProperty("order_no")] public int? OrderNo;
+        /// <summary>"normal" (retail) or "wholesale".</summary>
+        public string Type;
     }
     public class BillListResponse { public List<BillRow> Bills = new List<BillRow>(); public Dictionary<string, int> Counts = new Dictionary<string, int>(); }
 
@@ -76,9 +78,17 @@ namespace Madara.Shared
     }
 
     // ── Slips ────────────────────────────────────────────────────────────────
-    public class CreateSlipRequest  { [JsonProperty("prescription_id")] public int? PrescriptionId; public List<SlipLineRequest> Lines = new List<SlipLineRequest>(); }
+    public class CreateSlipRequest
+    {
+        [JsonProperty("prescription_id")] public int? PrescriptionId; public List<SlipLineRequest> Lines = new List<SlipLineRequest>();
+        public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName;
+        /// <summary>Park the sale as a held sale instead of sending it to the cashier.</summary>
+        public bool Hold; [JsonProperty("hold_name")] public string HoldName;
+        /// <summary>The held sale this one was resumed from; its reserved stock passes to the new slip.</summary>
+        [JsonProperty("resumed_slip_id")] public int? ResumedSlipId;
+    }
     public class SlipLineRequest    { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }
-    public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); }
+    public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName; }
     public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; }
     public class CancelRequest      { public string Reason; }
 
@@ -106,6 +116,8 @@ namespace Madara.Shared
         [JsonProperty("discount_reason")] public string DiscountReason;
         public string Cashier;
         [JsonProperty("dispensed_at")] public string DispensedAt;
+        public string Type;
+        [JsonProperty("buyer_name")] public string BuyerName;
         [JsonProperty("receipt_header")] public string ReceiptHeader;
         [JsonProperty("receipt_footer")] public string ReceiptFooter;
         public List<BillLineDto> Lines = new List<BillLineDto>();
@@ -139,7 +151,7 @@ namespace Madara.Shared
         /// <summary>The rest of the edit form, saved with the new item. Owner and chosen staff only.</summary>
         public UpdateItemRequest Details;
     }
-    public class CreateSupplierRequest { public string Name; public string Phone; public string Address; }
+    public class CreateSupplierRequest { public string Name; public string Phone; public string Address; [JsonProperty("credit_days")] public int? CreditDays; }
     public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; [JsonProperty("can_manage_stock")] public bool? CanManageStock; }
     public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; }
 
@@ -162,6 +174,10 @@ namespace Madara.Shared
         [JsonProperty("invoice_no")] public string InvoiceNo;
         [JsonProperty("invoice_date")] public string InvoiceDate;
         public List<GrnLineRequest> Lines = new List<GrnLineRequest>();
+        /// <summary>The value on the supplier's invoice; left out it is what the lines add up to.</summary>
+        [JsonProperty("invoice_total_cents")] public long? InvoiceTotalCents;
+        /// <summary>Left out it is the invoice date plus the supplier's credit days.</summary>
+        [JsonProperty("due_date")] public string DueDate;
     }
     public class GrnLineRequest
     {
@@ -171,6 +187,8 @@ namespace Madara.Shared
         [JsonProperty("free_qty")] public int FreeQty; [JsonProperty("unit_cost_cents")] public long UnitCostCents;
         [JsonProperty("selling_price_cents")] public long SellingPriceCents;
         [JsonProperty("wholesale_price_cents")] public long WholesalePriceCents;
+        // received in packs: the service works out received_qty and unit_cost_cents from these, and free_packs add to free_qty
+        public int? Packs; [JsonProperty("free_packs")] public int? FreePacks; [JsonProperty("pack_cost_cents")] public long? PackCostCents;
     }
 
     // ── Shifts ───────────────────────────────────────────────────────────────
@@ -180,6 +198,36 @@ namespace Madara.Shared
     // ── Settings ─────────────────────────────────────────────────────────────
     public class SettingDto { public string Key; public string Value; [JsonProperty("updated_at")] public string UpdatedAt; [JsonProperty("updated_by")] public int UpdatedBy; }
     public class UpdateSettingRequest { public string Value; }
+
+    // ── Held sales, quotations, favourites ────────────────────────────────────
+    public class HoldRow
+    {
+        public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Name; [JsonProperty("expires_at")] public string ExpiresAt;
+        [JsonProperty("created_by")] public string CreatedBy; public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName;
+        [JsonProperty("total_cents")] public long TotalCents;
+    }
+    public class HoldListResponse { public List<HoldRow> Holds = new List<HoldRow>(); }
+
+    public class CreateQuotationRequest
+    {
+        public List<QuotationLineRequest> Lines = new List<QuotationLineRequest>();
+        public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName;
+    }
+    public class QuotationLineRequest { [JsonProperty("item_id")] public int ItemId; public int Qty; }
+    public class QuotationLineDto : QuotationLineRequest
+    {
+        public string Name; [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("line_total_cents")] public long LineTotalCents;
+    }
+    public class QuotationDto
+    {
+        public int Id; [JsonProperty("quote_no")] public string QuoteNo; [JsonProperty("created_at")] public string CreatedAt;
+        [JsonProperty("valid_until")] public string ValidUntil; public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName;
+        [JsonProperty("total_cents")] public long TotalCents; [JsonProperty("created_by")] public string CreatedBy;
+        public List<QuotationLineDto> Lines = new List<QuotationLineDto>();
+    }
+    public class QuotationListResponse { public List<QuotationDto> Quotations = new List<QuotationDto>(); }
+    public class FavouriteList { public List<ItemDto> Items = new List<ItemDto>(); }
+    public class FavouritesRequest { [JsonProperty("item_ids")] public List<int> ItemIds; }
 
     // ── Error ─────────────────────────────────────────────────────────────────
     public class ErrorResponse { public string Error; public string Code; }
@@ -193,17 +241,19 @@ namespace Madara.Shared
         public List<ReportMethod> Methods = new List<ReportMethod>();
         public List<ReportStaff> Staff = new List<ReportStaff>();
         [JsonProperty("top_items")] public List<ReportItem> TopItems = new List<ReportItem>();
+        [JsonProperty("top_profit_items")] public List<ReportItem> TopProfitItems = new List<ReportItem>();
     }
     public class ReportTotals
     {
         public int Bills; [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("discount_cents")] public long DiscountCents;
         [JsonProperty("net_cents")] public long NetCents; [JsonProperty("returns_cents")] public long ReturnsCents;
         [JsonProperty("average_cents")] public long AverageCents;
+        public ProfitFigures Profit = new ProfitFigures();
     }
     public class ReportStaff : ReportTotals { [JsonProperty("user_id")] public int UserId; public string Name; }
-    public class ReportBucket { public string Start; public int Bills; [JsonProperty("net_cents")] public long NetCents; }
+    public class ReportBucket { public string Start; public int Bills; [JsonProperty("net_cents")] public long NetCents; public ProfitFigures Profit = new ProfitFigures(); }
     public class ReportMethod { public string Method; public int Bills; [JsonProperty("amount_cents")] public long AmountCents; }
-    public class ReportItem { [JsonProperty("item_id")] public int ItemId; public string Name; public long Qty; [JsonProperty("sales_cents")] public long SalesCents; }
+    public class ReportItem { [JsonProperty("item_id")] public int ItemId; public string Name; public long Qty; [JsonProperty("sales_cents")] public long SalesCents; public ProfitFigures Profit = new ProfitFigures(); }
     public class StockReportDto
     {
         [JsonProperty("cost_cents")] public long CostCents; [JsonProperty("retail_cents")] public long RetailCents;
@@ -227,6 +277,8 @@ namespace Madara.Shared
     {
         [JsonProperty("medicines_sold")] public int MedicinesSold; public long Qty; [JsonProperty("returned_qty")] public long ReturnedQty;
         [JsonProperty("net_cents")] public long NetCents; public int Bills;
+        [JsonProperty("cost_cents")] public long CostCents; [JsonProperty("profit_cents")] public long ProfitCents;
+        [JsonProperty("margin_bps")] public int? MarginBps;
     }
     public class MedicineRow
     {
@@ -234,6 +286,8 @@ namespace Madara.Shared
         public string Manufacturer; public long Qty; [JsonProperty("returned_qty")] public long ReturnedQty;
         [JsonProperty("net_cents")] public long NetCents; public int Bills; [JsonProperty("avg_per_day")] public decimal AveragePerDay;
         [JsonProperty("on_hand_qty")] public long OnHandQty; [JsonProperty("last_sold")] public string LastSold;
+        [JsonProperty("cost_cents")] public long CostCents; [JsonProperty("profit_cents")] public long ProfitCents;
+        [JsonProperty("margin_bps")] public int? MarginBps;
     }
     public class MedicineBucket { public string Start; public long Qty; [JsonProperty("net_cents")] public long NetCents; }
     public class MedicinePivotDto
@@ -304,4 +358,76 @@ namespace Madara.Shared
         public string User; [JsonProperty("adjusted_at")] public string AdjustedAt;
     }
     public class StockAdjustmentList { public List<StockAdjustmentRow> Adjustments = new List<StockAdjustmentRow>(); }
+
+    // ── Supplier dues, payments and returns ──────────────────────────────────
+    public class SupplierAccount
+    {
+        public int Id; public string Name; public string Phone; public string Address; [JsonProperty("credit_days")] public int CreditDays;
+        [JsonProperty("outstanding_cents")] public long OutstandingCents; [JsonProperty("overdue_cents")] public long OverdueCents;
+        [JsonProperty("due_week_cents")] public long DueWeekCents;
+        public override string ToString() => Name;
+    }
+    public class SupplierAccountsDto { public List<SupplierAccount> Suppliers = new List<SupplierAccount>(); }
+    public class StatementEntry
+    {
+        public string Date; public string Type; public int Id; public string Number; public string Details;
+        [JsonProperty("charge_cents")] public long ChargeCents; [JsonProperty("credit_cents")] public long CreditCents;
+        [JsonProperty("balance_cents")] public long BalanceCents;
+    }
+    public class SupplierInvoice
+    {
+        [JsonProperty("grn_id")] public int GrnId; [JsonProperty("invoice_no")] public string InvoiceNo;
+        [JsonProperty("invoice_date")] public string InvoiceDate; [JsonProperty("due_date")] public string DueDate;
+        [JsonProperty("total_cents")] public long TotalCents; [JsonProperty("paid_cents")] public long PaidCents;
+        [JsonProperty("open_cents")] public long OpenCents;
+    }
+    public class SupplierStatementDto
+    {
+        public SupplierAccount Supplier;
+        public List<StatementEntry> Entries = new List<StatementEntry>();
+        public List<SupplierInvoice> Invoices = new List<SupplierInvoice>();
+        /// <summary>Payments and return credits not set against a particular invoice.</summary>
+        [JsonProperty("unallocated_cents")] public long UnallocatedCents;
+    }
+    public class SupplierPaymentRequest
+    {
+        [JsonProperty("supplier_id")] public int SupplierId; [JsonProperty("amount_cents")] public long AmountCents; public string Method;
+        [JsonProperty("cheque_no")] public string ChequeNo; [JsonProperty("cheque_date")] public string ChequeDate;
+        public string Reference; public string Note;
+        public List<PaymentAllocation> Allocations = new List<PaymentAllocation>();
+    }
+    public class PaymentAllocation { [JsonProperty("grn_id")] public int GrnId; [JsonProperty("amount_cents")] public long AmountCents; }
+    public class ReturnableBatch
+    {
+        [JsonProperty("batch_id")] public int BatchId; public string Name; [JsonProperty("batch_no")] public string BatchNo;
+        [JsonProperty("expiry_date")] public string ExpiryDate; public int Remaining; public int Reserved;
+        [JsonProperty("cost_cents")] public long CostCents;
+    }
+    public class ReturnableDto { public List<ReturnableBatch> Batches = new List<ReturnableBatch>(); }
+    public class SupplierReturnRequest
+    {
+        [JsonProperty("supplier_id")] public int SupplierId; public string Reason; public string Note;
+        public List<SupplierReturnLine> Lines = new List<SupplierReturnLine>();
+    }
+    public class SupplierReturnLine { [JsonProperty("batch_id")] public int BatchId; public int Qty; }
+    public class SupplierReturnDto
+    {
+        public int Id; [JsonProperty("sr_no")] public string SrNo; public string Supplier; public string Reason; public string Note;
+        [JsonProperty("issued_at")] public string IssuedAt; [JsonProperty("issued_by")] public string IssuedBy;
+        [JsonProperty("total_cents")] public long TotalCents;
+        public List<SupplierReturnItem> Lines = new List<SupplierReturnItem>();
+    }
+    public class SupplierReturnItem
+    {
+        public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate;
+        public int Qty; [JsonProperty("unit_cost_cents")] public long UnitCostCents;
+    }
+
+    // ── Profit (owner only) ──────────────────────────────────────────────────
+    /// <summary>Sales here leave cancelled bills out and have discounts and refunds taken off.</summary>
+    public class ProfitFigures
+    {
+        [JsonProperty("sales_cents")] public long SalesCents; [JsonProperty("cost_cents")] public long CostCents;
+        [JsonProperty("profit_cents")] public long ProfitCents; [JsonProperty("margin_bps")] public int? MarginBps;
+    }
 }

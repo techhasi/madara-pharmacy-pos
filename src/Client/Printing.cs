@@ -39,6 +39,7 @@ namespace Madara.Client
                 new PrintLine("PAYMENT SLIP " + slip.SlipNo, bold: true, center: true),
                 new PrintLine { Barcode = slip.SlipNo }
             };
+            if (slip.Wholesale) doc.AddRange(Wholesale("WHOLESALE", slip.BuyerName));
             foreach (var l in slip.Lines)
             {
                 doc.Add(new PrintLine(l.Name));
@@ -76,6 +77,7 @@ namespace Madara.Client
             if (bill.OrderNo != null) doc.Add(new PrintLine("Order no " + bill.OrderNo, center: true) { Big = true });
             doc.Add(new PrintLine("Invoice no " + bill.BillNo, Fmt.Time(bill.PaidAt)));
             doc.Add(new PrintLine("Cashier: " + bill.Cashier));
+            if (bill.Type == "wholesale") doc.AddRange(Wholesale("WHOLESALE INVOICE", bill.BuyerName));
             doc.Add(new PrintLine { Rule = true });
             foreach (var l in bill.Lines)
             {
@@ -97,6 +99,32 @@ namespace Madara.Client
             return doc;
         }
 
+        private static IEnumerable<PrintLine> Wholesale(string title, string buyer)
+        {
+            yield return new PrintLine(title, bold: true, center: true);
+            yield return new PrintLine("Buyer: " + buyer);
+        }
+
+        /// <summary>A price quote on the receipt roll. It is not a bill and nothing is reserved for it.</summary>
+        public static List<PrintLine> Quotation(QuotationDto quote, ShopDto shop)
+        {
+            var doc = new List<PrintLine> { LogoLine() };
+            doc.AddRange(ShopLines(shop));
+            doc.Add(new PrintLine("Quotation \u2014 not a bill", bold: true, center: true));
+            doc.Add(new PrintLine("Quote no " + quote.QuoteNo, Fmt.Time(quote.CreatedAt)));
+            if (quote.Wholesale) doc.AddRange(Wholesale("WHOLESALE PRICES", quote.BuyerName));
+            doc.Add(new PrintLine { Rule = true });
+            foreach (var l in quote.Lines)
+            {
+                doc.Add(new PrintLine(l.Name));
+                doc.Add(new PrintLine($"  {l.Qty} x {Money.Format(l.UnitPriceCents)}", Money.Format(l.LineTotalCents)));
+            }
+            doc.Add(new PrintLine { Rule = true });
+            doc.Add(new PrintLine("TOTAL Rs", Money.Format(quote.TotalCents), bold: true));
+            doc.Add(new PrintLine("Valid until " + quote.ValidUntil, center: true));
+            return doc;
+        }
+
         public static List<PrintLine> CreditVoucher(CreditNoteResponse note, string reason, string issuedBy) => new List<PrintLine>
         {
             LogoLine(),
@@ -107,6 +135,33 @@ namespace Madara.Client
             new PrintLine("Reason: " + reason),
             new PrintLine("VALUE Rs", Money.Format(note.TotalCents), bold: true)
         };
+
+        /// <summary>Goes back to the supplier with the goods; the value is credited against what the shop owes.</summary>
+        public static List<PrintLine> ReturnNote(SupplierReturnDto note, ShopDto shop)
+        {
+            var doc = new List<PrintLine> { LogoLine() };
+            doc.AddRange(ShopLines(shop));
+            doc.Add(new PrintLine("SUPPLIER RETURN " + note.SrNo, bold: true, center: true));
+            doc.Add(new PrintLine("To: " + note.Supplier));
+            doc.Add(new PrintLine("Date", Fmt.Time(note.IssuedAt)));
+            doc.Add(new PrintLine("Issued by", note.IssuedBy));
+            doc.Add(new PrintLine("Reason: " + note.Reason.Replace('_', ' ')));
+            if (!string.IsNullOrEmpty(note.Note)) doc.Add(new PrintLine(note.Note));
+            doc.Add(new PrintLine { Rule = true });
+            foreach (var l in note.Lines)
+            {
+                doc.Add(new PrintLine(l.Name));
+                doc.Add(new PrintLine($"  Batch {l.BatchNo}, expiry {l.ExpiryDate}"));
+                doc.Add(new PrintLine($"  {l.Qty} x {Money.Format(l.UnitCostCents)}", Money.Format(l.Qty * l.UnitCostCents)));
+            }
+            doc.Add(new PrintLine { Rule = true });
+            doc.Add(new PrintLine("CREDIT Rs", Money.Format(note.TotalCents), bold: true));
+            doc.Add(new PrintLine("Received by (supplier):"));
+            doc.Add(new PrintLine(" "));
+            doc.Add(new PrintLine { Rule = true });
+            doc.Add(new PrintLine { Barcode = note.SrNo });
+            return doc;
+        }
 
         /// <summary>Draws the document and returns the height used.</summary>
         public static float Draw(Graphics g, IEnumerable<PrintLine> doc, int width = Width)

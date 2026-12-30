@@ -18,7 +18,7 @@ namespace Madara.Service
         {
             _connStr = new SQLiteConnectionStringBuilder
             {
-                DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 5,
+                DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 5, BusyTimeout = 5000,
                 JournalMode = SQLiteJournalModeEnum.Wal, SyncMode = SynchronizationModes.Full
             }.ToString();
             Migrate();
@@ -26,9 +26,22 @@ namespace Madara.Service
 
         public static SQLiteConnection Open()
         {
-            var conn = new SQLiteConnection(_connStr);
-            conn.Open();
-            return conn;
+            // opening runs pragmas that can meet another counter's lock, and no transaction retry covers them
+            for (int attempt = 0; ; attempt++)
+            {
+                var conn = new SQLiteConnection(_connStr);
+                try
+                {
+                    conn.Open();
+                    return conn;
+                }
+                catch (SQLiteException ex) when (ex.ResultCode == SQLiteErrorCode.Busy || ex.ResultCode == SQLiteErrorCode.Locked)
+                {
+                    conn.Dispose();
+                    if (attempt >= 100) throw new HttpException(409, "database busy, try again", "busy");
+                    System.Threading.Thread.Sleep(50);
+                }
+            }
         }
 
         /// <summary>
@@ -141,6 +154,8 @@ namespace Madara.Service
                 }
                 if (conn.Long("PRAGMA user_version") < 2) UpgradeToVersion2(conn);
                 if (conn.Long("PRAGMA user_version") < 3) UpgradeToVersion3(conn);
+                if (conn.Long("PRAGMA user_version") < 4) UpgradeToVersion4(conn);
+                if (conn.Long("PRAGMA user_version") < 5) UpgradeToVersion5(conn);
                 SeedSettings(conn);
             }
         }
@@ -180,6 +195,85 @@ namespace Madara.Service
                     adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))");
                 conn.Exec("CREATE INDEX IF NOT EXISTS idx_stock_adjustments_batch ON stock_adjustments(batch_id)");
                 conn.Exec("PRAGMA user_version = 3");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>
+        /// Order numbers become one sequence for the shop per local day; held sales, wholesale sales and quotations.
+        /// </summary>
+        private static void UpgradeToVersion4(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has the columns from schema.sql
+                bool Missing(string table, string column)
+                    => conn.Long("SELECT COUNT(*) FROM pragma_table_info(@t) WHERE name=@c", ("@t", table), ("@c", column)) == 0;
+                if (Missing("slips", "held_name")) conn.Exec("ALTER TABLE slips ADD COLUMN held_name TEXT");
+                if (Missing("slips", "sale_type")) conn.Exec("ALTER TABLE slips ADD COLUMN sale_type TEXT NOT NULL DEFAULT 'retail'");
+                if (Missing("slips", "buyer_name")) conn.Exec("ALTER TABLE slips ADD COLUMN buyer_name TEXT");
+
+                // the old numbers were per shift and may repeat within a day
+                conn.Exec("DROP INDEX IF EXISTS idx_bills_shift_order");
+                if (Missing("bills", "order_date"))
+                {
+                    conn.Exec("ALTER TABLE bills ADD COLUMN order_date TEXT");
+                    // upgraded in the middle of a day: carry on above today's highest number
+                    conn.Exec(@"UPDATE bills SET order_date=@d WHERE id IN (SELECT MIN(id) FROM bills
+                                WHERE order_no IS NOT NULL AND date(paid_at,'localtime')=@d GROUP BY order_no)", ("@d", Today));
+                }
+                conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_day_order ON bills(order_date, order_no)");
+
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS quotations (
+                                id INTEGER PRIMARY KEY, quote_no TEXT NOT NULL UNIQUE,
+                                created_by INTEGER NOT NULL REFERENCES users(id),
+                                created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                                valid_until TEXT NOT NULL,
+                                sale_type TEXT NOT NULL DEFAULT 'retail', buyer_name TEXT,
+                                total_cents INTEGER NOT NULL CHECK (total_cents >= 0))");
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS quotation_lines (
+                                id INTEGER PRIMARY KEY, quotation_id INTEGER NOT NULL REFERENCES quotations(id),
+                                item_id INTEGER NOT NULL REFERENCES items(id), qty INTEGER NOT NULL CHECK (qty > 0),
+                                unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+                                line_total_cents INTEGER NOT NULL CHECK (line_total_cents >= 0))");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_quotation_lines_quote ON quotation_lines(quotation_id)");
+                conn.Exec("PRAGMA user_version = 4");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>Supplier dues, payments and returns, and receiving in packs.</summary>
+        private static void UpgradeToVersion5(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has all of this from schema.sql
+                void Column(string table, string name, string type)
+                {
+                    if (conn.Long($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{name}'") == 0)
+                        conn.Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+                }
+                Column("suppliers", "credit_days", "INTEGER NOT NULL DEFAULT 0");
+                Column("grns", "invoice_total_cents", "INTEGER");
+                Column("grns", "due_date", "TEXT");
+                Column("grn_lines", "packs", "INTEGER");
+                Column("grn_lines", "pack_size", "INTEGER");
+                Column("grn_lines", "pack_cost_cents", "INTEGER");
+                Column("supplier_returns", "note", "TEXT");
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS supplier_payments (
+                    id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+                    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+                    method TEXT NOT NULL CHECK (method IN ('cash','cheque','transfer')),
+                    cheque_no TEXT, cheque_date TEXT, reference TEXT, note TEXT,
+                    paid_by INTEGER NOT NULL REFERENCES users(id),
+                    paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_supplier_payments_supplier ON supplier_payments(supplier_id)");
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS supplier_payment_allocations (
+                    id INTEGER PRIMARY KEY, payment_id INTEGER NOT NULL REFERENCES supplier_payments(id),
+                    grn_id INTEGER NOT NULL REFERENCES grns(id), amount_cents INTEGER NOT NULL CHECK (amount_cents > 0))");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_supplier_allocations_payment ON supplier_payment_allocations(payment_id)");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_supplier_allocations_grn ON supplier_payment_allocations(grn_id)");
+                conn.Exec("PRAGMA user_version = 5");
                 tx.Commit();
             }
         }
@@ -240,6 +334,7 @@ namespace Madara.Service
             var defaults = new[]
             {
                 ("slip_expiry_minutes", "30"),
+                ("quote_valid_days", "7"),
                 ("expiry_alert_days", "30"),
                 ("expiry_alert_bands", "30,60,90,185,365"),
                 ("shop_name", "Madara Pharmacy"),

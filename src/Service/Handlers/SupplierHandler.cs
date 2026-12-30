@@ -1,0 +1,315 @@
+using System;
+using System.Collections.Generic;
+using System.Data.SQLite;
+using System.Globalization;
+using System.Linq;
+using Madara.Shared;
+
+namespace Madara.Service.Handlers
+{
+    /// <summary>
+    /// What the shop owes its suppliers: confirmed goods received invoices, less return credits, less payments.
+    /// For "overdue", payments and credits not set against an invoice are taken off the oldest due first (OQ-62).
+    /// </summary>
+    public static class SupplierHandler
+    {
+        private const long MaxCents = 1_000_000_000_000;
+        private static readonly string[] Methods = { "cash", "cheque", "transfer" };
+        private static readonly string[] Reasons = { "expired", "damaged", "recalled", "wrong_item", "other" };
+
+        internal static void CheckCreditDays(int? days)
+        {
+            if (days < 0 || days > 365) throw new HttpException(400, "credit_days must be 0 to 365");
+        }
+
+        // a GRN without a recorded value (made before invoice values) is worth what its lines add up to
+        private const string Invoices = @"
+            SELECT g.id, g.supplier_id, g.invoice_no, g.invoice_date, g.due_date,
+                   COALESCE(g.invoice_total_cents,
+                            (SELECT SUM(l.received_qty * l.unit_cost_cents) FROM grn_lines l WHERE l.grn_id=g.id), 0),
+                   COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id), 0)
+            FROM grns g WHERE g.status='confirmed' AND (@s IS NULL OR g.supplier_id=@s)";
+
+        private sealed class Invoice : SupplierInvoice { public int SupplierId; }
+
+        private static List<Invoice> LoadInvoices(SQLiteConnection conn, int? supplier)
+            => conn.Rows(Invoices, r => new Invoice
+            {
+                GrnId = r.Int(0), SupplierId = r.Int(1), InvoiceNo = r.Str(2), InvoiceDate = r.Str(3), DueDate = r.Str(4),
+                TotalCents = r.Num(5), PaidCents = r.Num(6), OpenCents = r.Num(5) - r.Num(6)
+            }, ("@s", supplier));
+
+        private static Dictionary<int, long> Sums(SQLiteConnection conn, string sql, int? supplier)
+            => conn.Rows(sql, r => new { Id = r.Int(0), Sum = r.Num(1) }, ("@s", supplier)).ToDictionary(x => x.Id, x => x.Sum);
+
+        /// <summary>Accounts with balances, of one supplier or of all. Also returns the unallocated credit of each.</summary>
+        private static List<(SupplierAccount Account, long Unallocated)> Load(SQLiteConnection conn, int? supplier, List<Invoice> invoices)
+        {
+            var returned = Sums(conn, @"SELECT supplier_id, SUM(total_cents) FROM supplier_returns
+                                        WHERE status='confirmed' AND (@s IS NULL OR supplier_id=@s) GROUP BY supplier_id", supplier);
+            var paid = Sums(conn, @"SELECT supplier_id, SUM(amount_cents) FROM supplier_payments
+                                    WHERE (@s IS NULL OR supplier_id=@s) GROUP BY supplier_id", supplier);
+            var bySupplier = invoices.ToLookup(i => i.SupplierId);
+            string today = Db.Today, week = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            return conn.Rows(@"SELECT id,name,phone,address,credit_days FROM suppliers WHERE (@s IS NULL OR id=@s) ORDER BY name COLLATE NOCASE",
+                r => new SupplierAccount { Id = r.Int(0), Name = r.Str(1), Phone = r.Str(2), Address = r.Str(3), CreditDays = r.Int(4) },
+                ("@s", supplier)).Select(account =>
+            {
+                var own = bySupplier[account.Id].ToList();
+                returned.TryGetValue(account.Id, out long back);
+                paid.TryGetValue(account.Id, out long money);
+                account.OutstandingCents = own.Sum(i => i.TotalCents) - back - money;
+                long unallocated = back + money - own.Sum(i => i.PaidCents), credit = unallocated;
+                foreach (var i in own.OrderBy(i => i.DueDate == null).ThenBy(i => i.DueDate, StringComparer.Ordinal)
+                                     .ThenBy(i => i.InvoiceDate, StringComparer.Ordinal).ThenBy(i => i.GrnId))
+                {
+                    long used = Math.Max(0, Math.Min(credit, i.OpenCents));
+                    credit -= used;
+                    long open = i.OpenCents - used;
+                    if (i.DueDate == null || open <= 0) continue;
+                    if (string.CompareOrdinal(i.DueDate, today) < 0) account.OverdueCents += open;
+                    else if (string.CompareOrdinal(i.DueDate, week) <= 0) account.DueWeekCents += open;
+                }
+                return (account, unallocated);
+            }).ToList();
+        }
+
+        private static void RequireSupplier(SQLiteConnection conn, int id, int status = 404)
+        {
+            if (conn.Scalar("SELECT id FROM suppliers WHERE id=@s", ("@s", id)) == null)
+                throw new HttpException(status, "supplier not found");
+        }
+
+        // ── GET /api/v1/supplier-accounts ────────────────────────────────────
+        public static object Accounts(RequestContext rc)
+        {
+            rc.Auth("preparer", "owner");
+            using (var conn = Db.Open())
+                return new SupplierAccountsDto { Suppliers = Load(conn, null, LoadInvoices(conn, null)).Select(x => x.Account).ToList() };
+        }
+
+        // ── PATCH /api/v1/suppliers/{id} ─────────────────────────────────────
+        public static object Update(RequestContext rc)
+        {
+            var info = rc.Auth("preparer", "owner");
+            int id = rc.RouteId();
+            var req = rc.Required<CreateSupplierRequest>();
+            string name = req.Name?.Trim();
+            if (name == "") throw new HttpException(400, "name required");
+            CheckCreditDays(req.CreditDays);
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var before = conn.Rows("SELECT name,phone,address,credit_days FROM suppliers WHERE id=@s",
+                        r => new { name = r.Str(0), phone = r.Str(1), address = r.Str(2), credit_days = r.Int(3) }, ("@s", id)).FirstOrDefault()
+                        ?? throw new HttpException(404, "supplier not found");
+                    if (name != null && conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE AND id<>@s", ("@n", name), ("@s", id)) != null)
+                        throw new HttpException(409, "supplier already exists");
+                    conn.Exec(@"UPDATE suppliers SET name=COALESCE(@n,name), phone=COALESCE(@p,phone), address=COALESCE(@a,address),
+                                credit_days=COALESCE(@c,credit_days) WHERE id=@s",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays), ("@s", id));
+                    Audit.Write(conn, info.UserId, "supplier_update", "supplier", id, before: before,
+                        after: new { name, phone = req.Phone, address = req.Address, credit_days = req.CreditDays });
+                });
+                return new { id };
+            }
+        }
+
+        // ── GET /api/v1/suppliers/{id}/statement ─────────────────────────────
+        public static object Statement(RequestContext rc)
+        {
+            rc.Auth("preparer", "owner");
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            // one read transaction, so the lines and the balance are of the same moment
+            using (conn.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
+            {
+                RequireSupplier(conn, id);
+                var invoices = LoadInvoices(conn, id);
+                var account = Load(conn, id, invoices).Single();
+
+                // (entry, time) so that entries of one day keep the order they were made in
+                var entries = new List<(StatementEntry Entry, string At)>();
+                var at = conn.Rows("SELECT id, received_at FROM grns WHERE supplier_id=@s", r => new { Id = r.Int(0), At = r.Str(1) }, ("@s", id))
+                    .ToDictionary(x => x.Id, x => x.At);
+                entries.AddRange(invoices.Select(i => (new StatementEntry
+                {
+                    Date = i.InvoiceDate, Type = "grn", Id = i.GrnId, Number = i.InvoiceNo, ChargeCents = i.TotalCents,
+                    Details = "Goods received" + (i.DueDate == null ? "" : ", due " + i.DueDate)
+                }, at[i.GrnId])));
+                entries.AddRange(conn.Rows(@"SELECT id, date(issued_at,'localtime'), sr_no, reason, total_cents, issued_at
+                                             FROM supplier_returns WHERE supplier_id=@s AND status='confirmed'",
+                    r => (new StatementEntry
+                    {
+                        Id = r.Int(0), Date = r.Str(1), Type = "return", Number = r.Str(2),
+                        Details = "Returned: " + r.Str(3).Replace('_', ' '), CreditCents = r.Num(4)
+                    }, r.Str(5)), ("@s", id)));
+                entries.AddRange(conn.Rows(@"SELECT id, date(paid_at,'localtime'), method, cheque_no, cheque_date, reference, note, amount_cents, paid_at
+                                             FROM supplier_payments WHERE supplier_id=@s",
+                    r => (new StatementEntry
+                    {
+                        Id = r.Int(0), Date = r.Str(1), Type = "payment", Number = $"SP{r.Int(0):D6}", CreditCents = r.Num(7),
+                        Details = string.Join(", ", new[]
+                        {
+                            r.Str(2) == "cheque" ? $"Cheque {r.Str(3)} dated {r.Str(4)}" : r.Str(2) == "cash" ? "Cash" : "Transfer",
+                            r.Str(5), r.Str(6)
+                        }.Where(x => !string.IsNullOrEmpty(x)))
+                    }, r.Str(8)), ("@s", id)));
+
+                long balance = 0;
+                var result = new SupplierStatementDto { Supplier = account.Account, UnallocatedCents = account.Unallocated };
+                foreach (var (entry, _) in entries.OrderBy(e => e.Entry.Date, StringComparer.Ordinal).ThenBy(e => e.At, StringComparer.Ordinal))
+                {
+                    entry.BalanceCents = balance += entry.ChargeCents - entry.CreditCents;
+                    result.Entries.Add(entry);
+                }
+                result.Invoices = invoices.Where(i => i.OpenCents > 0)
+                    .OrderBy(i => i.DueDate == null).ThenBy(i => i.DueDate, StringComparer.Ordinal).ThenBy(i => i.InvoiceDate, StringComparer.Ordinal)
+                    .Cast<SupplierInvoice>().ToList();
+                return result;
+            }
+        }
+
+        // ── POST /api/v1/supplier-payments ───────────────────────────────────
+        public static object Pay(RequestContext rc)
+        {
+            var info = rc.Auth("owner");
+            var req = rc.Required<SupplierPaymentRequest>();
+            if (req.AmountCents <= 0 || req.AmountCents > MaxCents) throw new HttpException(400, "amount must be more than zero");
+            if (!Methods.Contains(req.Method)) throw new HttpException(400, "method must be cash, cheque or transfer");
+            bool cheque = req.Method == "cheque";
+            if (cheque && (string.IsNullOrWhiteSpace(req.ChequeNo) || !GrnHandler.IsDate(req.ChequeDate)))
+                throw new HttpException(400, "a cheque needs cheque_no and cheque_date (yyyy-MM-dd)");
+            var allocations = req.Allocations ?? new List<PaymentAllocation>();
+            if (allocations.Any(a => a.AmountCents <= 0 || a.AmountCents > req.AmountCents) ||
+                allocations.Select(a => a.GrnId).Distinct().Count() != allocations.Count ||
+                allocations.Sum(a => a.AmountCents) > req.AmountCents)
+                throw new HttpException(400, "allocations must be positive, one per invoice, and no more than the payment in total");
+
+            using (var conn = Db.Open())
+            {
+                long id = 0, outstanding = 0;
+                Db.WithImmediate(conn, () =>
+                {
+                    RequireSupplier(conn, req.SupplierId, 422);
+                    var invoices = LoadInvoices(conn, req.SupplierId);
+                    foreach (var a in allocations)
+                    {
+                        var invoice = invoices.FirstOrDefault(i => i.GrnId == a.GrnId)
+                            ?? throw new HttpException(422, "invoice is not a confirmed one of this supplier");
+                        if (a.AmountCents > invoice.OpenCents)
+                            throw new HttpException(422, "more than is open on invoice " + invoice.InvoiceNo, "over_allocation");
+                    }
+                    id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by)
+                                       VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u)",
+                        ("@s", req.SupplierId), ("@a", req.AmountCents), ("@m", req.Method),
+                        ("@cn", cheque ? req.ChequeNo.Trim() : null), ("@cd", cheque ? req.ChequeDate : null),
+                        ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", info.UserId));
+                    foreach (var a in allocations)
+                        conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
+                            ("@p", id), ("@g", a.GrnId), ("@a", a.AmountCents));
+                    Audit.Write(conn, info.UserId, "supplier_payment", "supplier_payment", id,
+                        after: new { supplier_id = req.SupplierId, amount_cents = req.AmountCents, method = req.Method, cheque_no = req.ChequeNo, allocations });
+                    outstanding = Load(conn, req.SupplierId, LoadInvoices(conn, req.SupplierId)).Single().Account.OutstandingCents;
+                });
+                return new { id, outstanding_cents = outstanding };
+            }
+        }
+
+        // ── GET /api/v1/suppliers/{id}/batches ───────────────────────────────
+        /// <summary>Stock on the shelf that came from this supplier, expired batches included.</summary>
+        public static object Batches(RequestContext rc)
+        {
+            rc.Auth("preparer", "owner");
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                RequireSupplier(conn, id);
+                return new ReturnableDto
+                {
+                    Batches = conn.Rows(@"
+                        SELECT b.id, i.name, b.batch_no, b.expiry_date, b.remaining_qty, b.cost_cents,
+                               COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0)
+                        FROM batches b JOIN items i ON i.id=b.item_id
+                        WHERE b.supplier_id=@s AND b.remaining_qty>0 ORDER BY b.expiry_date, i.name",
+                        r => new ReturnableBatch
+                        {
+                            BatchId = r.Int(0), Name = r.Str(1), BatchNo = r.Str(2), ExpiryDate = r.Str(3), Remaining = r.Int(4),
+                            CostCents = r.Num(5), Reserved = r.Int(6)
+                        }, ("@s", id))
+                };
+            }
+        }
+
+        // ── POST /api/v1/supplier-returns ────────────────────────────────────
+        public static object Return(RequestContext rc)
+        {
+            var info = rc.Auth("preparer", "owner");
+            var req = rc.Required<SupplierReturnRequest>();
+            if (!Reasons.Contains(req.Reason)) throw new HttpException(400, "reason must be " + string.Join(", ", Reasons));
+            if (req.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
+            if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 1_000_000) || req.Lines.Select(l => l.BatchId).Distinct().Count() != req.Lines.Count)
+                throw new HttpException(400, "each batch once, with a quantity of 1 or more");
+
+            using (var conn = Db.Open())
+            {
+                SupplierReturnDto result = null;
+                Db.WithImmediate(conn, () =>
+                {
+                    RequireSupplier(conn, req.SupplierId, 422);
+                    long id = conn.Insert(@"INSERT INTO supplier_returns(sr_no,supplier_id,reason,note,total_cents,issued_by,status)
+                                            VALUES('tmp-'||hex(randomblob(8)),@s,@r,@n,0,@u,'confirmed')",
+                        ("@s", req.SupplierId), ("@r", req.Reason), ("@n", req.Note?.Trim()), ("@u", info.UserId));
+                    long total = 0;
+                    foreach (var l in req.Lines)
+                    {
+                        var batch = conn.Rows("SELECT item_id, supplier_id, cost_cents FROM batches WHERE id=@b",
+                            r => new { Item = r.Int(0), Supplier = r.Int(1), Cost = r.Num(2) }, ("@b", l.BatchId)).FirstOrDefault()
+                            ?? throw new HttpException(422, "batch not found");
+                        if (batch.Supplier != req.SupplierId) throw new HttpException(422, "batch did not come from this supplier", "wrong_supplier");
+                        // units held by an unpaid slip stay; the check and the change are one statement under the write lock
+                        if (conn.Exec(@"UPDATE batches SET remaining_qty=remaining_qty-@q WHERE id=@b AND remaining_qty -
+                                          COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr WHERE sr.batch_id=@b AND sr.released_at IS NULL),0) >= @q",
+                                ("@q", l.Qty), ("@b", l.BatchId)) != 1)
+                            throw new HttpException(409, "not enough unreserved stock in the batch", "insufficient_stock");
+                        conn.Exec(@"INSERT INTO supplier_return_lines(supplier_return_id,item_id,batch_id,qty,unit_cost_cents)
+                                    VALUES(@r,@i,@b,@q,@c)", ("@r", id), ("@i", batch.Item), ("@b", l.BatchId), ("@q", l.Qty), ("@c", batch.Cost));
+                        total = checked(total + batch.Cost * l.Qty);
+                    }
+                    conn.Exec("UPDATE supplier_returns SET sr_no=@n, total_cents=@t WHERE id=@id", ("@n", $"SR{id:D6}"), ("@t", total), ("@id", id));
+                    Audit.Write(conn, info.UserId, "supplier_return", "supplier_return", id,
+                        after: new { supplier_id = req.SupplierId, reason = req.Reason, total_cents = total, lines = req.Lines });
+                    result = ReturnNote(conn, id);
+                });
+                return result;
+            }
+        }
+
+        // ── GET /api/v1/supplier-returns/{id} ────────────────────────────────
+        public static object GetReturn(RequestContext rc)
+        {
+            rc.Auth("preparer", "owner");
+            using (var conn = Db.Open()) return ReturnNote(conn, rc.RouteId());
+        }
+
+        private static SupplierReturnDto ReturnNote(SQLiteConnection conn, long id)
+        {
+            var note = conn.Rows(@"SELECT r.id, r.sr_no, s.name, r.reason, r.note, r.issued_at, u.display_name, r.total_cents
+                                   FROM supplier_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN users u ON u.id=r.issued_by
+                                   WHERE r.id=@id",
+                r => new SupplierReturnDto
+                {
+                    Id = r.Int(0), SrNo = r.Str(1), Supplier = r.Str(2), Reason = r.Str(3), Note = r.Str(4),
+                    IssuedAt = r.Str(5), IssuedBy = r.Str(6), TotalCents = r.Num(7)
+                }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "return not found");
+            note.Lines = conn.Rows(@"SELECT i.name, b.batch_no, b.expiry_date, l.qty, l.unit_cost_cents
+                                     FROM supplier_return_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id
+                                     WHERE l.supplier_return_id=@id ORDER BY l.id",
+                r => new SupplierReturnItem { Name = r.Str(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), Qty = r.Int(3), UnitCostCents = r.Num(4) },
+                ("@id", id));
+            return note;
+        }
+    }
+}

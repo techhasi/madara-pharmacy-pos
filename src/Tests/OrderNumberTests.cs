@@ -7,7 +7,7 @@ using static Madara.Tests.TestService;
 
 namespace Madara.Tests
 {
-    /// <summary>Order numbers run from 1 in each cashier shift; /shop serves the printed shop details.</summary>
+    /// <summary>Order numbers run from 1 each day for the whole shop; /shop serves the printed shop details.</summary>
     public sealed class OrderNumberTests : System.IDisposable
     {
         private readonly TestService _t = new TestService();
@@ -20,7 +20,7 @@ namespace Madara.Tests
 
         private static int OpenShift(Session cashier) => (int)cashier.Ok("shifts/open", new { opening_cash_cents = 0 })["id"];
 
-        [Fact] public void Numbers_start_at_one_increase_and_restart_with_a_new_shift()
+        [Fact] public void Numbers_start_at_one_increase_and_carry_on_into_a_new_shift()
         {
             var x = _t.Stock();
             var c = _t.Login("cashier");
@@ -38,7 +38,42 @@ namespace Madara.Tests
 
             c.Ok($"shifts/{shift}/close", new { counted_cash_cents = 5000 });
             OpenShift(c);
-            Assert.Equal(1, (int)Pay(c, NewSlip(x))["order_no"]);
+            Assert.Equal(4, (int)Pay(c, NewSlip(x))["order_no"]);       // owner rule: the day's numbers, not the shift's
+        }
+
+        /// <summary>Moves the bills made so far to yesterday, as a test cannot move the clock.</summary>
+        private void NextDay() => _t.Sql("UPDATE bills SET order_date=date(order_date,'-1 day')");
+
+        [Fact] public void Cashiers_on_different_shifts_share_one_sequence_which_restarts_next_day()
+        {
+            var x = _t.Stock(qty: 20);
+            var cashier = _t.Till("C1");
+            var owner = _t.Till("O1", "owner");
+            Assert.Equal(1, (int)Pay(cashier, NewSlip(x))["order_no"]);
+            Assert.Equal(2, (int)Pay(owner, NewSlip(x))["order_no"]);
+            Assert.Equal(3, (int)Pay(cashier, NewSlip(x))["order_no"]);
+            Assert.Equal(2, _t.Count("SELECT COUNT(DISTINCT shift_id) FROM bills"));
+
+            // a shift left open over midnight starts again at 1 without clashing with its own earlier numbers
+            NextDay();
+            Assert.Equal(1, (int)Pay(cashier, NewSlip(x))["order_no"]);
+            Assert.Equal(2, (int)Pay(owner, NewSlip(x))["order_no"]);
+        }
+
+        [Fact] public void Upgrading_in_the_middle_of_a_day_carries_on_above_todays_numbers()
+        {
+            var x = _t.Stock(qty: 20);
+            var cashier = _t.Till("C1");
+            var owner = _t.Till("O1", "owner");
+            Pay(cashier, NewSlip(x));
+            Pay(cashier, NewSlip(x));
+            var third = Pay(owner, NewSlip(x));
+            _t.Sql("DROP INDEX idx_bills_day_order");
+            _t.Sql("ALTER TABLE bills DROP COLUMN order_date");
+            _t.Sql($"UPDATE bills SET order_no=1 WHERE id={third["id"]}");      // per shift, as before: two "1"s today
+            _t.Sql("PRAGMA user_version = 2");
+            _t.Restart();
+            Assert.Equal(3, (int)Pay(_t.Till("C1"), NewSlip(x))["order_no"]);
         }
 
         [Fact] public void A_bill_without_an_open_shift_is_refused_and_nothing_is_sold()
@@ -60,11 +95,10 @@ namespace Madara.Tests
             Assert.Equal(1, (int)c.Ok("bills", body)["order_no"]);
         }
 
-        [Fact] public void Counters_sharing_a_shift_never_get_the_same_number()
+        [Fact] public void Counters_selling_at_once_never_get_the_same_number()
         {
             var x = _t.Stock(qty: 20);
-            var counters = new[] { _t.Login("cashier", "C1"), _t.Login("cashier", "C2") };
-            OpenShift(counters[0]);
+            var counters = new[] { _t.Till("C1"), _t.Till("O1", "owner") };
             var slips = Enumerable.Range(0, 12).Select(_ => NewSlip(x)).ToArray();
             var numbers = new int[slips.Length];
             Parallel.For(0, slips.Length, new ParallelOptions { MaxDegreeOfParallelism = 6 },
@@ -84,7 +118,8 @@ namespace Madara.Tests
 
         [Fact] public void A_database_from_before_order_numbers_is_upgraded()
         {
-            _t.Sql("DROP INDEX idx_bills_shift_order");
+            _t.Sql("DROP INDEX idx_bills_day_order");
+            _t.Sql("ALTER TABLE bills DROP COLUMN order_date");
             _t.Sql("ALTER TABLE bills DROP COLUMN order_no");
             _t.Sql("INSERT INTO settings(key,value) VALUES('require_rx_for_schedule3','1')");
             _t.Sql("PRAGMA user_version = 1");
@@ -95,7 +130,7 @@ namespace Madara.Tests
             OpenShift(c);
             Assert.Equal(1, (int)Pay(c, NewSlip(x))["order_no"]);
             Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM settings WHERE key='require_rx_for_schedule3'"));
-            Assert.Equal(3, _t.Count("PRAGMA user_version"));
+            Assert.Equal(5, _t.Count("PRAGMA user_version"));      // the newest version
         }
 
         [Fact] public void Shop_details_are_readable_by_any_signed_in_user()

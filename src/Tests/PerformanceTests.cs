@@ -61,7 +61,8 @@ namespace Madara.Tests
             string all = "reports/medicines?from=" + TestService.Date(-399) + "&to=" + TestService.Date(0);
             foreach (var path in new[] { all, all + "&group=month&method=card&user_id=2", all + "&moving=not_selling&sort=name",
                                          all + "&q=Product&manufacturer=maker3", all + "&format=pivot&group=month",
-                                         "reports/medicines", "reports/medicines/filters" })
+                                         "reports/medicines", "reports/medicines/filters", all + "&sort=profit&sale_type=retail",
+                                         "reports/sales?from=" + TestService.Date(-399) + "&to=" + TestService.Date(0) + "&group=month", "reports/sales" })
             {
                 var watch = Stopwatch.StartNew();
                 Assert.Equal(200, owner.Get(path).Status);

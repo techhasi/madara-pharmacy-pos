@@ -16,6 +16,7 @@ The prompt says ~200. Invoice numbers 723228 and 723231 were issued 49 seconds a
 Assumed: 5% for best customers (confirmed: Invoice #723231 shows exactly 5% on LKR 3,204).
 Assumed: 3% for bills over LKR 7,000 (from prompt). Both rules are configurable.
 *Action: confirm thresholds and whether discounts stack.*
+**Closed 2026-12-30:** no automatic 3% discount on bills over LKR 7,000. Discounts stay manual.
 
 **OQ-03 — VAT applicability**
 Sri Lanka VAT Act (as of 2024, rate 18%): pharmaceutical products and drugs with therapeutic/prophylactic effect **purchased on a physician's prescription** are VAT-exempt.
@@ -115,6 +116,7 @@ Each is how the software behaves today. Confirm or change before go-live.
 **OQ-21 — Which discount needs the owner's PIN?**
 The limit is the lowest of the slip items' own `allowed_discount_pct`; items without one use the
 setting `max_discount_pct_bps` (default 5%). The automatic "3% over LKR 7,000" rule in OQ-02 is **not built**.
+**Closed 2026-12-30:** the owner does not want the automatic 3% rule.
 
 **OQ-22 — Plain HTTP on the shop LAN**
 PINs, session tokens and prescription details cross the LAN unencrypted. Acceptable on a wired,
@@ -128,7 +130,9 @@ recorded by the cashier as `paid_out`. Both paid and dispensed bills can be canc
 A bill cannot be saved without an open shift. The Cashier menu warns and offers a **Start shift** button.
 
 **OQ-25 — Wholesale bills**
-Not built: only retail bills are accepted, although OQ-11 assumed a wholesale option.
+**Decided 2026-12-30:** wholesale bills are built. The owner, or staff the owner chooses, marks a sale
+Wholesale: each line takes the item's wholesale price, the buyer's business name is asked and printed, and the bill is
+printed as "WHOLESALE INVOICE". Also replaces the "cashier selects" assumption of OQ-11.
 
 **OQ-26 — Return without the original bill**
 The person issuing it enters the refund price. Is owner approval or a limit needed?
@@ -162,27 +166,26 @@ cashier of the original bill (the issuer if there is no bill).
 Choosing a method shows whole bills paid wholly or partly that way; only the payment method view shows
 just the amount taken by that method. Is this right?
 
-**OQ-34 — Figures the reports do not show**
-Gross profit is not shown: the cost of a batch can change when it is received again, and cost may be
-missing. Top items are valued before the bill discount, which is not split over lines. Is profit needed?
+**OQ-34 — Figures the reports do not show (closed 2026-12-30)**
+The owner wants profit (owner only). Rules are in `docs/specs/reports.md`, "Profit": sold batch's cost, bill
+discount shared over the lines, returns in their own period, cancelled bills left out.
 
 **OQ-36 — Prescriptions (decided 2026-12-30)**
 The owner said the system must not request prescriptions; the pharmacist handles them. The Schedule III rule and
 its setting are removed. The Prescriptions screen stays as an optional record for pharmacist and owner. Should it
 be removed altogether? (Replaces the assumption in OQ-07.)
 
-**OQ-37 — Order numbers (no-shift case decided 2026-12-30)**
-No bill can be saved without an open shift; the Cashier screen offers "Start shift". Still to confirm: the number
-runs per cashier shift, so two cashiers each have their own "Order no 1", and a cancelled bill keeps its number.
+**OQ-37 — Order numbers (decided 2026-12-30)**
+No bill can be saved without an open shift. The order number is one sequence for the whole shop per local day: all
+counters and cashiers share it and it restarts at 1 the next day. Still to confirm: a cancelled bill keeps its number.
 
 **OQ-38 — Invoice number**
 The invoice number is the existing bill number (BL000001), not the "INV" style of the old system's receipt.
 The Cashier box labelled "Bill no" takes a slip number; should it be called "Slip no"?
 
 **OQ-39 — What "net" means per medicine**
-Medicine sales are valued like Top items: line totals, with cancelled bills left out. Bill discounts are not
-split over the lines, so the medicines add up to more than net sales when discounts were given. Returns are
-shown as units only and are not taken off. Should discounts and returns be deducted per medicine?
+Closed 2026-12-30: each line's share of the bill discount and the refunds of the period are taken off, for
+medicines and top items. Cancelled bills stay out. Returned units are still shown apart from units sold.
 
 **OQ-40 — Which medicines belong to a supplier**
 The supplier filter keeps every medicine ever received from that supplier (confirmed GRNs and imported
@@ -232,3 +235,60 @@ one file a day. Is that right?
 **OQ-49 — Data key**
 Backups are now wholly encrypted: without the data key (on the main PC, or its exported copy and passphrase)
 none of them can be opened. Who keeps the export and the passphrase, and where?
+
+**OQ-50 — Held sales (built 2026-12-30)**
+A held sale keeps its stock for the same time as a printed slip (setting `slip_expiry_minutes`, default 30) and is then
+dropped. Any counter may resume or discard any held sale. Resuming keeps the stock reserved and starts the time limit
+again; saving the sale swaps the reservation in one step, and New sale/Esc discards it and frees the stock. Is the
+restarted time limit right, and should a held sale be kept longer?
+
+**OQ-51 — Quotations**
+Valid 7 days by default (setting `quote_valid_days`). No discount is shown. Converting an old or expired quotation uses
+today's prices and tells the seller what changed. Should a quoted price be honoured until the date printed?
+
+**OQ-52 — Wholesale rules**
+Discounts on a wholesale bill follow the retail rules (item limit, else the setting; above it needs the owner's PIN). Is
+that right? The owner now also has the Sale screen, which the owner did not have before.
+
+**OQ-53 — Alternatives**
+"Same generic" means the generic name is the same text (spaces and capitals ignored), sorted by unit selling price. The
+strength must therefore be part of the generic name, and pack sizes are not compared.
+
+**OQ-54 — Favourite items**
+One set of up to 12 buttons for all counters, chosen by the owner in Settings. Keys Alt+1 to Alt+9, then F10 to F12.
+Is one set enough, or does each counter need its own?
+
+## Supplier dues and returns
+
+**OQ-06 - answered (owner, 2026-12-30)** Supplier dues and payments are in this release: cash, cheque or
+transfer, optionally set against invoices. This replaces the "Release 2" assumption above.
+
+**OQ-60 - Return window per supplier (B-25)** How long before or after expiry does each supplier accept returns?
+Not enforced and not listed until known.
+
+**OQ-61 - Value of a return** Credited at batch cost. Free (bonus) units are credited at the same cost although they
+were not paid for, and a batch topped up later keeps its first cost and supplier. Is the supplier's own credit note
+value needed instead?
+
+**OQ-62 - Money not set against an invoice** For overdue figures it is taken off the oldest due invoice first. Right?
+
+**OQ-63 - Cheques and mistakes** A cheque reduces the balance when recorded, even if post-dated. There is no way yet to
+cancel a mistaken payment, a bounced cheque or a return. Who may do it?
+
+**OQ-64 - Cash paid to a supplier from the drawer** A supplier payment does not change the shift's expected cash; the
+cashier still records a paid-out. Should the two be linked?
+
+**OQ-65 - Opening balances** What is owed on the day of go-live is not imported. Goods received before invoice values
+were recorded count at the value of their lines, with no due date.
+
+**OQ-55 — When is a margin low?**
+Profit rows with a margin under 10% are marked amber (losses red). The 10% is our assumption; what should it be?
+
+**OQ-56 — Cost of a returned item that is not restocked**
+The refund always comes off sales, but the cost comes back only when the item is put back into stock; a unit
+refunded and thrown away is a loss. Is that right? The same applies to nothing else: cancelled bills are left out
+of profit altogether, even when their items were not put back.
+
+**OQ-57 — Cost accuracy**
+Profit uses the cost stored on the batch. Receiving the same batch number and expiry again keeps the first cost,
+free units are costed like paid ones, and a batch entered with cost 0 shows as pure profit. Is that acceptable?

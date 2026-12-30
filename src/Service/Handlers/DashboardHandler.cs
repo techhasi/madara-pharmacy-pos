@@ -63,7 +63,7 @@ namespace Madara.Service.Handlers
                     r => new ExpiryAlert { Name = r.Str(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), Qty = r.Int(3) }, ("@soon", soon));
 
                 d.ToDispense = (int)conn.Long("SELECT COUNT(*) FROM bills WHERE status='paid'");
-                d.OpenSlips = (int)conn.Long("SELECT COUNT(*) FROM slips WHERE status='open' AND expires_at > datetime('now')");
+                d.OpenSlips = (int)conn.Long("SELECT COUNT(*) FROM slips WHERE status='open' AND held_name IS NULL AND expires_at > datetime('now')");
                 d.BackupState = Backup.Current?.ReadStatus() is object status
                     ? Newtonsoft.Json.Linq.JObject.FromObject(status).Value<string>("state") : null;
                 return d;

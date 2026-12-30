@@ -72,7 +72,7 @@ namespace Madara.Client.Views
             var bill = await Load();
             if (bill == null) return;
             var lines = bill.Lines.Select(l => $"{l.Qty} x {l.Name} (batch {l.BatchNo})   {Money.Format(l.LineTotalCents)}");
-            Ui.Info($"Invoice no {bill.BillNo} - {bill.Status}\n" + (bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") +
+            Ui.Info($"Invoice no {bill.BillNo} - {bill.Status}\n" + (bill.Type == "wholesale" ? $"Wholesale - buyer {bill.BuyerName}\n" : "") + (bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") +
                     $"{Fmt.Time(bill.PaidAt)}, cashier {bill.Cashier}\n\n{string.Join("\n", lines)}\n\n" +
                     (bill.DiscountCents > 0 ? $"Discount {Money.Format(bill.DiscountCents)} {bill.DiscountReason}\n" : "") +
                     $"Net Rs {Money.Format(bill.NetCents)}");

@@ -9,6 +9,9 @@ namespace Madara.Shared
 
         public static string Format(long cents) => (cents / 100m).ToString("#,##0.00", CultureInfo.InvariantCulture);
 
+        /// <summary>Cost of one unit bought in a pack, rounded half-up to the cent. Both arguments are non-negative.</summary>
+        public static long UnitCost(long packCostCents, int packSize) => (packCostCents * 2 + packSize) / (packSize * 2L);
+
         /// <summary>Accepts "1250", "1,250.50", ".5". Rejects negatives, more than 2 decimals and anything else.</summary>
         public static bool TryParse(string text, out long cents)
         {

@@ -270,7 +270,7 @@ Where this section differs from the text above, this section is what the service
 
 Both are owner only (403 for every other role). Money is integer cents; dates are the main PC's local dates.
 
-### GET /reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|week|month&user_id=int&method=string
+### GET /reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|week|month&user_id=int&method=string&sale_type=retail|wholesale
 
 All parameters are optional: `from` defaults to today, `to` to `from`, `group` to `day`.
 400 for a bad date, `from` after `to`, more than 400 days, an unknown `group` or `method`, or a `user_id`
@@ -283,8 +283,14 @@ that is not a positive number. `method` is one of the `bill_payments.method` val
   "methods": [ { "method", "bills", "amount_cents" } ],      // cash is net of change
   "staff":   [ { "user_id", "name", "bills", "gross_cents", "discount_cents", "net_cents",
                  "returns_cents", "average_cents" } ],
-  "top_items": [ { "item_id", "name", "qty", "sales_cents" } ] }   // 10 at most, by value
+  "top_items": [ { "item_id", "name", "qty", "sales_cents", "profit" } ],          // 10 at most, by net value
+  "top_profit_items": [ ... ] }                                                    // 10 at most, by profit
 ```
+
+`totals`, every `series` and `staff` entry and every top item carry
+`"profit": { "sales_cents", "cost_cents", "profit_cents", "margin_bps" }` (`margin_bps` null without sales), worked
+out as in `docs/specs/reports.md`, "Profit". `sales_cents` of a top item is its line value before the bill discount.
+`sale_type` keeps counter (`retail`) or `wholesale` bills and their returns; anything else is 400.
 
 - Sales count every bill paid in the range, cancelled ones included, as the daily summary does.
   Refunds, cancellations among them, are in `returns_cents` by the date the credit note was issued.
@@ -317,7 +323,8 @@ How each medicine is selling. Takes `from`, `to`, `group`, `user_id` and `method
 | `schedule3` | `1` for Schedule III only |
 | `item_id` | one medicine; totals and series are then its own |
 | `moving` | `all` (default), `selling`, `not_selling` (active items with nothing sold in the range) |
-| `sort` | `qty` (default), `net`, `name` |
+| `sort` | `qty` (default), `net`, `name`, `profit` |
+| `sale_type` | `retail` or `wholesale`, as for `/reports/sales` |
 | `limit`, `offset` | `limit` defaults to 500 and is capped there |
 | `format` | `pivot` for the export |
 
@@ -325,18 +332,20 @@ How each medicine is selling. Takes `from`, `to`, `group`, `user_id` and `method
 
 ```
 { "from", "to", "group", "days", "total", "limit", "offset",        // total = medicines before paging
-  "totals": { "medicines_sold", "qty", "returned_qty", "net_cents", "bills" },     // all pages
+  "totals": { "medicines_sold", "qty", "returned_qty", "net_cents", "bills",
+              "cost_cents", "profit_cents", "margin_bps" },                         // all pages
   "items":  [ { "item_id", "code", "name", "generic_name", "manufacturer", "qty", "returned_qty", "net_cents",
-                "bills", "avg_per_day", "on_hand_qty", "last_sold" } ],
+                "bills", "avg_per_day", "on_hand_qty", "last_sold", "cost_cents", "profit_cents", "margin_bps" } ],
   "series": [ { "start", "qty", "net_cents" } ] }                    // every bucket, all pages
 ```
 
 With `format=pivot`: `{ "from", "to", "group", "total", "columns": [start], "rows": [ { "item_id", "code",
 "name", "total", "values": [units per column] } ] }`, paged the same way.
 
-- Cancelled bills are left out. `net_cents` is the line value before any bill discount, as `top_items` is.
-- `returned_qty` is by the date of the credit note and is not taken off `qty` or `net_cents`. Credit notes of
-  cancelled bills are left out. `user_id` and `method` apply to returns as in `/reports/sales`.
+- Cancelled bills are left out. `net_cents` is the line value less its share of the bill discount, less refunds
+  dated in the range.
+- `returned_qty` is by the date of the credit note and is not taken off `qty`. Credit notes of
+  cancelled bills are left out. `user_id`, `method` and `sale_type` apply to returns as in `/reports/sales`.
 - A medicine no longer on sale is listed only if it was sold or returned in the range.
 - `avg_per_day` is `qty` over the days in the range, 2 decimals. `on_hand_qty` is unexpired units now.
   `last_sold` is the latest local date it was ever sold (absent if never).
@@ -364,3 +373,39 @@ Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks"
   expiry_date, qty_before, qty_after, qty_change, reason, note, user, adjusted_at }] }`
 - `GET /reports/expiring-batches?band=N`: N is one of the `expiry_alert_bands` setting figures and selects the batches after the
   band below it. The response adds `band` to each batch and `bands: [{ days, from, count }]`.
+
+## 14. Held sales, quotations, wholesale, alternatives, favourites
+
+"Sellers" below are assistant, preparer, cashier and owner.
+
+- `POST /slips` (sellers; the owner is new) also takes `hold`, `hold_name` (up to 30), `wholesale`, `buyer_name`.
+  Wholesale: owner or chosen staff (403 `wholesale_not_allowed`), `buyer_name` required, lines priced at the wholesale price.
+- A held slip is left out of `GET /slips`, and `POST /bills` answers 409 `slip_held`. It expires like any slip.
+- `GET /holds` (sellers): `{ holds: [ { id, slip_no, name, expires_at, created_by, wholesale, buyer_name, total_cents } ] }`
+- `POST /holds/{id}/resume` (sellers): returns the slip with its lines; its stock stays reserved, the time limit starts
+  again and it leaves the list. `POST /slips` with `resumed_slip_id` replaces it atomically (409 `hold_gone` if it was
+  already saved or discarded). `POST /holds/{id}/discard` releases the stock. 404 not a held sale, 409 `hold_gone` taken or expired.
+- Bills: `type` is `normal` (retail) or `wholesale`, taken from the slip; returned by `GET /bills` and
+  `GET /bills/{id}`, the latter with `buyer_name`.
+- `order_no` is one sequence for the whole shop per local day.
+- `POST /quotations` (sellers) `{ lines: [ { item_id, qty } ], wholesale, buyer_name }` -> 201
+  `{ id, quote_no, created_at, valid_until, wholesale, buyer_name, total_cents, created_by, lines }`. Reserves nothing.
+  `GET /quotations` (latest 100, without lines), `GET /quotations/{id}`.
+- `GET /items/{id}/alternatives` (any role): other active, priced items with the same generic name, cheapest first,
+  in the shape of `/items/search`.
+- `GET /favourites` (sellers): `{ items: [ item ] }` in button order. `PUT /favourites` (owner) `{ item_ids }`, at most 12.
+- Setting `quote_valid_days` (1-999, default 7).
+
+## Suppliers: dues, payments, returns
+
+Money is integer cents. See docs/specs/suppliers.md. 403 for roles not listed.
+
+- `POST /suppliers` also takes `credit_days` (0 to 365). `PATCH /suppliers/{id}` (preparer, owner): `{ name?, phone?, address?, credit_days? }`.
+- `POST /grns` also takes `invoice_total_cents?`, `due_date?`, and on a line `packs`, `free_packs?`, `pack_cost_cents` in place of
+  `received_qty` and `unit_cost_cents`. Response adds `invoice_total_cents`, `rounding_cents`.
+- `GET /supplier-accounts` (preparer, owner): `{ suppliers: [ { id, name, phone, address, credit_days, outstanding_cents, overdue_cents, due_week_cents } ] }`
+- `GET /suppliers/{id}/statement` (preparer, owner): `{ supplier, entries: [ { date, type: grn|return|payment, id, number, details, charge_cents, credit_cents, balance_cents } ], invoices: [ open ones: { grn_id, invoice_no, invoice_date, due_date, total_cents, paid_cents, open_cents } ], unallocated_cents }`
+- `POST /supplier-payments` (owner): `{ supplier_id, amount_cents, method: cash|cheque|transfer, cheque_no?, cheque_date?, reference?, note?, allocations?: [ { grn_id, amount_cents } ] }` -> 201 `{ id, outstanding_cents }`. 422 `over_allocation`.
+- `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, reserved, cost_cents } ] }`
+- `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty } ] }` -> 201 the return note. 409 `insufficient_stock`, 422 `wrong_supplier`.
+- `GET /supplier-returns/{id}` (preparer, owner): the return note, for a reprint.

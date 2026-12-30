@@ -162,6 +162,28 @@ namespace Madara.Service.Handlers
             }
         }
 
+        /// <summary>One item as the counter sees it, without cost.</summary>
+        internal static ItemDto ById(System.Data.SQLite.SQLiteConnection conn, int id)
+            => conn.Rows(Select + " WHERE i.id=@id", r => Map(r, false), ("@today", Db.Today), ("@id", id)).FirstOrDefault();
+
+        // ── GET /api/v1/items/{id}/alternatives ──────────────────────────────
+        /// <summary>Other items with the same generic name, cheapest first. Items with no price cannot be sold.</summary>
+        public static object Alternatives(RequestContext rc)
+        {
+            rc.Auth(AnyRole);
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                var item = ById(conn, id) ?? throw new HttpException(404, "item not found");
+                string generic = item.GenericName?.Trim() ?? "";
+                var items = generic == "" ? new System.Collections.Generic.List<ItemDto>()
+                    : conn.Rows(Select + @" WHERE i.active=1 AND i.id<>@id AND TRIM(i.generic_name)=@g COLLATE NOCASE
+                                              AND ip.selling_price_cents>0 ORDER BY ip.selling_price_cents, i.name, i.id",
+                        r => Map(r, false), ("@today", Db.Today), ("@id", id), ("@g", generic));
+                return new ItemSearchResponse { Total = items.Count, Items = items };
+            }
+        }
+
         // ── POST /api/v1/items ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
@@ -329,6 +351,7 @@ namespace Madara.Service.Handlers
             var req = rc.Required<CreateSupplierRequest>();
             string name = req.Name?.Trim();
             if (string.IsNullOrEmpty(name)) throw new HttpException(400, "name required");
+            SupplierHandler.CheckCreditDays(req.CreditDays);
             using (var conn = Db.Open())
             {
                 long id = 0;
@@ -336,8 +359,8 @@ namespace Madara.Service.Handlers
                 {
                     if (conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", name)) != null)
                         throw new HttpException(409, "supplier already exists");
-                    id = conn.Insert("INSERT INTO suppliers(name,phone,address) VALUES(@n,@p,@a)",
-                        ("@n", name), ("@p", req.Phone), ("@a", req.Address));
+                    id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days) VALUES(@n,@p,@a,@c)",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays ?? 0));
                     Audit.Write(conn, info.UserId, "supplier_create", "supplier", id, after: new { name });
                 });
                 return new { id, name };

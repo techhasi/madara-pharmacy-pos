@@ -8,9 +8,9 @@ using Madara.Shared;
 namespace Madara.Service.Handlers
 {
     /// <summary>
-    /// How each medicine is selling (docs/specs/reports.md). Sales are counted as in the existing top items:
-    /// cancelled bills are left out and values are line totals, before any bill discount. Returns are shown
-    /// apart, on the date of the credit note.
+    /// How each medicine is selling (docs/specs/reports.md). Cancelled bills are left out. Net is line totals less
+    /// the line's share of the bill discount, less what was refunded in the period; cost and profit as in
+    /// <see cref="Profit"/>. Returned units are shown apart, on the date of the credit note.
     /// </summary>
     public static class MedicineReportHandler
     {
@@ -18,7 +18,7 @@ namespace Madara.Service.Handlers
 
         private class Sold
         {
-            public long Qty, Net, Returned;
+            public long Qty, Net, Cost, Returned;
             public int Bills;
             public readonly Dictionary<string, (long Qty, long Net)> Buckets = new Dictionary<string, (long, long)>();
         }
@@ -27,19 +27,19 @@ namespace Madara.Service.Handlers
         public static object Medicines(RequestContext rc)
         {
             rc.Auth("owner");
-            var (from, to, group, user, method) = SalesReportHandler.Period(rc);
+            var (from, to, group, user, method, type) = SalesReportHandler.Period(rc);
             int supplier = Positive(rc, "supplier_id", 0), item = Positive(rc, "item_id", 0);
             int limit = Math.Min(Positive(rc, "limit", MaxRows), MaxRows), offset = 0;
             if (rc.Q("offset") != "" && (!int.TryParse(rc.Q("offset"), out offset) || offset < 0)) throw new HttpException(400, "invalid offset");
             string schedule3 = OneOf(rc, "schedule3", "", "1");
             string moving = OneOf(rc, "moving", "all", "selling", "not_selling");
-            string sort = OneOf(rc, "sort", "qty", "net", "name");
+            string sort = OneOf(rc, "sort", "qty", "net", "name", "profit");
             string format = OneOf(rc, "format", "", "pivot");
             string q = rc.Q("q").Trim(), manufacturer = rc.Q("manufacturer"), rack = rc.Q("rack");
 
             var p = new (string, object)[]
             {
-                ("@from", SalesReportHandler.Iso(from)), ("@to", SalesReportHandler.Iso(to)), ("@user", user), ("@method", method),
+                ("@from", SalesReportHandler.Iso(from)), ("@to", SalesReportHandler.Iso(to)), ("@user", user), ("@method", method), ("@type", type),
                 ("@q", q), ("@like", ItemHandler.Like(q)), ("@maker", manufacturer), ("@rack", rack),
                 ("@supplier", supplier), ("@item", item), ("@today", Db.Today)
             };
@@ -88,6 +88,9 @@ namespace Madara.Service.Handlers
                     var row = f.Row;
                     row.Qty = qty;
                     row.NetCents = s?.Net ?? 0;
+                    row.CostCents = s?.Cost ?? 0;
+                    row.ProfitCents = row.NetCents - row.CostCents;
+                    row.MarginBps = Profit.Margin(row.NetCents, row.ProfitCents);
                     row.ReturnedQty = s?.Returned ?? 0;
                     row.Bills = s?.Bills ?? 0;
                     row.AveragePerDay = Math.Round((decimal)qty / days, 2, MidpointRounding.AwayFromZero);
@@ -96,6 +99,7 @@ namespace Madara.Service.Handlers
 
                 var byName = rows.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.ItemId);
                 var ordered = sort == "name" ? byName
+                    : sort == "profit" ? rows.OrderByDescending(r => r.ProfitCents).ThenByDescending(r => r.NetCents).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.ItemId)
                     : sort == "net" ? rows.OrderByDescending(r => r.NetCents).ThenByDescending(r => r.Qty).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.ItemId)
                     : rows.OrderByDescending(r => r.Qty).ThenByDescending(r => r.NetCents).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.ItemId);
                 var page = ordered.Skip(offset).Take(limit).ToList();
@@ -139,6 +143,9 @@ namespace Madara.Service.Handlers
                 t.Qty = rows.Sum(r => r.Qty);
                 t.ReturnedQty = rows.Sum(r => r.ReturnedQty);
                 t.NetCents = rows.Sum(r => r.NetCents);
+                t.CostCents = rows.Sum(r => r.CostCents);
+                t.ProfitCents = t.NetCents - t.CostCents;
+                t.MarginBps = Profit.Margin(t.NetCents, t.ProfitCents);
                 t.Bills = bills.Where(b => listed.Contains(b.Item)).Select(b => b.Bill).Distinct().Count();
                 var series = starts.ToDictionary(s => s, s => new MedicineBucket { Start = s });
                 foreach (var pair in sold.Where(x => listed.Contains(x.Key)))
@@ -164,37 +171,43 @@ namespace Madara.Service.Handlers
 
             var bills = new HashSet<(long, int)>();
             var bucketOf = new Dictionary<string, string>();
-            // CROSS JOIN keeps the date range on the outside, so only the lines of those bills are read
-            var lines = conn.Rows($@"SELECT b.id, date(b.paid_at,'localtime'), l.item_id, l.qty, l.line_total_cents
-                                     FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id
-                                     WHERE b.status<>'cancelled' AND {SalesReportHandler.Filtered}",
-                r => (Bill: r.Num(0), Day: r.Str(1), Item: r.Int(2), Qty: r.Num(3), Net: r.Num(4)), p);
+            string Bucket(string day)
+            {
+                if (!bucketOf.TryGetValue(day, out var start))
+                    bucketOf.Add(day, start = SalesReportHandler.BucketStart(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), group));
+                return start;
+            }
+            void Count(Sold s, string day, long qty, long net)
+            {
+                string start = Bucket(day);
+                s.Buckets.TryGetValue(start, out var b);
+                s.Buckets[start] = (b.Qty + qty, b.Net + net);
+            }
+
+            // CROSS JOIN keeps the date range on the outside, so only the lines of those bills are read. Every line of
+            // a bill is read, listed or not, because the bill discount is shared over all of them.
+            var lines = Profit.Sold(conn, "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id " +
+                                          "WHERE b.status<>'cancelled' AND " + SalesReportHandler.Filtered, p);
             foreach (var line in lines)
             {
                 if (!ids.Contains(line.Item)) continue;
-                if (!bucketOf.TryGetValue(line.Day, out var start))
-                    bucketOf.Add(line.Day, start = SalesReportHandler.BucketStart(
-                        DateTime.ParseExact(line.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture), group));
                 var s = Of(line.Item);
                 s.Qty += line.Qty;
                 s.Net += line.Net;
+                s.Cost += line.Cost;
                 if (bills.Add((line.Bill, line.Item))) s.Bills++;
-                s.Buckets.TryGetValue(start, out var b);
-                s.Buckets[start] = (b.Qty + line.Qty, b.Net + line.Net);
+                Count(s, line.Day, line.Qty, line.Net);
             }
 
-            // as in the sales report: the bill's cashier and payment method, the issuer when there is no bill.
-            // The credit note of a cancelled bill is left out, because its sale is not counted either.
-            var returns = conn.Rows(@"
-                SELECT l.item_id, SUM(l.qty)
-                FROM credit_notes c JOIN credit_note_lines l ON l.credit_note_id=c.id LEFT JOIN bills b ON b.id=c.original_bill_id
-                WHERE c.status<>'cancelled' AND COALESCE(b.status,'')<>'cancelled' AND date(c.issued_at,'localtime') BETWEEN @from AND @to
-                  AND (@user=0 OR COALESCE(b.cashier_id, c.issued_by)=@user)
-                  AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=c.original_bill_id AND +x.method=@method))
-                GROUP BY l.item_id",
-                r => (Item: r.Int(0), Qty: r.Num(1)), p);
-            foreach (var back in returns)
-                if (ids.Contains(back.Item)) Of(back.Item).Returned += back.Qty;
+            foreach (var back in Profit.Returned(conn, p))
+            {
+                if (!ids.Contains(back.Item)) continue;
+                var s = Of(back.Item);
+                s.Returned += back.Qty;
+                s.Net -= back.Refund;
+                s.Cost -= back.Cost;
+                Count(s, back.Day, 0, -back.Refund);
+            }
             return bills;
         }
 

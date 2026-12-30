@@ -91,7 +91,8 @@ As a **cashier**, I open my shift with a cash float and close it with a counted 
 3. `POST /shifts/{id}/close` computes `expected_cash_cents` = opening + cash payments + paid_in - paid_out - petty - expense.
 4. `variance_cents = counted_cash_cents - expected_cash_cents` is shown and stored in notes if non-zero.
 5. Closing a shift locks it; further bills/cash_movements for that shift return 409.
-6. Each bill in a shift has an order number: 1, 2, 3... from the start of the shift No bill is saved without the cashier's
+6. Each bill has an order number: 1, 2, 3... for the whole shop each local day, shared by all counters and cashiers
+   (owner, 2026-12-30). No bill is saved without the cashier's
    open shift (409 `shift_required`); the Cashier screen warns and offers "Start shift", then saves the bill.
 7. The bill number is shown as "Invoice no". The receipt prints the logo, shop details, order number, piece count,
    the saving (bill discount, only when above zero) and the invoice number as a Code 39 barcode.
@@ -155,6 +156,26 @@ As the **owner**, my opening stock, items, and suppliers import before go-live.
 3. Duplicate `items.code` values are rejected with a line number.
 4. After import, the item count and total stock value match the CSV totals.
 5. The tool emits a `migration_report.json` summarising inserts, skips, and errors.
+
+### US-16 Hold and resume a sale
+1. "Hold F6" parks the sale under a short name (or its slip number). Its stock stays reserved like a slip and is released
+   when the slip time limit passes. It is not offered for payment.
+2. "Held sales F7" lists held sales on every counter to resume or discard. Only one counter can resume each.
+3. A resumed sale keeps its stock reserved (the time limit starts again) until it is saved, or given up with New sale/Esc.
+
+### US-17 Quotation
+1. "Quotation" prints logo, shop details, quote number, lines, total, "Quotation — not a bill" and a valid-until date
+   (`quote_valid_days`, default 7). No stock is reserved.
+2. "Quote list" reprints a quotation or puts it on the sale at today's prices and stock ("Convert to slip").
+
+### US-18 Wholesale bill
+1. Only the owner or chosen staff mark a sale Wholesale; the buyer's name is required.
+2. Lines take the wholesale price; the bill type is `wholesale` and prints "WHOLESALE INVOICE" with the buyer.
+
+### US-19 Batch choice, alternatives, favourites
+1. Earliest expiry is taken first; a selected line can be moved to another unexpired batch (F8).
+2. "Alternatives F4" lists other items with the same generic name, cheapest first, with stock.
+3. The owner puts up to 12 items on buttons on the Sale screen (Settings > Favourite items).
 
 ---
 

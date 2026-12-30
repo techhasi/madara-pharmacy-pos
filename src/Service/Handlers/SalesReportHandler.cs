@@ -24,15 +24,16 @@ namespace Madara.Service.Handlers
             " AND ((b.paid_at >= date(@from,'+1 day') AND b.paid_at < date(@to,'-1 day')) OR date(b.paid_at,'localtime') BETWEEN @from AND @to)";
         internal const string Filtered = Range +
             " AND (@user=0 OR b.cashier_id=@user)" +
+            " AND (@type='' OR b.type=@type)" +
             " AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=b.id AND +x.method=@method))";
 
-        // ── GET /api/v1/reports/sales?from=&to=&group=&user_id=&method= ──────
+        // ── GET /api/v1/reports/sales?from=&to=&group=&user_id=&method=&sale_type= ────
         public static object Sales(RequestContext rc)
         {
             rc.Auth("owner");
-            var (from, to, group, user, method) = Period(rc);
+            var (from, to, group, user, method, type) = Period(rc);
 
-            var p = new (string, object)[] { ("@from", Iso(from)), ("@to", Iso(to)), ("@user", user), ("@method", method) };
+            var p = new (string, object)[] { ("@from", Iso(from)), ("@to", Iso(to)), ("@user", user), ("@method", method), ("@type", type) };
             var report = new SalesReportDto { From = Iso(from), To = Iso(to), Group = group };
             using (var conn = Db.Open())
             {
@@ -52,7 +53,7 @@ namespace Madara.Service.Handlers
                     SELECT COALESCE(b.cashier_id, c.issued_by), SUM(c.total_cents)
                     FROM credit_notes c LEFT JOIN bills b ON b.id=c.original_bill_id
                     WHERE c.status<>'cancelled' AND date(c.issued_at,'localtime') BETWEEN @from AND @to
-                      AND (@user=0 OR COALESCE(b.cashier_id, c.issued_by)=@user)
+                      AND (@user=0 OR COALESCE(b.cashier_id, c.issued_by)=@user) AND (@type='' OR b.type=@type)
                       AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=c.original_bill_id AND +x.method=@method))
                     GROUP BY 1",
                     r => new { User = r.Int(0), Total = r.Num(1) }, p).ToDictionary(x => x.User, x => x.Total);
@@ -64,6 +65,11 @@ namespace Madara.Service.Handlers
                 t.NetCents = sales.Sum(s => s.Net);
                 t.ReturnsCents = returns.Values.Sum();
                 t.AverageCents = Average(t.NetCents, t.Bills);
+
+                var sold = Profit.Sold(conn, "FROM temp.sold s CROSS JOIN bills b ON b.id=s.id CROSS JOIN bill_lines l ON l.bill_id=b.id " +
+                                             "JOIN batches t ON t.id=l.batch_id WHERE s.status<>'cancelled'", p);
+                var back = Profit.Returned(conn, p);
+                t.Profit = Profit.Figures(sold, back);
 
                 // every bucket in the range, so a day without sales shows as zero
                 var buckets = new Dictionary<string, ReportBucket>();
@@ -81,6 +87,10 @@ namespace Madara.Service.Handlers
                     bucket.NetCents += s.Net;
                     bucket.Bills += s.Bills;
                 }
+                string BucketOf(string day) => BucketStart(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), group);
+                var soldIn = sold.ToLookup(l => BucketOf(l.Day));
+                var backIn = back.ToLookup(r => BucketOf(r.Day));
+                foreach (var bucket in report.Series) bucket.Profit = Profit.Figures(soldIn[bucket.Start], backIn[bucket.Start]);
 
                 var names = conn.Rows("SELECT id, display_name FROM users", r => new { Id = r.Int(0), Name = r.Str(1) })
                     .ToDictionary(x => x.Id, x => x.Name);
@@ -92,7 +102,8 @@ namespace Madara.Service.Handlers
                         UserId = id, Name = names.TryGetValue(id, out var name) ? name : "user " + id,
                         Bills = mine.Sum(s => s.Bills), GrossCents = mine.Sum(s => s.Gross),
                         DiscountCents = mine.Sum(s => s.Discount), NetCents = mine.Sum(s => s.Net),
-                        ReturnsCents = returns.TryGetValue(id, out var back) ? back : 0
+                        ReturnsCents = returns.TryGetValue(id, out var refunded) ? refunded : 0,
+                        Profit = Profit.Figures(sold.Where(l => l.User == id), back.Where(r => r.User == id))
                     };
                     row.AverageCents = Average(row.NetCents, row.Bills);
                     return row;
@@ -107,18 +118,23 @@ namespace Madara.Service.Handlers
                     .OrderByDescending(m => m.AmountCents).ToList();
 
                 // cancelled bills are left out, as in the dashboard's top sellers (OQ-31)
-                report.TopItems = conn.Rows($@"SELECT l.item_id, i.name, SUM(l.qty), SUM(l.line_total_cents)
-                                               FROM temp.sold s CROSS JOIN bill_lines l ON l.bill_id=s.id JOIN items i ON i.id=l.item_id
-                                               WHERE s.status<>'cancelled'
-                                               GROUP BY l.item_id ORDER BY 4 DESC, 3 DESC, i.name LIMIT {TopCount}",
-                    r => new ReportItem { ItemId = r.Int(0), Name = r.Str(1), Qty = r.Num(2), SalesCents = r.Num(3) });
+                var itemNames = conn.Rows("SELECT DISTINCT i.id, i.name FROM temp.sold s CROSS JOIN bill_lines l ON l.bill_id=s.id JOIN items i ON i.id=l.item_id",
+                    r => (Id: r.Int(0), Name: r.Str(1))).ToDictionary(x => x.Id, x => x.Name);
+                var returnedItems = back.ToLookup(r => r.Item);
+                var items = sold.GroupBy(l => l.Item).Select(g => new ReportItem
+                {
+                    ItemId = g.Key, Name = itemNames[g.Key], Qty = g.Sum(l => l.Qty), SalesCents = g.Sum(l => l.Gross),
+                    Profit = Profit.Figures(g, returnedItems[g.Key])
+                }).ToList();
+                report.TopItems = items.OrderByDescending(i => i.Profit.SalesCents).ThenByDescending(i => i.Qty).ThenBy(i => i.Name, StringComparer.Ordinal).Take(TopCount).ToList();
+                report.TopProfitItems = items.OrderByDescending(i => i.Profit.ProfitCents).ThenByDescending(i => i.Profit.SalesCents).ThenBy(i => i.Name, StringComparer.Ordinal).Take(TopCount).ToList();
                 conn.Exec("DROP TABLE temp.sold");
             }
             return report;
         }
 
-        /// <summary>The parameters every sales report shares: from, to, group, user_id and method.</summary>
-        internal static (DateTime From, DateTime To, string Group, int User, string Method) Period(RequestContext rc)
+        /// <summary>The parameters every sales report shares: from, to, group, user_id, method and sale_type (given back as bills.type).</summary>
+        internal static (DateTime From, DateTime To, string Group, int User, string Method, string Type) Period(RequestContext rc)
         {
             DateTime from = Date(rc, "from", DateTime.Today), to = Date(rc, "to", from);
             if (from > to) throw new HttpException(400, "from must not be after to");
@@ -129,7 +145,10 @@ namespace Madara.Service.Handlers
             if (rc.Q("user_id") != "" && (!int.TryParse(rc.Q("user_id"), out user) || user <= 0)) throw new HttpException(400, "invalid user_id");
             string method = rc.Q("method");
             if (method != "" && !Methods.Contains(method)) throw new HttpException(400, "unknown payment method");
-            return (from, to, group, user, method);
+            string sale = rc.Q("sale_type");
+            if (sale != "" && sale != "retail" && sale != "wholesale") throw new HttpException(400, "sale_type must be retail or wholesale");
+            // a counter sale is stored as 'normal'
+            return (from, to, group, user, method, sale == "retail" ? "normal" : sale);
         }
 
         // ── GET /api/v1/reports/stock ────────────────────────────────────────

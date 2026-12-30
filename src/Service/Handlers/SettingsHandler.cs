@@ -12,6 +12,7 @@ namespace Madara.Service.Handlers
         private static readonly Dictionary<string, string> Rules = new Dictionary<string, string>
         {
             { "slip_expiry_minutes", @"^([1-9]\d{0,3})$" },
+            { "quote_valid_days", @"^([1-9]\d{0,2})$" },
             { "expiry_alert_days", @"^([1-9]\d{0,3})$" },
             { "expiry_alert_bands", @"^[1-9]\d{0,3}(,[1-9]\d{0,3}){0,7}$" },
             { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },

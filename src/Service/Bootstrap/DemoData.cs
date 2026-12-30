@@ -648,11 +648,11 @@ namespace Madara.Service
                 long tendered = payments.Sum(p => p.Amount), change = tendered - net;
                 long id = _conn.Insert(@"
                     INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,gross_cents,discount_type,
-                                      discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,created_at,order_no)
-                    VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,@at,@iso,
-                           (SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE shift_id=@sh))",
+                                      discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,created_at,order_date,order_no)
+                    VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,@at,@iso,@od,
+                           (SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE order_date=@od))",
                     ("@sl", slip.Id), ("@ca", cashier), ("@sh", shift), ("@g", gross), ("@dt", type), ("@dv", value), ("@dr", reason),
-                    ("@n", net), ("@p", tendered), ("@c", change), ("@at", Sql(paid)), ("@iso", Iso(paid)));
+                    ("@n", net), ("@p", tendered), ("@c", change), ("@at", Sql(paid)), ("@iso", Iso(paid)), ("@od", Day(paid)));
                 string billNo = $"BL{id:D6}";
                 _conn.Exec("UPDATE bills SET bill_no=@n WHERE id=@id", ("@n", billNo), ("@id", id));
                 _billCount++;

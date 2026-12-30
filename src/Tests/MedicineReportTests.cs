@@ -161,10 +161,10 @@ namespace Madara.Tests
                 var t = Report(query)["totals"];
                 return $"{t["qty"]}:{t["returned_qty"]}:{t["net_cents"]}";
             }
-            Assert.Equal("6:1:15000", Figures(""));                         // returns are not taken off sales
-            Assert.Equal("5:1:12500", Figures("?user_id=" + cashier.UserId));
+            Assert.Equal("6:1:12500", Figures(""));                         // the refund is taken off net, not units
+            Assert.Equal("5:1:10000", Figures("?user_id=" + cashier.UserId));
             Assert.Equal("1:0:2500", Figures("?user_id=" + owner.UserId));  // the return belongs to the bill's cashier
-            Assert.Equal("4:1:10000", Figures("?method=card"));
+            Assert.Equal("4:1:7500", Figures("?method=card"));
             Assert.Equal("2:0:5000", Figures("?method=cash"));
             // the assistant made every slip, but a sale counts for who took the payment (OQ-32)
             Assert.Equal("0:0:0", Figures("?user_id=" + _t.Login("assistant", "A1").UserId));

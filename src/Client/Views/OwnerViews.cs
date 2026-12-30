@@ -79,6 +79,7 @@ namespace Madara.Client.Views
         private static readonly (string Section, string Key, string Label)[] Known =
         {
             ("Sales rules", "slip_expiry_minutes", "Minutes an unpaid slip holds stock"),
+            ("Sales rules", "quote_valid_days", "Days a quotation stays valid"),
             ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
             ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
             ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
@@ -123,7 +124,7 @@ namespace Madara.Client.Views
             Settings.Visible = false;
 
             var menu = new Panel { Dock = DockStyle.Left, Width = 160 };
-            var names = Known.Select(k => k.Section).Distinct().Concat(new[] { "Other", PrinterSection }).ToList();
+            var names = Known.Select(k => k.Section).Distinct().Concat(new[] { "Other", PrinterSection, FavouriteSection }).ToList();
             foreach (var name in Enumerable.Reverse(names))
             {
                 var button = new FlatButton { Text = name, Dock = DockStyle.Fill, Kind = ButtonKind.Tile };
@@ -142,6 +143,7 @@ namespace Madara.Client.Views
             card.Controls.Add(_form);
             card.Controls.Add(_printers);
             card.Controls.Add(Settings);
+            card.Controls.Add(FavouritePanel());
             card.Controls.Add(_title);
 
             var save = Make.Button("Save", () => Run(Save), Color.DarkGreen);
@@ -181,8 +183,10 @@ namespace Madara.Client.Views
             foreach (var button in Sections) button.Current = button.Text == _section;
             bool printer = _section == PrinterSection;
             _title.Text = printer ? "Receipt printer for this counter" : _section == "Labels" ? "Dosage labels" : _section;
+            bool favourites = _section == FavouriteSection;
             _printers.Visible = printer;
-            _form.Visible = !printer;
+            _form.Visible = !printer && !favourites;
+            ShowFavourites(favourites);
             if (printer) ShowPrinters();
 
             Settings.Items.Clear();

@@ -20,7 +20,7 @@ namespace Madara.Client.Views
         private const int PageSize = 500;
 
         // filters
-        internal readonly ComboBox Period, GroupBy, Staff, Method, Manufacturer, Supplier, Rack, Show, Sort;
+        internal readonly ComboBox Period, GroupBy, Staff, Method, SaleType, Manufacturer, Supplier, Rack, Show, Sort;
         internal readonly DateTimePicker From, To;
         internal readonly TextBox Search;
         internal readonly CheckBox Schedule3;
@@ -55,7 +55,8 @@ namespace Madara.Client.Views
             Supplier = ReportView.Combo(new object[] { new Choice("", "All") }, 0);
             Rack = ReportView.Combo(new object[] { new Choice("", "All") }, 0);
             Show = ReportView.Combo(new object[] { new Choice("all", "All"), new Choice("selling", "Selling"), new Choice("not_selling", "Not selling") }, 0);
-            Sort = ReportView.Combo(new object[] { new Choice("qty", "Units"), new Choice("net", "Net, Rs"), new Choice("name", "Name") }, 0);
+            Sort = ReportView.Combo(new object[] { new Choice("qty", "Units"), new Choice("net", "Net, Rs"), new Choice("name", "Name"), new Choice("profit", "Profit") }, 0);
+            SaleType = ReportView.SaleTypes();
             Schedule3 = new CheckBox { Text = "Schedule III only", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 2, 0, 0), Font = Theme.Body };
             Measure = ReportView.Combo(new object[] { new Choice("qty", "Units"), new Choice("net", "Net, Rs") }, 0);
             Measure.Anchor = AnchorStyles.Right;
@@ -64,7 +65,7 @@ namespace Madara.Client.Views
             _filling = false;
 
             Period.SelectedIndexChanged += (s, e) => { if (_filling) return; ApplyPeriod(); Changed(); };
-            foreach (var combo in new[] { GroupBy, Staff, Method, Manufacturer, Supplier, Rack, Show, Sort })
+            foreach (var combo in new[] { GroupBy, Staff, Method, SaleType, Manufacturer, Supplier, Rack, Show, Sort })
                 combo.SelectedIndexChanged += (s, e) => { if (!_filling) Changed(); };
             From.ValueChanged += (s, e) => CustomDate(From);
             To.ValueChanged += (s, e) => CustomDate(To);
@@ -75,9 +76,10 @@ namespace Madara.Client.Views
             var refresh = Make.Button("Refresh", Reload, Theme.Accent);
             refresh.Dock = DockStyle.Fill;
             refresh.Margin = new Padding(4, 0, 0, 0);
-            var filters = Filters(("Period", Period, 18), ("From", From, 17), ("To", To, 17), ("Group by", GroupBy, 12), ("Staff", Staff, 19), ("Payment", Method, 17));
+            var filters = Filters(("Period", Period, 16), ("From", From, 15), ("To", To, 15), ("Group by", GroupBy, 11), ("Staff", Staff, 15), ("Payment", Method, 15),
+                ("Sale type", SaleType, 13));
             filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
-            filters.Controls.Add(refresh, 6, 0);
+            filters.Controls.Add(refresh, 7, 0);
             filters.SetRowSpan(refresh, 2);
             var more = Filters(("Search medicine", Search, 23), ("Manufacturer", Manufacturer, 19), ("Supplier", Supplier, 20),
                 ("Rack", Rack, 11), ("Show", Show, 16), ("Sort by", Sort, 11));
@@ -124,7 +126,7 @@ namespace Madara.Client.Views
 
             // name and main figures first; returns, code and generic name can be scrolled to in a small window
             Table = Make.Grid("Medicine:200", "Units:60:r", "Net, Rs:100:r", "Bills:52:r", "Avg/day:74:r",
-                "In stock:80:r", "Last sold:96", "Returned:80:r", "Code:70", "Generic name:160");
+                "In stock:80:r", "Last sold:96", "Profit, Rs:100:r", "Margin %:80:r", "Cost, Rs:100:r", "Returned:80:r", "Code:70", "Generic name:160");
             Table.SizeChanged += (s, e) => { if (Table.IsHandleCreated) Table.BeginInvoke((Action)FitTable); };
             Table.SelectedIndexChanged += (s, e) =>
             {
@@ -243,7 +245,7 @@ namespace Madara.Client.Views
             ApplyPeriod();
             string Value(ComboBox combo) => Uri.EscapeDataString(((Choice)combo.SelectedItem).Value);
             return $"reports/medicines?from={ReportView.Iso(From.Value)}&to={ReportView.Iso(To.Value)}&group={Value(GroupBy)}" +
-                   $"&user_id={Value(Staff)}&method={Value(Method)}&q={Uri.EscapeDataString(Search.Text.Trim())}" +
+                   $"&user_id={Value(Staff)}&method={Value(Method)}&sale_type={Value(SaleType)}&q={Uri.EscapeDataString(Search.Text.Trim())}" +
                    $"&manufacturer={Value(Manufacturer)}&supplier_id={Value(Supplier)}&rack={Value(Rack)}" +
                    $"&schedule3={(Schedule3.Checked ? "1" : "")}&moving={Value(Show)}&sort={Value(Sort)}";
         }
@@ -310,7 +312,11 @@ namespace Madara.Client.Views
             foreach (var r in _report.Items)
             {
                 var row = Table.Add(r.ItemId, r.Name, r.Qty, Money.Format(r.NetCents), r.Bills,
-                    r.AveragePerDay.ToString("0.##", CultureInfo.InvariantCulture), r.OnHandQty, r.LastSold ?? "never", r.ReturnedQty, r.Code, r.GenericName);
+                    r.AveragePerDay.ToString("0.##", CultureInfo.InvariantCulture), r.OnHandQty, r.LastSold ?? "never",
+                    Money.Format(r.ProfitCents), ReportExport.Text(ReportView.Percent(r.MarginBps)), Money.Format(r.CostCents),
+                    r.ReturnedQty, r.Code, r.GenericName);
+                // a medicine that did not move has no margin and stays unmarked
+                row.ForeColor = ReportView.MarginColour(r.MarginBps, r.ProfitCents, Table.ForeColor);
                 if (r.ItemId == _picked) row.Selected = true;
             }
             Table.EndUpdate();
@@ -343,9 +349,9 @@ namespace Madara.Client.Views
 
             string what = net ? "Net, Rs" : "Units";
             Note.Text = _one != null ? $"{_one.Items[0].Name}\n{what} per {_report.Group}."
-                : _report.Total > _report.Items.Count ? $"First {_report.Items.Count:#,##0} of {_report.Total:#,##0} listed; exports have all.\nNet is before bill discounts."
+                : _report.Total > _report.Items.Count ? $"First {_report.Items.Count:#,##0} of {_report.Total:#,##0} listed; exports have all.\nNet is after discounts and refunds."
                 : ((Choice)Show.SelectedItem).Value == "not_selling" ? "On sale, but nothing sold in these dates.\nFor the filters chosen."
-                : "Click a medicine for its own chart. Cancelled bills\nare left out; net is before bill discounts.";
+                : "Click a medicine for its chart. Net is after discounts\nand refunds. Red: loss. Amber: margin under 10%.";
         }
 
         private string BucketName(string start, bool full)
@@ -366,8 +372,9 @@ namespace Madara.Client.Views
             if (path == null) return;
             string query = _query;
             var doc = Document("MEDICINE SALES REPORT", "Medicine sales");
-            doc.Columns = new[] { "Code", "Medicine", "Generic name", "Manufacturer", "Units", "Returned", "Net, Rs", "Bills", "Avg/day", "In stock", "Last sold" };
-            doc.Right = doc.Columns.Select((c, i) => i >= 4 && i <= 9).ToArray();
+            doc.Columns = new[] { "Code", "Medicine", "Generic name", "Manufacturer", "Units", "Returned", "Net, Rs", "Cost, Rs", "Profit, Rs", "Margin %",
+                                  "Bills", "Avg/day", "In stock", "Last sold" };
+            doc.Right = doc.Columns.Select((c, i) => i >= 4 && i <= 12).ToArray();
             doc.KeyColumns = 2;
             var totals = _report.Totals;
             for (int offset = 0, total = 1; offset < total; offset += PageSize)
@@ -377,10 +384,12 @@ namespace Madara.Client.Views
                 totals = page.Totals;
                 foreach (var r in page.Items)
                     doc.Rows.Add(new object[] { r.Code, r.Name, r.GenericName, r.Manufacturer, r.Qty, r.ReturnedQty,
-                        new Cents(r.NetCents), r.Bills, r.AveragePerDay, r.OnHandQty, r.LastSold ?? "never" });
+                        new Cents(r.NetCents), new Cents(r.CostCents), new Cents(r.ProfitCents), ReportView.Percent(r.MarginBps),
+                        r.Bills, r.AveragePerDay, r.OnHandQty, r.LastSold ?? "never" });
             }
             if (doc.Rows.Count > 0)
-                doc.Totals = new object[] { "Total", null, null, null, totals.Qty, totals.ReturnedQty, new Cents(totals.NetCents), totals.Bills, null, null, null };
+                doc.Totals = new object[] { "Total", null, null, null, totals.Qty, totals.ReturnedQty, new Cents(totals.NetCents),
+                    new Cents(totals.CostCents), new Cents(totals.ProfitCents), ReportView.Percent(totals.MarginBps), totals.Bills, null, null, null };
             if (ReportExport.Save(doc, path)) Say("Saved " + path);
         }
 
@@ -433,6 +442,7 @@ namespace Madara.Client.Views
         private string Words()
         {
             var parts = new List<string> { $"Group by: {GroupBy.SelectedItem}", $"Staff: {Staff.SelectedItem}", $"Payment: {Method.SelectedItem}" };
+            if (((Choice)SaleType.SelectedItem).Value != "") parts.Add("Sale type: " + SaleType.SelectedItem);
             if (Search.Text.Trim() != "") parts.Add("Search: " + Search.Text.Trim());
             foreach (var (name, combo) in new[] { ("Manufacturer", Manufacturer), ("Supplier", Supplier), ("Rack", Rack) })
                 if (((Choice)combo.SelectedItem).Value != "") parts.Add($"{name}: {combo.SelectedItem}");

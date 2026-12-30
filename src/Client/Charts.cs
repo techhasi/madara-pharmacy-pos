@@ -187,7 +187,7 @@ namespace Madara.Client
             _chart.Series.Clear();
             _chart.ChartAreas.Clear();
             _chart.Legends.Clear();
-            bool any = points.Any(p => p.Amount > 0);
+            bool any = points.Any(p => p.Amount != 0);      // a loss is drawn too
             PointCount = any ? points.Count : 0;
             _empty.Text = empty;
             Message = any ? "" : empty;
