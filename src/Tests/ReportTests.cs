@@ -132,6 +132,18 @@ namespace Madara.Tests
         }
 
         [Fact]
+        public void A_sale_counts_for_the_cashier_who_took_the_payment_not_who_made_the_slip()      // OQ-32
+        {
+            var a = _t.Stock(qty: 10);
+            var cashier = _t.Login("cashier", "C1");
+            Sell(cashier, a, 2);                                    // the assistant makes the slip
+
+            var row = Assert.Single(Report()["staff"]);
+            Assert.Equal(cashier.UserId, (int)row["user_id"]);
+            Assert.Equal(0, (int)Report("?user_id=" + _t.Login("assistant", "A1").UserId)["totals"]["bills"]);
+        }
+
+        [Fact]
         public void Cancelled_bills_stay_in_sales_and_their_refund_shows_as_returns()
         {
             var a = _t.Stock(qty: 50);

@@ -43,6 +43,34 @@ namespace Madara.Tests
         }
 
         [Fact]
+        public void Medicine_report_is_under_1s_with_9000_items_and_20000_bills()
+        {
+            _t.Sql(@"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9000)
+                     INSERT INTO items(code,name,generic_name,manufacturer,unit_name,pack_size)
+                     SELECT printf('P%05d',i), printf('Product %05d',i), printf('generic%d',i%300), printf('maker%d',i%20), 'tablet', 10 FROM n;
+                     INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents)
+                     SELECT id,'A',date('now','+1 year'),50,50,100 FROM items;
+                     INSERT INTO slips(slip_no,status,created_by,expires_at) VALUES('S','paid',1,datetime('now'));
+                     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
+                     INSERT INTO bills(bill_no,slip_id,type,cashier_id,gross_cents,net_cents,paid_cents,paid_at)
+                     SELECT 'B'||i, 1, 'normal', 1+i%5, 1000, 1000, 1000, datetime('now','-'||(i%400)||' days') FROM n;
+                     INSERT INTO bill_payments(bill_id,method,amount_cents) SELECT id, CASE id%3 WHEN 0 THEN 'card' ELSE 'cash' END, 1000 FROM bills;
+                     INSERT INTO bill_lines(bill_id,item_id,batch_id,qty,unit_price_cents,line_total_cents)
+                     SELECT b.id, x.id, x.id, 1, 500, 500 FROM bills b JOIN batches x ON x.id IN (1+b.id%9000, 1+(b.id+7)%9000);");
+            var owner = _t.Login("owner", "O1");
+            string all = "reports/medicines?from=" + TestService.Date(-399) + "&to=" + TestService.Date(0);
+            foreach (var path in new[] { all, all + "&group=month&method=card&user_id=2", all + "&moving=not_selling&sort=name",
+                                         all + "&q=Product&manufacturer=maker3", all + "&format=pivot&group=month",
+                                         "reports/medicines", "reports/medicines/filters" })
+            {
+                var watch = Stopwatch.StartNew();
+                Assert.Equal(200, owner.Get(path).Status);
+                _out.WriteLine(path + ": " + watch.ElapsedMilliseconds + " ms");
+                Assert.InRange(watch.ElapsedMilliseconds, 0, 1000);
+            }
+        }
+
+        [Fact]
         public void Search_is_under_200ms_with_9000_items()      // US-01 AC1
         {
             _t.Sql(@"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9000)

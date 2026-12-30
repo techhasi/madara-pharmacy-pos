@@ -22,7 +22,7 @@ namespace Madara.Service.Handlers
         // "+x.method" keeps SQLite on the bill_id index inside EXISTS instead of the method index.
         private const string Range = "b.paid_at >= date(@from,'-1 day') AND b.paid_at < date(@to,'+2 day')" +
             " AND ((b.paid_at >= date(@from,'+1 day') AND b.paid_at < date(@to,'-1 day')) OR date(b.paid_at,'localtime') BETWEEN @from AND @to)";
-        private const string Filtered = Range +
+        internal const string Filtered = Range +
             " AND (@user=0 OR b.cashier_id=@user)" +
             " AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=b.id AND +x.method=@method))";
 
@@ -30,15 +30,7 @@ namespace Madara.Service.Handlers
         public static object Sales(RequestContext rc)
         {
             rc.Auth("owner");
-            DateTime from = Date(rc, "from", DateTime.Today), to = Date(rc, "to", from);
-            if (from > to) throw new HttpException(400, "from must not be after to");
-            if ((to - from).Days >= MaxDays) throw new HttpException(400, $"the range is limited to {MaxDays} days");
-            string group = rc.Q("group") == "" ? "day" : rc.Q("group");
-            if (group != "day" && group != "week" && group != "month") throw new HttpException(400, "group must be day, week or month");
-            int user = 0;
-            if (rc.Q("user_id") != "" && (!int.TryParse(rc.Q("user_id"), out user) || user <= 0)) throw new HttpException(400, "invalid user_id");
-            string method = rc.Q("method");
-            if (method != "" && !Methods.Contains(method)) throw new HttpException(400, "unknown payment method");
+            var (from, to, group, user, method) = Period(rc);
 
             var p = new (string, object)[] { ("@from", Iso(from)), ("@to", Iso(to)), ("@user", user), ("@method", method) };
             var report = new SalesReportDto { From = Iso(from), To = Iso(to), Group = group };
@@ -125,6 +117,21 @@ namespace Madara.Service.Handlers
             return report;
         }
 
+        /// <summary>The parameters every sales report shares: from, to, group, user_id and method.</summary>
+        internal static (DateTime From, DateTime To, string Group, int User, string Method) Period(RequestContext rc)
+        {
+            DateTime from = Date(rc, "from", DateTime.Today), to = Date(rc, "to", from);
+            if (from > to) throw new HttpException(400, "from must not be after to");
+            if ((to - from).Days >= MaxDays) throw new HttpException(400, $"the range is limited to {MaxDays} days");
+            string group = rc.Q("group") == "" ? "day" : rc.Q("group");
+            if (group != "day" && group != "week" && group != "month") throw new HttpException(400, "group must be day, week or month");
+            int user = 0;
+            if (rc.Q("user_id") != "" && (!int.TryParse(rc.Q("user_id"), out user) || user <= 0)) throw new HttpException(400, "invalid user_id");
+            string method = rc.Q("method");
+            if (method != "" && !Methods.Contains(method)) throw new HttpException(400, "unknown payment method");
+            return (from, to, group, user, method);
+        }
+
         // ── GET /api/v1/reports/stock ────────────────────────────────────────
         public static object Stock(RequestContext rc)
         {
@@ -174,10 +181,10 @@ namespace Madara.Service.Handlers
             return date;
         }
 
-        private static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        internal static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         /// <summary>Weeks start on Monday; a week or month is named by its first day, even if outside the range.</summary>
-        private static string BucketStart(DateTime day, string group)
+        internal static string BucketStart(DateTime day, string group)
             => Iso(group == "week" ? day.AddDays(-(((int)day.DayOfWeek + 6) % 7))
                  : group == "month" ? new DateTime(day.Year, day.Month, 1) : day);
 

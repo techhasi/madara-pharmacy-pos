@@ -63,6 +63,10 @@ namespace Madara.Tests
                     returns += (long)day["returns_cents"];
                     bills += (long)day["bills_count"];
                 }
+                watch.Restart();
+                Assert.Equal(200, owner.Get($"reports/medicines?from={TestService.Date(-89)}&to={TestService.Date(0)}").Status);
+                Assert.InRange(watch.ElapsedMilliseconds, 0, 1000);
+
                 var t = report["totals"];
                 Assert.Equal($"{net},{gross},{discount},{returns},{bills}",
                     $"{t["net_cents"]},{t["gross_cents"]},{t["discount_cents"]},{t["returns_cents"]},{t["bills"]}");

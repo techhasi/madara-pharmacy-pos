@@ -280,7 +280,7 @@ that is not a positive number. `method` is one of the `bill_payments.method` val
 
 - Sales count every bill paid in the range, cancelled ones included, as the daily summary does.
   Refunds, cancellations among them, are in `returns_cents` by the date the credit note was issued.
-- `user_id` is the cashier of the bill. A return counts for the cashier of its bill, or for the issuer
+- `user_id` is the cashier who took the payment and saved the bill, not whoever made the slip (OQ-32). A return counts for the cashier of its bill, or for the issuer
   when it has no bill.
 - `method` keeps whole bills (and their returns) that were paid wholly or partly that way; `methods`
   then lists only the amount taken by that method. Returns without a bill are left out.
@@ -296,3 +296,43 @@ The stock as it is now.
   "expired_cost_cents", "low_count", "out_count", "expiring_count", "expired_count",   // as on the dashboard
   "expiry": [ { "month", "batches", "qty", "cost_cents" } ] }   // "" = already expired, then 12 months
 ```
+
+### GET /reports/medicines
+
+How each medicine is selling. Takes `from`, `to`, `group`, `user_id` and `method` as `/reports/sales` does, and:
+
+| parameter | meaning |
+|---|---|
+| `q` | code or barcode exactly, or part of the name or generic name, as in item search |
+| `manufacturer`, `rack` | exact value |
+| `supplier_id` | medicines received from that supplier (confirmed GRNs, or imported opening stock) |
+| `schedule3` | `1` for Schedule III only |
+| `item_id` | one medicine; totals and series are then its own |
+| `moving` | `all` (default), `selling`, `not_selling` (active items with nothing sold in the range) |
+| `sort` | `qty` (default), `net`, `name` |
+| `limit`, `offset` | `limit` defaults to 500 and is capped there |
+| `format` | `pivot` for the export |
+
+400 for anything else, as for `/reports/sales`.
+
+```
+{ "from", "to", "group", "days", "total", "limit", "offset",        // total = medicines before paging
+  "totals": { "medicines_sold", "qty", "returned_qty", "net_cents", "bills" },     // all pages
+  "items":  [ { "item_id", "code", "name", "generic_name", "manufacturer", "qty", "returned_qty", "net_cents",
+                "bills", "avg_per_day", "on_hand_qty", "last_sold" } ],
+  "series": [ { "start", "qty", "net_cents" } ] }                    // every bucket, all pages
+```
+
+With `format=pivot`: `{ "from", "to", "group", "total", "columns": [start], "rows": [ { "item_id", "code",
+"name", "total", "values": [units per column] } ] }`, paged the same way.
+
+- Cancelled bills are left out. `net_cents` is the line value before any bill discount, as `top_items` is.
+- `returned_qty` is by the date of the credit note and is not taken off `qty` or `net_cents`. Credit notes of
+  cancelled bills are left out. `user_id` and `method` apply to returns as in `/reports/sales`.
+- A medicine no longer on sale is listed only if it was sold or returned in the range.
+- `avg_per_day` is `qty` over the days in the range, 2 decimals. `on_hand_qty` is unexpired units now.
+  `last_sold` is the latest local date it was ever sold (absent if never).
+
+### GET /reports/medicines/filters
+
+Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks": [..] }`, inactive suppliers included.

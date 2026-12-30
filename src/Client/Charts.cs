@@ -169,7 +169,8 @@ namespace Madara.Client
         }
 
         /// <param name="colours">One per point, for the doughnut only.</param>
-        public void Draw(ReportChartKind kind, IList<ChartPoint> points, string empty, IList<Color> colours = null)
+        /// <param name="units">The amounts are counts, not cents.</param>
+        public void Draw(ReportChartKind kind, IList<ChartPoint> points, string empty, IList<Color> colours = null, bool units = false)
         {
             Kind = kind;
             _chart.Series.Clear();
@@ -188,11 +189,11 @@ namespace Madara.Client
             var series = new Charting.Series("values") { ChartArea = area.Name, Color = Theme.Accent };
             _chart.Series.Add(series);
 
-            // plotting positions only: every figure shown is formatted from the integer cents
+            // plotting positions only: every figure shown is formatted from the integers
             foreach (var p in points)
             {
                 var point = new Charting.DataPoint { AxisLabel = Short(p.Label), ToolTip = p.Tip };
-                point.SetValueY(p.Amount / 100m);
+                point.SetValueY(units ? p.Amount : p.Amount / 100m);
                 series.Points.Add(point);
             }
 
@@ -254,8 +255,8 @@ namespace Madara.Client
             area.AxisX.MajorGrid.Enabled = false;
             area.AxisY.MajorGrid.LineColor = Theme.Line;
             area.AxisY.LineWidth = 0;
-            area.AxisY.LabelStyle.Format = "#,##0.##";
-            area.AxisY.Title = "Rs";
+            area.AxisY.LabelStyle.Format = units ? "#,##0" : "#,##0.##";
+            area.AxisY.Title = units ? "Units" : "Rs";
             area.AxisY.TitleFont = Theme.Small;
             area.AxisY.TitleForeColor = Theme.Ink;
             if (kind == ReportChartKind.Bar)

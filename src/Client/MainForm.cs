@@ -47,6 +47,7 @@ namespace Madara.Client
             if (Is("owner"))
             {
                 yield return new ReportView(api);
+                yield return new MedicineSalesView(api);
                 yield return new UserView(api);
                 yield return new SettingsView(api);
             }
@@ -67,7 +68,8 @@ namespace Madara.Client
                 case "Goods received": return ("STOCK", NavIcon.Goods);
                 case "Expiring": return ("STOCK", NavIcon.Expiring);
                 case "Prescriptions": return ("RECORDS", NavIcon.Prescriptions);
-                case "Reports": return ("ADMIN", NavIcon.Reports);
+                case "Reports":
+                case "Medicine sales": return ("ADMIN", NavIcon.Reports);
                 case "Users": return ("ADMIN", NavIcon.Users);
                 default: return ("ADMIN", NavIcon.Settings);
             }

@@ -468,6 +468,125 @@ namespace Madara.Tests
         });
 
         [Fact]
+        public void Medicine_sales_screen_filters_charts_and_exports() => Sta(async () =>
+        {
+            var names = new[] { "Paracetamol 500mg tablets", "Amoxicillin 250mg capsules", "Cetirizine 10mg", "Omeprazole 20mg", "Metformin 500mg", "Salbutamol inhaler" };
+            var stock = names.Select((name, i) =>
+            {
+                var s = _t.Stock(qty: 500, price: 10000000 * (i + 1));
+                _t.Sql($"UPDATE items SET name='{name}', generic_name='Generic of {name}', manufacturer='State Pharmaceuticals Manufacturing Corporation', rack_location='A{i % 2 + 1}' WHERE id={s.Item}");
+                return s;
+            }).ToArray();
+            var cashier = await SignIn("cashier", "C1");
+            var assistant = await SignIn("assistant", "A1");
+            for (int i = 0; i < 14; i++)
+            {
+                var s = stock[i % 5];                   // the sixth is never sold
+                long price = 10000000 * (i % 5 + 1);
+                int qty = 1 + i % 4;
+                var slip = await assistant.Post<SlipResponse>("slips", new CreateSlipRequest
+                { Lines = { new SlipLineRequest { ItemId = s.Item, BatchId = s.Batch, Qty = qty, UnitPriceCents = price } } });
+                var bill = await cashier.Post<BillResponse>("bills", new CreateBillRequest
+                { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = "cash", AmountCents = price * qty } } });
+                _t.Sql($"UPDATE bills SET paid_at=datetime('now','-{13 - i} days') WHERE id={bill.Id}");
+            }
+
+            // marked after the sales, which would otherwise need a prescription
+            _t.Sql($"UPDATE items SET is_schedule3=1 WHERE id={stock[1].Item}");
+
+            var view = new MedicineSalesView(await SignIn("owner", "O1"));
+            var f = Host(view);
+            view.Period.SelectedIndex = 5;          // custom
+            await view.Pending;
+            view.From.Value = DateTime.Today.AddDays(-13);
+            await view.Pending;
+            await view.LoadData();
+            Application.DoEvents();
+            Assert.Equal("5", view.MedicinesSold.Text);
+            Assert.Equal("33", view.UnitsSold.Text);
+            Assert.Equal(6, view.Table.Items.Count);
+            Assert.Equal(14, view.Chart.PointCount);
+            Assert.Equal(2, view.Supplier.Items.Count);
+            Shot(f, "40-medicine-sales");
+
+            void Fits()
+            {
+                Application.DoEvents();
+                foreach (var figure in new[] { view.MedicinesSold, view.UnitsSold, view.NetSales })
+                    Assert.True(TextRenderer.MeasureText(figure.Text, figure.Font).Width <= figure.Width, figure.Text + " does not fit");
+                foreach (var column in new[] { "Units", "Returned", "Net, Rs", "Bills", "Avg/day", "In stock", "Last sold" })
+                    WholeFigures(view.Table, column);
+                // the name and the figures up to Last sold need no sideways scrolling
+                Assert.True(view.Table.Columns.Cast<ColumnHeader>().Take(7).Sum(c => c.Width) <= view.Table.ClientSize.Width, "Last sold is out of view");
+                var head = view.AllMedicines.Parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
+                foreach (var a in head)
+                {
+                    Assert.True(a.Right <= a.Parent.Width, a.Text + " is cut off");
+                    Assert.DoesNotContain(head, b => b != a && a.Bounds.IntersectsWith(b.Bounds));
+                }
+            }
+            Fits();
+
+            // clicking a medicine shows its own chart; "All medicines" goes back
+            var chosen = view.Table.Items.Cast<ListViewItem>().Single(r => r.Text == names[0]);
+            chosen.Selected = true;
+            await view.Pending;
+            Assert.True(view.AllMedicines.Visible);
+            Assert.Contains(names[0], view.Note.Text);
+            Assert.Equal(6, view.Table.Items.Count);
+            Shot(f, "41-medicine-sales-one");
+            view.Measure.SelectedIndex = 1;
+            view.GroupBy.SelectedIndex = 2;         // month: the chosen medicine stays chosen
+            await view.Pending;
+            Assert.Contains(names[0], view.Note.Text);
+            Assert.Equal("Export by month", view.ExportByPeriod.Text);
+            Shot(f, "42-medicine-sales-one-month");
+
+            f.ClientSize = new Size(784, 525);
+            Fits();
+            Assert.True(view.Chart.Height >= 100, "chart is " + view.Chart.Height + " px high");
+            Assert.True(view.Table.Height >= 80, "table is " + view.Table.Height + " px high");
+            Shot(f, "43-medicine-sales-small-one");
+            view.AllMedicines.PerformClick();
+            Assert.False(view.AllMedicines.Visible);
+            Assert.Empty(view.Table.SelectedItems);
+            view.Measure.SelectedIndex = 0;
+            view.GroupBy.SelectedIndex = 0;
+            await view.Pending;
+            Fits();
+            Shot(f, "44-medicine-sales-small");
+
+            var file = Path.Combine(_t.DataDir, "medicines.csv");
+            ReportView.PickFile = _ => file;
+            await view.ExportTable();
+            var csv = File.ReadAllLines(file);
+            Assert.Equal(7, csv.Length);
+            Assert.Equal("Code,Medicine,Generic name,Manufacturer,Units,Returned,\"Net, Rs\",Bills,Avg/day,In stock,Last sold", csv[0]);
+            await view.ExportPivot();
+            var pivot = File.ReadAllLines(file);
+            Assert.Equal(7, pivot.Length);
+            Assert.Equal(2 + 14 + 1, pivot[0].Split(',').Length);
+            Assert.EndsWith(DateTime.Today.ToString("yyyy-MM-dd") + ",Total", pivot[0]);
+
+            view.Show.SelectedIndex = 2;            // not selling
+            await view.Pending;
+            Assert.Equal(names[5], Assert.Single(view.Table.Items.Cast<ListViewItem>()).Text);
+            Assert.Equal("No sales in this period", view.Chart.Message);
+            Shot(f, "45-medicine-sales-small-not-selling");
+            view.Show.SelectedIndex = 0;
+            await view.Pending;
+            view.Schedule3.Checked = true;
+            await view.Pending;
+            Assert.Equal(names[1], Assert.Single(view.Table.Items.Cast<ListViewItem>()).Text);
+            view.Schedule3.Checked = false;
+            await view.Pending;
+            view.Search.Text = "metfor";
+            await view.LoadData();
+            Assert.Equal(names[4], Assert.Single(view.Table.Items.Cast<ListViewItem>()).Text);
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
         public void Owner_manages_users_and_settings() => Sta(async () =>
         {
             var owner = await SignIn("owner", "O1");
@@ -656,7 +775,7 @@ namespace Madara.Tests
         [InlineData("preparer", "Slip,Items,Goods received,Expiring,Prescriptions")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
         [InlineData("pharmacist", "Dispense,Bills,Items,Expiring,Prescriptions")]
-        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Items,Goods received,Expiring,Prescriptions,Reports,Users,Settings")]
+        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Items,Goods received,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
         public void Each_role_gets_its_own_tabs(string role, string tabs) => Sta(async () =>
         {
             var api = await SignIn(role);

@@ -113,6 +113,8 @@ namespace Madara.Service
             r.Add("GET", "/api/v1/reports/cashier-summary", ReportHandler.CashierSummary);
             r.Add("GET", "/api/v1/reports/expiring-batches", ReportHandler.ExpiringBatches);
             r.Add("GET", "/api/v1/reports/sales", SalesReportHandler.Sales);
+            r.Add("GET", "/api/v1/reports/medicines", MedicineReportHandler.Medicines);
+            r.Add("GET", "/api/v1/reports/medicines/filters", MedicineReportHandler.Filters);
             r.Add("GET", "/api/v1/reports/stock", SalesReportHandler.Stock);
 
             r.Add("GET", "/api/v1/backup/status", BackupHandler.Status);

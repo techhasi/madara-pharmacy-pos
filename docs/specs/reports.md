@@ -22,4 +22,37 @@ Owner only. Endpoints: `docs/api-contract.md` section 13.
 8. A range over 400 days, `from` after `to`, or an unknown value gets 400; other roles get 403.
 9. A report over 400 days with 20,000 bills answers within 1 second.
 
-Choices still to be confirmed by the owner: OQ-32 to OQ-34.
+A sale counts for the cashier who took the payment, not whoever made the slip, in the staff breakdown and in the
+staff filter of both report screens (OQ-32, answered).
+
+Choices still to be confirmed by the owner: OQ-33 and OQ-34.
+
+# Medicine sales screen
+
+Owner only, its own menu entry. Endpoints: `docs/api-contract.md` section 13.
+
+## Screen
+- Filter row as on Reports: period, From/To, group by day/week/month, staff, payment method, Refresh.
+- Second row: search (Enter applies), manufacturer, supplier, rack, show (All / Selling / Not selling),
+  sort (Units / Net / Name), Schedule III only.
+- Tiles: medicines sold, units sold, net.
+- One chart of units or rupees per day, week or month for the listed medicines. Clicking a row shows that
+  medicine's chart; "All medicines" goes back.
+- Table: medicine, units, net, bills, average per day, in stock, last sold, returned, code, generic name.
+- Export CSV (the table, every row) and Export by day/week/month (units, one column per period).
+
+## Acceptance criteria
+1. Units, net and bills per medicine equal the lines of the bills paid in the range; cancelled bills are
+   left out. Net is before bill discounts, as in Top items.
+2. Returned units count on the day of the credit note and are not taken off units or net. The credit note
+   of a cancelled bill is not counted.
+3. Days are local dates; periods without sales show as zero; day and month columns add up to the units.
+4. Every filter changes the tiles, chart, table and both exports together.
+5. "Not selling" lists active medicines with nothing sold in the range.
+6. In stock is unexpired units now. Last sold is the latest sale of any date, whatever the filters.
+7. At the smallest window no figure is cut off or overlaps; the columns up to Last sold are in view and the
+   rest scroll sideways.
+8. Bad parameters get 400 and other roles 403, as on Reports; at most 500 rows come per request.
+9. With 9,000 items and 20,000 bills every request answers within 1 second.
+
+Choices still to be confirmed by the owner: OQ-39 to OQ-41.

@@ -20,8 +20,8 @@ namespace Madara.Client.Views
     {
         public override string Title => "Reports";
 
-        private static readonly string[] Periods = { "Today", "Yesterday", "Last 7 days", "This month", "Last month", "Custom" };
-        private static readonly string[] Methods = { "cash", "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
+        internal static readonly string[] Periods = { "Today", "Yesterday", "Last 7 days", "This month", "Last month", "Custom" };
+        internal static readonly string[] Methods = { "cash", "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
 
         /// <summary>Asks where to save an export; null when cancelled. Tests answer it.</summary>
         internal static Func<string, string> PickFile = name =>
@@ -53,7 +53,7 @@ namespace Madara.Client.Views
         private string _salesRange, _stockDay;
         private readonly Action _sizeChart;
 
-        private sealed class Choice
+        internal sealed class Choice
         {
             public readonly string Value, Text;
             public Choice(string value, string text) { Value = value; Text = text; }
@@ -321,24 +321,30 @@ namespace Madara.Client.Views
             Run(() => Then(async () => { await LoadStaff(); await LoadSales(); }));
         }
 
-        private void ApplyPeriod()
+        /// <summary>The dates of a preset in <see cref="Periods"/>; null for Custom.</summary>
+        internal static (DateTime From, DateTime To)? PeriodDates(int period)
         {
             var today = DateTime.Today;
             var month = new DateTime(today.Year, today.Month, 1);
-            DateTime from, to;
-            switch (Period.SelectedIndex)
+            switch (period)
             {
-                case 0: from = to = today; break;
-                case 1: from = to = today.AddDays(-1); break;
-                case 2: from = today.AddDays(-6); to = today; break;
-                case 3: from = month; to = today; break;
-                case 4: from = month.AddMonths(-1); to = month.AddDays(-1); break;
-                default: From.Enabled = To.Enabled = true; return;
+                case 0: return (today, today);
+                case 1: return (today.AddDays(-1), today.AddDays(-1));
+                case 2: return (today.AddDays(-6), today);
+                case 3: return (month, today);
+                case 4: return (month.AddMonths(-1), month.AddDays(-1));
+                default: return null;
             }
+        }
+
+        private void ApplyPeriod()
+        {
+            var dates = PeriodDates(Period.SelectedIndex);
+            if (dates == null) { From.Enabled = To.Enabled = true; return; }
             bool was = _filling;
             _filling = true;
-            From.Value = from;
-            To.Value = to;
+            From.Value = dates.Value.From;
+            To.Value = dates.Value.To;
             From.Enabled = To.Enabled = false;
             _filling = was;
         }
@@ -507,16 +513,20 @@ namespace Madara.Client.Views
             foreach (ListViewItem row in table.Items)
                 csv.Append(string.Join(",", columns.Select((c, i) => Cell(c.TextAlign == HorizontalAlignment.Right
                     ? row.SubItems[i].Text.Replace(",", "") : row.SubItems[i].Text)))).Append("\r\n");
-            try { File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); }
+            if (Save(path, csv)) Say("Saved " + path);
+        }
+
+        internal static bool Save(string path, StringBuilder csv)
+        {
+            try { File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); return true; }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Ui.Error("Could not save the file: " + ex.Message);
-                return;
+                return false;
             }
-            Say("Saved " + path);
         }
 
-        private static string Cell(string value)
+        internal static string Cell(string value)
         {
             // a name starting like this would run as a formula in a spreadsheet
             if (value.Length > 0 && "=+-@\t\r".IndexOf(value[0]) >= 0) value = "'" + value;
@@ -557,7 +567,7 @@ namespace Madara.Client.Views
         }
 
         // ── helpers ──────────────────────────────────────────────────────────
-        private static ComboBox Combo(object[] items, int selected)
+        internal static ComboBox Combo(object[] items, int selected)
         {
             var combo = Make.Combo(100);
             combo.Font = Theme.Body;
@@ -568,13 +578,13 @@ namespace Madara.Client.Views
             return combo;
         }
 
-        private static DateTimePicker Picker() => new DateTimePicker
+        internal static DateTimePicker Picker() => new DateTimePicker
         {
             Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Font = Theme.Body,
             Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 2, 6, 0)
         };
 
-        private static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        internal static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         private string BucketName(string start, bool full)
         {
@@ -589,9 +599,9 @@ namespace Madara.Client.Views
         private static string MonthName(string month) => month == "" ? "Already expired" : Month(month).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
         private static string ShortMonth(string month) => Month(month).ToString("MMM \\'yy", CultureInfo.InvariantCulture);
 
-        private static string MethodName(string method)
+        internal static string MethodName(string method)
             => method == "lankaQR" ? "LankaQR" : char.ToUpperInvariant(method[0]) + method.Substring(1);
 
-        private static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => new Font("Segoe UI Semibold", s)).ToArray();
+        internal static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => new Font("Segoe UI Semibold", s)).ToArray();
     }
 }

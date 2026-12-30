@@ -150,9 +150,10 @@ There is no screen yet to change an item's minimum level.
 leave cancelled bills out and do not subtract returns. Cashiers can reprint any bill, marked COPY.
 Is that acceptable?
 
-**OQ-32 — Who a sale belongs to in the staff report**
+**OQ-32 — Who a sale belongs to in the staff report (answered 2026-12-30)**
 "Staff" is the cashier who took the payment, not whoever prepared the slip. A return counts for the
-cashier of the original bill (the issuer if there is no bill). Which does "Sales user-wise" mean to you?
+cashier of the original bill (the issuer if there is no bill).
+*Owner: a sale counts for the cashier who took the payment. Built that way.*
 
 **OQ-33 — Payment method filter with split payments**
 Choosing a method shows whole bills paid wholly or partly that way; only the payment method view shows
@@ -161,3 +162,17 @@ just the amount taken by that method. Is this right?
 **OQ-34 — Figures the reports do not show**
 Gross profit is not shown: the cost of a batch can change when it is received again, and cost may be
 missing. Top items are valued before the bill discount, which is not split over lines. Is profit needed?
+
+**OQ-39 — What "net" means per medicine**
+Medicine sales are valued like Top items: line totals, with cancelled bills left out. Bill discounts are not
+split over the lines, so the medicines add up to more than net sales when discounts were given. Returns are
+shown as units only and are not taken off. Should discounts and returns be deducted per medicine?
+
+**OQ-40 — Which medicines belong to a supplier**
+The supplier filter keeps every medicine ever received from that supplier (confirmed GRNs and imported
+opening stock), with all its sales, even units that came from another supplier. Is that what is wanted?
+
+**OQ-41 — Slow movers**
+"Not selling" is any active item with nothing sold in the chosen dates (and by the chosen staff or method),
+including items with no stock and items added during the period. Every item counts as a medicine, baby and
+cosmetic products too. Average per day divides by all days in the range, days the shop was closed included.

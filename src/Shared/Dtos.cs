@@ -204,4 +204,41 @@ namespace Madara.Shared
         public List<ReportExpiryMonth> Expiry = new List<ReportExpiryMonth>();
     }
     public class ReportExpiryMonth { public string Month; public int Batches; public long Qty; [JsonProperty("cost_cents")] public long CostCents; }
+
+    // ── Medicine sales report ────────────────────────────────────────────────
+    public class MedicineReportDto
+    {
+        public string From; public string To; public string Group;
+        public int Days; public int Total; public int Limit; public int Offset;
+        public MedicineTotals Totals = new MedicineTotals();
+        public List<MedicineRow> Items = new List<MedicineRow>();
+        public List<MedicineBucket> Series = new List<MedicineBucket>();
+    }
+    public class MedicineTotals
+    {
+        [JsonProperty("medicines_sold")] public int MedicinesSold; public long Qty; [JsonProperty("returned_qty")] public long ReturnedQty;
+        [JsonProperty("net_cents")] public long NetCents; public int Bills;
+    }
+    public class MedicineRow
+    {
+        [JsonProperty("item_id")] public int ItemId; public string Code; public string Name; [JsonProperty("generic_name")] public string GenericName;
+        public string Manufacturer; public long Qty; [JsonProperty("returned_qty")] public long ReturnedQty;
+        [JsonProperty("net_cents")] public long NetCents; public int Bills; [JsonProperty("avg_per_day")] public decimal AveragePerDay;
+        [JsonProperty("on_hand_qty")] public long OnHandQty; [JsonProperty("last_sold")] public string LastSold;
+    }
+    public class MedicineBucket { public string Start; public long Qty; [JsonProperty("net_cents")] public long NetCents; }
+    public class MedicinePivotDto
+    {
+        public string From; public string To; public string Group; public int Total;
+        public List<string> Columns = new List<string>();
+        public List<MedicinePivotRow> Rows = new List<MedicinePivotRow>();
+    }
+    public class MedicinePivotRow { [JsonProperty("item_id")] public int ItemId; public string Code; public string Name; public long Total; public long[] Values; }
+    public class MedicineFiltersDto
+    {
+        public List<string> Manufacturers = new List<string>();
+        public List<SupplierChoice> Suppliers = new List<SupplierChoice>();
+        public List<string> Racks = new List<string>();
+    }
+    public class SupplierChoice { public int Id; public string Name; }
 }

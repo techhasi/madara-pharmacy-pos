@@ -24,9 +24,14 @@ namespace Madara.Service.Handlers
             FROM items i
             LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) ";
 
-        private const string Match = @" i.active=1 AND (i.code=@q
+        /// <summary>What a search box matches, also in the medicine sales report. @like comes from <see cref="Like"/>.</summary>
+        internal const string TextMatch = @" (i.code=@q
               OR EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q)
               OR i.name LIKE @like ESCAPE '\' OR i.generic_name LIKE @like ESCAPE '\') ";
+
+        private const string Match = " i.active=1 AND " + TextMatch;
+
+        internal static string Like(string q) => "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
         private static ItemDto Map(IDataRecord r, bool cost) => new ItemDto
         {
@@ -46,7 +51,7 @@ namespace Madara.Service.Handlers
             int limit = Math.Max(1, Math.Min(rc.QInt("limit", 25), 200));
             int offset = Math.Max(0, rc.QInt("offset", 0));
             bool cost = rc.QBool("include_cost") && SeesCost(info.Role);
-            string like = "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            string like = Like(q);
 
             using (var conn = Db.Open())
             {
@@ -72,7 +77,7 @@ namespace Madara.Service.Handlers
             int offset = Math.Max(0, rc.QInt("offset", 0));
             bool cost = SeesCost(info.Role);
             string search = q.Length == 0 ? "i.active=1" : Match;
-            string like = "%" + q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            string like = Like(q);
 
             using (var conn = Db.Open())
             {
