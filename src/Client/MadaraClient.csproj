@@ -14,6 +14,9 @@
     <Reference Include="System.Windows.Forms.DataVisualization" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\logo.jpg" LogicalName="Madara.Client.logo.jpg" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Shared\MadaraShared.csproj" />
   </ItemGroup>
   <ItemGroup>
