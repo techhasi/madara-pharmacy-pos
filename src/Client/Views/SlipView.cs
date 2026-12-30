@@ -48,13 +48,21 @@ namespace Madara.Client.Views
             Cart = Make.Grid("Code:80", "Description:220", "Batch:70", "Expiry:115", "Qty:85", "Price:85:r", "Amount:100:r");
             Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
 
-            // top: who is serving, then the single entry line
+            // top: the single entry line
             _info = Make.Label("");
-            _info.ForeColor = Theme.Muted;
-            var entry = new CardPanel { Dock = DockStyle.Top, Height = 108, Padding = new Padding(8, 6, 8, 6) };
-            entry.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Item code or name  F3"), Search, Make.Label("Qty"), Qty,
-                Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen)));
-            entry.Controls.Add(Make.Row(DockStyle.Top, _info, Make.Button("Patient / prescription  F1", () => Run(AddPrescription))));
+            _info.Margin = new Padding(8, 2, 2, 0);
+            _info.Font = Theme.Small;
+            Search.Font = Qty.Font = Theme.Input;
+            var find = Make.Field("Item code or name  F3", Search, 300);
+            var add = Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen);
+            add.MinimumSize = new Size(100, 36);
+            var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add,
+                Make.Button("Patient / prescription  F1", () => Run(AddPrescription)));
+            var entry = new CardPanel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(8, 8, 8, 6) };
+            entry.Controls.Add(row);
+            // the search box takes what the other controls leave
+            entry.SizeChanged += (s, e) => find.Width = Math.Max(160, Math.Min(520,
+                entry.Width - entry.Padding.Horizontal - row.Controls.Cast<Control>().Where(c => c != find).Sum(c => c.Width + c.Margin.Horizontal) - find.Margin.Horizontal - 4));
 
             // middle: matches appear above the bill lines while you search
             _results = new CardPanel { Dock = DockStyle.Top, Height = 190, Visible = false };
@@ -79,16 +87,19 @@ namespace Madara.Client.Views
             Total.AutoSize = false;
             Total.Font = Theme.Figure;
             Total.TextAlign = ContentAlignment.MiddleRight;
-            Total.SizeChanged += (s, e) => Total.Font = Total.Width < 330 ? Theme.Heading : Theme.Figure;
+            Theme.Fit(Total, Theme.Figure, Theme.Heading, Theme.Strong);
             _count = Make.Label("Number of items: 0");
             _count.ForeColor = Theme.Muted;
+            _count.Font = Theme.Small;
             var actions = Make.Row(DockStyle.Top, Make.Button("Remove  Del", RemoveSelected), Make.Button("New sale  Esc", Clear));
             if (api.Role != "preparer") actions.Controls.Add(Make.Button("Return  F9", () => Go("Returns")));
             var left = new Panel { Dock = DockStyle.Left, Width = 370 };
+            var about = Make.Row(DockStyle.Top, _count, _info);
+            about.Padding = new Padding(0);
+            _count.Margin = new Padding(4, 2, 2, 0);
             left.Controls.Add(actions);
-            left.Controls.Add(_count);
-            _count.Dock = DockStyle.Top;
-            var bottom = new CardPanel { Dock = DockStyle.Bottom, Height = 88 };
+            left.Controls.Add(about);
+            var bottom = new CardPanel { Dock = DockStyle.Bottom, Height = 92 };
             bottom.Controls.Add(Total);
             bottom.Controls.Add(confirm);
             bottom.Controls.Add(left);
@@ -99,6 +110,8 @@ namespace Madara.Client.Views
             Controls.Add(entry);
             Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8 });
             Controls.Add(bottom);
+            // a small window gives the matches less room, so the slip stays readable
+            SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 200) / 2));
 
             Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
             _debounce.Tick += async (s, e) =>
@@ -116,7 +129,7 @@ namespace Madara.Client.Views
 
         public override void Activated()
         {
-            _info.Text = $"{Api.DisplayName}   |   {Api.Station}   |   {DateTime.Now:ddd d MMM yyyy}";
+            _info.Text = $"{Api.DisplayName}  |  {Api.Station}  |  {DateTime.Now:ddd d MMM yyyy}";
             Search.Focus();
         }
 

@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Madara.Shared;
+
+namespace Madara.Service.Handlers
+{
+    /// <summary>
+    /// The Reports screen (docs/specs/reports.md). Days are the main PC's local dates and every bill paid
+    /// counts, cancelled ones too, exactly as in the daily summary; their refunds show under returns.
+    /// </summary>
+    public static class SalesReportHandler
+    {
+        private const int MaxDays = 400, TopCount = 10, ExpiryMonths = 12;
+
+        // the same list as the CHECK on bill_payments.method
+        private static readonly string[] Methods = { "cash", "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
+
+        // The plain paid_at bounds use idx_bills_paid_at. Rows more than a day inside them are certainly in the
+        // local range; only those near the ends need their local date worked out.
+        // "+x.method" keeps SQLite on the bill_id index inside EXISTS instead of the method index.
+        private const string Range = "b.paid_at >= date(@from,'-1 day') AND b.paid_at < date(@to,'+2 day')" +
+            " AND ((b.paid_at >= date(@from,'+1 day') AND b.paid_at < date(@to,'-1 day')) OR date(b.paid_at,'localtime') BETWEEN @from AND @to)";
+        private const string Filtered = Range +
+            " AND (@user=0 OR b.cashier_id=@user)" +
+            " AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=b.id AND +x.method=@method))";
+
+        // ── GET /api/v1/reports/sales?from=&to=&group=&user_id=&method= ──────
+        public static object Sales(RequestContext rc)
+        {
+            rc.Auth("owner");
+            DateTime from = Date(rc, "from", DateTime.Today), to = Date(rc, "to", from);
+            if (from > to) throw new HttpException(400, "from must not be after to");
+            if ((to - from).Days >= MaxDays) throw new HttpException(400, $"the range is limited to {MaxDays} days");
+            string group = rc.Q("group") == "" ? "day" : rc.Q("group");
+            if (group != "day" && group != "week" && group != "month") throw new HttpException(400, "group must be day, week or month");
+            int user = 0;
+            if (rc.Q("user_id") != "" && (!int.TryParse(rc.Q("user_id"), out user) || user <= 0)) throw new HttpException(400, "invalid user_id");
+            string method = rc.Q("method");
+            if (method != "" && !Methods.Contains(method)) throw new HttpException(400, "unknown payment method");
+
+            var p = new (string, object)[] { ("@from", Iso(from)), ("@to", Iso(to)), ("@user", user), ("@method", method) };
+            var report = new SalesReportDto { From = Iso(from), To = Iso(to), Group = group };
+            using (var conn = Db.Open())
+            {
+                // the bills are picked once, so every section describes the same sales
+                conn.Exec("DROP TABLE IF EXISTS temp.sold");        // pooled connections keep temporary tables
+                conn.Exec($@"CREATE TEMP TABLE sold AS
+                             SELECT b.id, date(b.paid_at,'localtime') AS day, b.cashier_id, b.status,
+                                    b.gross_cents, b.net_cents, b.change_cents
+                             FROM bills b WHERE {Filtered}", p);
+                var sales = conn.Rows(@"SELECT day, cashier_id, COUNT(*), SUM(gross_cents), SUM(gross_cents-net_cents),
+                                               SUM(net_cents), SUM(change_cents)
+                                        FROM temp.sold GROUP BY 1, 2",
+                    r => new { Date = r.Str(0), User = r.Int(1), Bills = r.Int(2), Gross = r.Num(3), Discount = r.Num(4), Net = r.Num(5), Change = r.Num(6) });
+
+                // a return belongs to the cashier of the bill; one without a bill to whoever issued it
+                var returns = conn.Rows(@"
+                    SELECT COALESCE(b.cashier_id, c.issued_by), SUM(c.total_cents)
+                    FROM credit_notes c LEFT JOIN bills b ON b.id=c.original_bill_id
+                    WHERE c.status<>'cancelled' AND date(c.issued_at,'localtime') BETWEEN @from AND @to
+                      AND (@user=0 OR COALESCE(b.cashier_id, c.issued_by)=@user)
+                      AND (@method='' OR EXISTS(SELECT 1 FROM bill_payments x WHERE x.bill_id=c.original_bill_id AND +x.method=@method))
+                    GROUP BY 1",
+                    r => new { User = r.Int(0), Total = r.Num(1) }, p).ToDictionary(x => x.User, x => x.Total);
+
+                var t = report.Totals;
+                t.Bills = sales.Sum(s => s.Bills);
+                t.GrossCents = sales.Sum(s => s.Gross);
+                t.DiscountCents = sales.Sum(s => s.Discount);
+                t.NetCents = sales.Sum(s => s.Net);
+                t.ReturnsCents = returns.Values.Sum();
+                t.AverageCents = Average(t.NetCents, t.Bills);
+
+                // every bucket in the range, so a day without sales shows as zero
+                var buckets = new Dictionary<string, ReportBucket>();
+                for (var day = from; day <= to; day = day.AddDays(1))
+                {
+                    string start = BucketStart(day, group);
+                    if (buckets.ContainsKey(start)) continue;
+                    var bucket = new ReportBucket { Start = start };
+                    buckets.Add(start, bucket);
+                    report.Series.Add(bucket);
+                }
+                foreach (var s in sales)
+                {
+                    var bucket = buckets[BucketStart(DateTime.ParseExact(s.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), group)];
+                    bucket.NetCents += s.Net;
+                    bucket.Bills += s.Bills;
+                }
+
+                var names = conn.Rows("SELECT id, display_name FROM users", r => new { Id = r.Int(0), Name = r.Str(1) })
+                    .ToDictionary(x => x.Id, x => x.Name);
+                report.Staff = sales.Select(s => s.User).Union(returns.Keys).Select(id =>
+                {
+                    var mine = sales.Where(s => s.User == id).ToList();
+                    var row = new ReportStaff
+                    {
+                        UserId = id, Name = names.TryGetValue(id, out var name) ? name : "user " + id,
+                        Bills = mine.Sum(s => s.Bills), GrossCents = mine.Sum(s => s.Gross),
+                        DiscountCents = mine.Sum(s => s.Discount), NetCents = mine.Sum(s => s.Net),
+                        ReturnsCents = returns.TryGetValue(id, out var back) ? back : 0
+                    };
+                    row.AverageCents = Average(row.NetCents, row.Bills);
+                    return row;
+                }).OrderByDescending(s => s.NetCents).ThenBy(s => s.Name).ToList();
+
+                // cash is shown net of the change handed back
+                long change = sales.Sum(s => s.Change);
+                report.Methods = conn.Rows(@"SELECT p.method, SUM(p.amount_cents), COUNT(DISTINCT p.bill_id)
+                                              FROM temp.sold s CROSS JOIN bill_payments p ON p.bill_id=s.id
+                                              WHERE @method='' OR p.method=@method GROUP BY p.method",
+                    r => new ReportMethod { Method = r.Str(0), AmountCents = r.Num(1) - (r.Str(0) == "cash" ? change : 0), Bills = r.Int(2) }, p)
+                    .OrderByDescending(m => m.AmountCents).ToList();
+
+                // cancelled bills are left out, as in the dashboard's top sellers (OQ-31)
+                report.TopItems = conn.Rows($@"SELECT l.item_id, i.name, SUM(l.qty), SUM(l.line_total_cents)
+                                               FROM temp.sold s CROSS JOIN bill_lines l ON l.bill_id=s.id JOIN items i ON i.id=l.item_id
+                                               WHERE s.status<>'cancelled'
+                                               GROUP BY l.item_id ORDER BY 4 DESC, 3 DESC, i.name LIMIT {TopCount}",
+                    r => new ReportItem { ItemId = r.Int(0), Name = r.Str(1), Qty = r.Num(2), SalesCents = r.Num(3) });
+                conn.Exec("DROP TABLE temp.sold");
+            }
+            return report;
+        }
+
+        // ── GET /api/v1/reports/stock ────────────────────────────────────────
+        public static object Stock(RequestContext rc)
+        {
+            rc.Auth("owner");
+            using (var conn = Db.Open())
+            {
+                string today = Db.Today;
+                var p = new (string, object)[] { ("@today", today), ("@soon", StockQueries.SoonDate(conn)) };
+                var report = conn.Rows(@"
+                    SELECT COALESCE(SUM(CASE WHEN b.expiry_date >= @today THEN b.remaining_qty*b.cost_cents END),0),
+                           COALESCE(SUM(CASE WHEN b.expiry_date >= @today THEN b.remaining_qty*
+                               (SELECT selling_price_cents FROM item_prices WHERE item_id=b.item_id ORDER BY id DESC LIMIT 1) END),0),
+                           COALESCE(SUM(CASE WHEN b.expiry_date < @today THEN b.remaining_qty*b.cost_cents END),0)
+                    FROM batches b WHERE b.remaining_qty>0",
+                    r => new StockReportDto { CostCents = r.Num(0), RetailCents = r.Num(1), ExpiredCostCents = r.Num(2) }, ("@today", today))[0];
+
+                var counts = conn.Rows(StockQueries.With +
+                    $"SELECT SUM({StockQueries.Low}), SUM({StockQueries.Out}), SUM({StockQueries.Expiring}), SUM({StockQueries.Expired})" +
+                    StockQueries.From + "WHERE i.active=1",
+                    r => new[] { r.Int(0), r.Int(1), r.Int(2), r.Int(3) }, p)[0];
+                report.LowCount = counts[0];
+                report.OutCount = counts[1];
+                report.ExpiringCount = counts[2];
+                report.ExpiredCount = counts[3];
+
+                // '' is the bucket for stock already past its date
+                var months = conn.Rows(@"
+                    SELECT CASE WHEN expiry_date < @today THEN '' ELSE substr(expiry_date,1,7) END,
+                           COUNT(*), SUM(remaining_qty), SUM(remaining_qty*cost_cents)
+                    FROM batches WHERE remaining_qty>0 AND expiry_date < date(@today,'start of month',@ahead) GROUP BY 1",
+                    r => new ReportExpiryMonth { Month = r.Str(0), Batches = r.Int(1), Qty = r.Num(2), CostCents = r.Num(3) },
+                    ("@today", today), ("@ahead", $"+{ExpiryMonths} months")).ToDictionary(m => m.Month);
+                var first = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                foreach (var month in new[] { "" }.Concat(Enumerable.Range(0, ExpiryMonths)
+                             .Select(i => first.AddMonths(i).ToString("yyyy-MM", CultureInfo.InvariantCulture))))
+                    report.Expiry.Add(months.TryGetValue(month, out var m) ? m : new ReportExpiryMonth { Month = month });
+                return report;
+            }
+        }
+
+        private static DateTime Date(RequestContext rc, string name, DateTime fallback)
+        {
+            string value = rc.Q(name);
+            if (value == "") return fallback;
+            if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                || date.Year < 2000 || date.Year > 2999) throw new HttpException(400, name + " must be yyyy-MM-dd");
+            return date;
+        }
+
+        private static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        /// <summary>Weeks start on Monday; a week or month is named by its first day, even if outside the range.</summary>
+        private static string BucketStart(DateTime day, string group)
+            => Iso(group == "week" ? day.AddDays(-(((int)day.DayOfWeek + 6) % 7))
+                 : group == "month" ? new DateTime(day.Year, day.Month, 1) : day);
+
+        private static long Average(long net, int bills) => bills == 0 ? 0 : (net * 2 + bills) / (bills * 2);
+    }
+}

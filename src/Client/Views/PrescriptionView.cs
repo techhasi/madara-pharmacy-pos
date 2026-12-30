@@ -31,7 +31,7 @@ namespace Madara.Client.Views
             {
                 top.Controls.AddRange(new Control[]
                 {
-                    Make.Label("SLMC"), Slmc, Make.Label("From (yyyy-mm-dd)"), From, Make.Label("To"), To,
+                    Make.Field("SLMC", Slmc), Make.Field("From (yyyy-mm-dd)", From, 130), Make.Field("To", To),
                     Make.Button("Search", () => Run(Search)), Make.Button("Open", () => Run(Open))
                 });
                 Entries.ItemActivate += (s, e) => Run(Open);

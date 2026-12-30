@@ -1,0 +1,597 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Madara.Shared;
+using Newtonsoft.Json.Linq;
+
+namespace Madara.Client.Views
+{
+    /// <summary>
+    /// Sales and stock reports with filters and charts, plus the daily summary, backup and
+    /// bill cancellation (US-06, US-14). See docs/specs/reports.md.
+    /// </summary>
+    public class ReportView : View
+    {
+        public override string Title => "Reports";
+
+        private static readonly string[] Periods = { "Today", "Yesterday", "Last 7 days", "This month", "Last month", "Custom" };
+        private static readonly string[] Methods = { "cash", "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
+
+        /// <summary>Asks where to save an export; null when cancelled. Tests answer it.</summary>
+        internal static Func<string, string> PickFile = name =>
+        {
+            using (var dialog = new SaveFileDialog { FileName = name, Filter = "CSV files (*.csv)|*.csv", DefaultExt = "csv" })
+                return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : null;
+        };
+
+        // filters
+        internal readonly ComboBox Period, GroupBy, Staff, Method, ChartType;
+        internal readonly DateTimePicker From, To;
+        // figures
+        internal readonly Label NetSales, BillCount, AverageBill, Discounts, Returns;
+        internal readonly FilterBar Tabs;
+        internal readonly ReportChart Chart = new ReportChart { Dock = DockStyle.Fill };
+        private readonly Label _note = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        private readonly Label _chartLabel;
+        private readonly Dictionary<string, ListView> _tables = new Dictionary<string, ListView>();
+        private readonly Control _reportPage, _dayPage;
+        // daily summary and cancellation
+        internal readonly TextBox Date, BillNo, Summary;
+
+        private SalesReportDto _sales;
+        private StockReportDto _stock;
+        private readonly Dictionary<string, ReportChartKind> _kinds = new Dictionary<string, ReportChartKind>
+            { { "", ReportChartKind.Column }, { "method", ReportChartKind.Bar } };
+        private bool _filling, _stale, _staffLoaded;
+        // the dates of the figures on the screen, which the filters may have moved past
+        private string _salesRange, _stockDay;
+        private readonly Action _sizeChart;
+
+        private sealed class Choice
+        {
+            public readonly string Value, Text;
+            public Choice(string value, string text) { Value = value; Text = text; }
+            public override string ToString() => Text;
+        }
+
+        public ReportView(Api api) : base(api)
+        {
+            _filling = true;
+            Period = Combo(Periods.Cast<object>().ToArray(), 2);
+            From = Picker();
+            To = Picker();
+            GroupBy = Combo(new object[] { new Choice("day", "Day"), new Choice("week", "Week"), new Choice("month", "Month") }, 0);
+            Staff = Combo(new object[] { new Choice("", "All staff") }, 0);
+            Method = Combo(new object[] { new Choice("", "All methods") }.Concat(Methods.Select(m => (object)new Choice(m, MethodName(m)))).ToArray(), 0);
+            ApplyPeriod();
+            _filling = false;
+
+            Period.SelectedIndexChanged += (s, e) => { if (_filling) return; ApplyPeriod(); Changed(); };
+            foreach (var combo in new[] { GroupBy, Staff, Method }) combo.SelectedIndexChanged += (s, e) => { if (!_filling) Changed(); };
+            From.ValueChanged += (s, e) => CustomDate(From);
+            To.ValueChanged += (s, e) => CustomDate(To);
+
+            var filters = new TableLayoutPanel { Dock = DockStyle.Top, Height = 56, ColumnCount = 7, RowCount = 2, Padding = new Padding(0, 0, 0, 6) };
+            filters.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
+            filters.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            var cells = new (string Caption, Control Input, float Width)[]
+            {
+                ("Period", Period, 18), ("From", From, 17), ("To", To, 17), ("Group by", GroupBy, 12), ("Staff", Staff, 19), ("Payment", Method, 17)
+            };
+            for (int i = 0; i < cells.Length; i++)
+            {
+                filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, cells[i].Width));
+                filters.Controls.Add(new Label { Text = cells[i].Caption, Dock = DockStyle.Fill, ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0) }, i, 0);
+                filters.Controls.Add(cells[i].Input, i, 1);
+            }
+            filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
+            var refresh = Make.Button("Refresh", Reload, Theme.Accent);
+            refresh.Dock = DockStyle.Fill;
+            refresh.Margin = new Padding(4, 0, 0, 0);
+            filters.Controls.Add(refresh, 6, 0);
+            filters.SetRowSpan(refresh, 2);
+
+            var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 78, ColumnCount = 5, RowCount = 1 };
+            tiles.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            Label Tile(string caption)
+            {
+                var value = new Label { Text = "-", Dock = DockStyle.Fill, Margin = new Padding(0), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false, Font = FigureFonts[0] };
+                var inside = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Theme.Card };
+                inside.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                inside.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
+                inside.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                inside.Controls.Add(new Label { Text = caption, Dock = DockStyle.Fill, ForeColor = Theme.Muted, Font = Theme.Small, Margin = new Padding(0), AutoEllipsis = true }, 0, 0);
+                inside.Controls.Add(value, 0, 1);
+                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 8, 6), Padding = new Padding(8, 6, 8, 6) };
+                card.Controls.Add(inside);
+                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+                tiles.Controls.Add(card);
+                value.SizeChanged += (s, e) => FitFigures();
+                return value;
+            }
+            NetSales = Tile("Net sales, Rs");
+            BillCount = Tile("Bills");
+            AverageBill = Tile("Average bill, Rs");
+            Discounts = Tile("Discounts, Rs");
+            Returns = Tile("Returns, Rs");
+
+            Tabs = new FilterBar(TabClicked, ("", "Sales over time"), ("method", "By payment method"), ("staff", "By staff"),
+                ("items", "Top items"), ("stock", "Stock"), ("day", "Daily summary"));
+
+            // chart over table; the table is the readable view of the same numbers
+            ChartType = Make.Combo(110);
+            ChartType.Anchor = AnchorStyles.Right;
+            ChartType.SelectedIndexChanged += (s, e) =>
+            {
+                if (_filling || !(ChartType.SelectedItem is ReportChartKind kind)) return;
+                _kinds[Tabs.Current] = kind;
+                Render();
+            };
+            _chartLabel = new Label { Text = "Chart", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Right };
+            var export = Make.Button("Export CSV", Export);
+            export.Anchor = AnchorStyles.Right;
+
+            var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0) };
+            head.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (int i = 0; i < 3; i++) head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            head.Controls.Add(_note, 0, 0);
+            head.Controls.Add(_chartLabel, 1, 0);
+            head.Controls.Add(ChartType, 2, 0);
+            head.Controls.Add(export, 3, 0);
+
+            var tableHost = new Panel { Dock = DockStyle.Fill };
+            void Table(string tab, params string[] columns)
+            {
+                var card = Make.Fill(_tables[tab] = Make.Grid(columns));
+                card.Padding = new Padding(4);
+                var grid = _tables[tab];
+                Theme.KeepColumnsFitted(grid);
+                card.Visible = tab == "";
+                tableHost.Controls.Add(card);
+            }
+            Table("", "Period:260", "Bills:90:r", "Net sales, Rs:160:r");
+            Table("method", "Payment method:260", "Bills:90:r", "Amount, Rs:160:r");
+            Table("staff", "Staff:120", "Bills:58:r", "Gross, Rs:102:r", "Discount, Rs:108:r", "Net, Rs:102:r", "Average, Rs:100:r", "Returns, Rs:100:r");
+            Table("items", "Item:300", "Quantity:90:r", "Before bill discount, Rs:200:r");
+            Table("stock", "Expiry month:220", "Batches:90:r", "Units:90:r", "Value at cost, Rs:170:r");
+
+            var chartCard = Make.Fill(Chart);
+            chartCard.Margin = new Padding(0, 0, 0, 8);
+            chartCard.Padding = new Padding(4);
+            var report = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            report.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            report.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            report.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));     // the chart, sized below
+            report.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            tableHost.Margin = new Padding(0);
+            report.Controls.Add(head, 0, 0);
+            report.Controls.Add(chartCard, 0, 1);
+            report.Controls.Add(tableHost, 0, 2);
+            _reportPage = report;
+            // the chart has a little over half; in a small window the ten item names take what they need from the table
+            _sizeChart = () =>
+            {
+                int room = report.Height - (int)report.RowStyles[0].Height;
+                if (room <= 0) return;
+                int height = room * 57 / 100;
+                if (Tabs.Current == "items")
+                    height = Math.Max(height, Math.Min(room - 56, 10 * Theme.Small.Height + 44 + chartCard.Padding.Vertical + chartCard.Margin.Vertical));
+                report.RowStyles[1].Height = height;
+            };
+            report.SizeChanged += (s, e) => _sizeChart();
+
+            Date = Make.Box(90, () => Run(() => Then(LoadDay)));
+            Date.Text = Iso(DateTime.Today);
+            BillNo = Make.Box(120, () => Run(() => Then(CancelBill)));
+            Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = new Font("Consolas", 11f) };
+            var day = new Panel { Dock = DockStyle.Fill, Visible = false };
+            day.Controls.Add(Make.Fill(Summary));
+            day.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Make.Button("Show", () => Run(() => Then(LoadDay))),
+                Make.Button("Back up now", () => Run(() => Then(BackUp)))));
+            day.Controls.Add(Make.Row(DockStyle.Bottom, Make.Label("Cancel bill (within 24 h)"), BillNo,
+                Make.Button("Cancel bill", () => Run(() => Then(CancelBill)), Color.Firebrick)));
+            _dayPage = day;
+
+            var pages = new Panel { Dock = DockStyle.Fill };
+            pages.Controls.Add(report);
+            pages.Controls.Add(day);
+            Controls.Add(pages);
+            Controls.Add(Tabs);
+            Controls.Add(tiles);
+            Controls.Add(filters);
+            Prepare();
+        }
+
+        public override void Activated() => Reload();
+
+        /// <summary>Asks again; a preset period moves on with the date. While busy it happens afterwards.</summary>
+        private void Reload()
+        {
+            ApplyPeriod();
+            if (!Pending.IsCompleted) { _stale = true; return; }
+            Run(() => Then(LoadData));
+        }
+
+        /// <summary>An action, then whatever was asked for on the screen while it ran.</summary>
+        private async Task Then(Func<Task> action)
+        {
+            await action();
+            while (_stale) await LoadSales();
+            if (Tabs.Current == "stock" && _stock == null) await LoadStock();
+        }
+
+        private void TabClicked()
+        {
+            Prepare();
+            Render();
+            // a running action loads the stock when it finishes
+            if (Tabs.Current == "stock" && _stock == null && Pending.IsCompleted) Run(() => Then(LoadStock));
+        }
+
+        internal ListView Table => _tables.TryGetValue(Tabs.Current, out var table) ? table : null;
+
+        // ── loading ──────────────────────────────────────────────────────────
+        /// <summary>Everything on the screen, for the filters now chosen.</summary>
+        internal async Task LoadData()
+        {
+            await LoadStaff();
+            await LoadSales();
+            _stock = null;
+            if (Tabs.Current == "stock") await LoadStock();
+            if (_stale) await LoadSales();
+            await LoadDay();
+        }
+
+
+        private async Task LoadStaff()
+        {
+            if (_staffLoaded) return;
+            var r = await Api.Get<JObject>("users");
+            _filling = true;
+            foreach (var u in r["users"].Select(t => t.ToObject<UserDto>()))
+                Staff.Items.Add(new Choice(u.Id.ToString(CultureInfo.InvariantCulture), u.DisplayName));
+            _filling = false;
+            _staffLoaded = true;
+        }
+
+        private async Task LoadSales()
+        {
+            SalesReportDto sales;
+            string range;
+            do
+            {
+                _stale = false;
+                ApplyPeriod();
+                string from = Iso(From.Value), to = Iso(To.Value);
+                range = $"{from}_{to}";
+                string path = $"reports/sales?from={from}&to={to}&group={((Choice)GroupBy.SelectedItem).Value}" +
+                              $"&user_id={((Choice)Staff.SelectedItem).Value}&method={((Choice)Method.SelectedItem).Value}";
+                sales = await Api.Get<SalesReportDto>(path);
+            }
+            while (_stale);         // a filter moved while we were asking
+
+            _sales = sales;
+            _salesRange = range;
+            var t = _sales.Totals;
+            NetSales.Text = Money.Format(t.NetCents);
+            BillCount.Text = t.Bills.ToString("#,##0", CultureInfo.InvariantCulture);
+            AverageBill.Text = Money.Format(t.AverageCents);
+            Discounts.Text = Money.Format(t.DiscountCents);
+            Returns.Text = Money.Format(t.ReturnsCents);
+            FitFigures();
+            Fill();
+        }
+
+        private async Task LoadStock()
+        {
+            _stock = await Api.Get<StockReportDto>("reports/stock");
+            _stockDay = Iso(DateTime.Today);
+            Fill();
+        }
+
+        internal async Task LoadDay()
+        {
+            var r = await Api.Get<JObject>("reports/daily-summary?date=" + Uri.EscapeDataString(Date.Text.Trim()));
+            string Rs(string key) => "Rs " + Money.Format((long)r[key]);
+            var text = new StringBuilder()
+                .AppendLine($"Sales for {r["date"]}").AppendLine()
+                .AppendLine($"Bills     {r["bills_count"]}")
+                .AppendLine($"Gross     {Rs("gross_cents")}")
+                .AppendLine($"Discount  {Rs("discount_cents")}")
+                .AppendLine($"Net       {Rs("net_cents")}")
+                .AppendLine($"Returns   {Rs("returns_cents")}").AppendLine();
+            foreach (var m in r["by_payment_method"])
+                text.AppendLine($"{m["method"],-9} Rs {Money.Format((long)m["amount_cents"])}");
+            var backup = r["backup_status"];
+            text.AppendLine().AppendLine($"Last backup: {backup?["state"] ?? "never"} {Fmt.LocalTime((string)backup?["last_run"])}");
+            if (backup?["error"] != null) text.AppendLine("Backup error: " + backup["error"]);
+            Summary.Text = text.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
+        }
+
+        private void Changed()
+        {
+            if (!Pending.IsCompleted) { _stale = true; return; }
+            Run(() => Then(async () => { await LoadStaff(); await LoadSales(); }));
+        }
+
+        private void ApplyPeriod()
+        {
+            var today = DateTime.Today;
+            var month = new DateTime(today.Year, today.Month, 1);
+            DateTime from, to;
+            switch (Period.SelectedIndex)
+            {
+                case 0: from = to = today; break;
+                case 1: from = to = today.AddDays(-1); break;
+                case 2: from = today.AddDays(-6); to = today; break;
+                case 3: from = month; to = today; break;
+                case 4: from = month.AddMonths(-1); to = month.AddDays(-1); break;
+                default: From.Enabled = To.Enabled = true; return;
+            }
+            bool was = _filling;
+            _filling = true;
+            From.Value = from;
+            To.Value = to;
+            From.Enabled = To.Enabled = false;
+            _filling = was;
+        }
+
+        private void CustomDate(DateTimePicker moved)
+        {
+            if (_filling) return;
+            if (From.Value.Date > To.Value.Date)
+            {
+                _filling = true;
+                if (moved == From) To.Value = From.Value; else From.Value = To.Value;
+                _filling = false;
+            }
+            Changed();
+        }
+
+        // ── showing ──────────────────────────────────────────────────────────
+        internal async Task ShowTab()
+        {
+            Prepare();
+            if (Tabs.Current == "stock" && _stock == null) await LoadStock();
+            else Render();
+            if (_stale) await LoadSales();
+        }
+
+        /// <summary>Which page, table and chart types belong to the chosen tab.</summary>
+        private void Prepare()
+        {
+            string tab = Tabs.Current;
+            _dayPage.Visible = tab == "day";
+            _reportPage.Visible = tab != "day";
+            foreach (var pair in _tables) pair.Value.Parent.Visible = pair.Key == tab;
+            _sizeChart();
+            if (_tables.TryGetValue(tab, out var shown)) Theme.FitColumns(shown);
+
+            var kinds = tab == "" ? new[] { ReportChartKind.Column, ReportChartKind.Line, ReportChartKind.Area }
+                : tab == "method" ? new[] { ReportChartKind.Bar, ReportChartKind.Doughnut } : new ReportChartKind[0];
+            _filling = true;
+            ChartType.Items.Clear();
+            foreach (var kind in kinds) ChartType.Items.Add(kind);
+            if (kinds.Length > 0) ChartType.SelectedItem = _kinds[tab];
+            ChartType.Visible = _chartLabel.Visible = kinds.Length > 0;
+            _filling = false;
+        }
+
+        private void Fill()
+        {
+            if (_sales != null)
+            {
+                FillTable("", _sales.Series.Select(b => new object[] { BucketName(b.Start, full: true), b.Bills, Money.Format(b.NetCents) }));
+                FillTable("method", _sales.Methods.Select(m => new object[] { MethodName(m.Method), m.Bills, Money.Format(m.AmountCents) }));
+                FillTable("staff", _sales.Staff.Select(s => new object[]
+                {
+                    s.Name, s.Bills, Money.Format(s.GrossCents), Money.Format(s.DiscountCents), Money.Format(s.NetCents),
+                    Money.Format(s.AverageCents), Money.Format(s.ReturnsCents)
+                }));
+                FillTable("items", _sales.TopItems.Select(i => new object[] { i.Name, i.Qty, Money.Format(i.SalesCents) }));
+            }
+            if (_stock != null)
+                FillTable("stock", _stock.Expiry.Select(m => new object[] { MonthName(m.Month), m.Batches, m.Qty, Money.Format(m.CostCents) }));
+            Render();
+        }
+
+        private void FillTable(string tab, IEnumerable<object[]> rows)
+        {
+            var table = _tables[tab];
+            table.BeginUpdate();
+            table.Items.Clear();
+            foreach (var row in rows) table.Add(null, row);
+            table.EndUpdate();
+            Theme.FitColumns(table);
+        }
+
+        private void Render()
+        {
+            string tab = Tabs.Current;
+            if (tab == "day") return;
+            if (tab == "stock") { RenderStock(); return; }
+            _note.Text = tab == "items" ? "Top 10 by value. Cancelled bills are left out; bill discounts are not deducted."
+                : tab == "staff" ? "By the cashier of each bill. Includes cancelled bills; refunds are under Returns."
+                : tab == "method" && ((Choice)Method.SelectedItem).Value != "" ? "Amount taken by this method. The tiles count whole bills that used it."
+                : "Net of discounts. Includes cancelled bills; refunds are under Returns.";
+            if (_sales == null) return;
+            const string none = "No sales in this period";
+
+            if (tab == "")
+                Chart.Draw(_kinds[tab], _sales.Series.Select(b => Point(BucketName(b.Start, full: false), b.NetCents,
+                    $"{BucketName(b.Start, full: true)}: Rs {Money.Format(b.NetCents)} ({b.Bills} bills)")).ToList(), none);
+            else if (tab == "method") RenderMethods(none);
+            else if (tab == "staff")
+            {
+                var points = _sales.Staff.Take(6).Select(s => Point(s.Name, s.NetCents)).ToList();
+                if (_sales.Staff.Count > 6) points.Add(Point("Other", _sales.Staff.Skip(6).Sum(s => s.NetCents)));
+                Chart.Draw(ReportChartKind.Bar, points, none);
+            }
+            else Chart.Draw(ReportChartKind.Bar, _sales.TopItems.Select(i => Point(i.Name, i.SalesCents,
+                    $"{i.Name}: {i.Qty} sold, Rs {Money.Format(i.SalesCents)}")).ToList(), none);
+        }
+
+        private void RenderMethods(string none)
+        {
+            var kind = _kinds["method"];
+            if (kind != ReportChartKind.Doughnut)
+            {
+                Chart.Draw(kind, _sales.Methods.Select(m => Point(MethodName(m.Method), m.AmountCents)).ToList(), none);
+                return;
+            }
+            // a method keeps its colour whatever the filters; the rarer ones share "Other"
+            var points = new List<ChartPoint>();
+            var colours = new List<Color>();
+            long other = 0;
+            for (int i = 0; i < Methods.Length; i++)
+            {
+                var m = _sales.Methods.FirstOrDefault(x => x.Method == Methods[i]);
+                if (m == null || m.AmountCents <= 0) continue;
+                if (i >= ReportChart.Palette.Length) { other += m.AmountCents; continue; }
+                points.Add(Point(MethodName(m.Method), m.AmountCents));
+                colours.Add(ReportChart.Palette[i]);
+            }
+            if (other > 0) { points.Add(Point("Other", other)); colours.Add(ReportChart.OtherColour); }
+            Chart.Draw(kind, points, none, colours);
+        }
+
+        private void RenderStock()
+        {
+            if (_stock == null)
+            {
+                _note.Text = "Loading stock...";
+                Chart.Draw(ReportChartKind.Column, new List<ChartPoint>(), "Loading...");
+                return;
+            }
+            var s = _stock;
+            _note.Text = $"Stock now; filters do not apply. At cost Rs {Money.Format(s.CostCents)}, at selling price Rs {Money.Format(s.RetailCents)}, " +
+                         $"expired Rs {Money.Format(s.ExpiredCostCents)}.\nLow {s.LowCount}, out {s.OutCount}, expiring {s.ExpiringCount}, expired {s.ExpiredCount} items.";
+            Chart.Draw(ReportChartKind.Column, s.Expiry.Select(m => Point(m.Month == "" ? "Expired" : ShortMonth(m.Month), m.CostCents,
+                $"{MonthName(m.Month)}: Rs {Money.Format(m.CostCents)} at cost ({m.Batches} batches)")).ToList(), "No stock expiring in the next 12 months");
+        }
+
+        private static ChartPoint Point(string label, long cents, string tip = null)
+            => new ChartPoint(label, cents, "Rs " + Money.Format(cents), tip);
+
+        /// <summary>All headline figures use the largest size at which the longest one still fits its tile.</summary>
+        private void FitFigures()
+        {
+            var figures = new[] { NetSales, BillCount, AverageBill, Discounts, Returns };
+            if (figures.Any(f => f == null || f.Width <= 0)) return;       // still being built
+            var font = FigureFonts.FirstOrDefault(f => figures.All(x => TextRenderer.MeasureText(x.Text, f).Width <= x.Width))
+                       ?? FigureFonts[FigureFonts.Length - 1];
+            foreach (var figure in figures) figure.Font = font;
+        }
+
+        // ── export ───────────────────────────────────────────────────────────
+        internal void Export()
+        {
+            var table = Table;
+            if (table == null) return;
+            string tab = Tabs.Current == "" ? "sales" : Tabs.Current;
+            string range = tab == "stock" ? _stockDay : _salesRange;
+            if (range == null) return;              // nothing loaded yet
+            string path = PickFile($"{tab}-{range}.csv");
+            if (path == null) return;
+
+            var columns = table.Columns.Cast<ColumnHeader>().ToArray();
+            var csv = new StringBuilder();
+            csv.Append(string.Join(",", columns.Select(c => Cell(c.Text)))).Append("\r\n");
+            foreach (ListViewItem row in table.Items)
+                csv.Append(string.Join(",", columns.Select((c, i) => Cell(c.TextAlign == HorizontalAlignment.Right
+                    ? row.SubItems[i].Text.Replace(",", "") : row.SubItems[i].Text)))).Append("\r\n");
+            try { File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Ui.Error("Could not save the file: " + ex.Message);
+                return;
+            }
+            Say("Saved " + path);
+        }
+
+        private static string Cell(string value)
+        {
+            // a name starting like this would run as a formula in a spreadsheet
+            if (value.Length > 0 && "=+-@\t\r".IndexOf(value[0]) >= 0) value = "'" + value;
+            return value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        // ── backup and cancellation ──────────────────────────────────────────
+        internal async Task BackUp()
+        {
+            Say("Backing up...");
+            var r = await Api.Post<JObject>("backup/run", new { });
+            if ((string)r["state"] == "ok") Ui.Info((bool?)r["uploaded"] == true ? "Backup saved and uploaded." : "Backup saved on the main PC (no upload configured).");
+            else Ui.Error("Backup failed: " + r["error"]);
+            await LoadDay();
+        }
+
+        internal async Task CancelBill()
+        {
+            if (BillNo.Text.Trim() == "") return;
+            var bill = await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(BillNo.Text.Trim()));
+            var items = string.Join("\n", bill.Lines.Select(l => $"{l.Qty} x {l.Name}"));
+            var v = Ui.Ask($"Cancel {bill.BillNo} - Rs {Money.Format(bill.NetCents)}", new[]
+            {
+                Field.Text("reason", "Reason"), Field.Flag("stock", "Put the items back into stock", bill.Status == "paid")
+            });
+            if (v == null) return;
+            if (v["reason"].Trim() == "") { Ui.Error("Enter a reason."); return; }
+            if (!Ui.Confirm($"Cancel {bill.BillNo}?\n{items}")) return;
+
+            var r = await Api.Post<JObject>($"bills/{bill.Id}/cancel", new BillCancelRequest { Reason = v["reason"], ReturnToStock = v["stock"] == "1" });
+            var note = r["credit_note"].ToObject<CreditNoteResponse>();
+            Printing.Print("Credit note " + note.CnNo, Printing.CreditVoucher(note, v["reason"], Api.DisplayName));
+            Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
+                    "If you refund cash, record it as 'paid_out' in the cashier's shift.");
+            BillNo.Clear();
+            _stock = null;
+            await LoadData();
+        }
+
+        // ── helpers ──────────────────────────────────────────────────────────
+        private static ComboBox Combo(object[] items, int selected)
+        {
+            var combo = Make.Combo(100);
+            combo.Font = Theme.Body;
+            combo.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            combo.Margin = new Padding(0, 2, 6, 0);
+            combo.Items.AddRange(items);
+            combo.SelectedIndex = selected;
+            return combo;
+        }
+
+        private static DateTimePicker Picker() => new DateTimePicker
+        {
+            Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd", Font = Theme.Body,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 2, 6, 0)
+        };
+
+        private static string Iso(DateTime d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        private string BucketName(string start, bool full)
+        {
+            var d = DateTime.ParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string As(string format) => d.ToString(format, CultureInfo.InvariantCulture);
+            if (_sales.Group == "month") return As(full ? "MMMM yyyy" : "MMM yy");
+            if (_sales.Group == "week") return full ? "Week from " + As("d MMM yyyy") : As("d MMM");
+            return As(full ? "ddd d MMM yyyy" : "d MMM");
+        }
+
+        private static DateTime Month(string month) => DateTime.ParseExact(month, "yyyy-MM", CultureInfo.InvariantCulture);
+        private static string MonthName(string month) => month == "" ? "Already expired" : Month(month).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+        private static string ShortMonth(string month) => Month(month).ToString("MMM \\'yy", CultureInfo.InvariantCulture);
+
+        private static string MethodName(string method)
+            => method == "lankaQR" ? "LankaQR" : char.ToUpperInvariant(method[0]) + method.Substring(1);
+
+        private static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => new Font("Segoe UI Semibold", s)).ToArray();
+    }
+}

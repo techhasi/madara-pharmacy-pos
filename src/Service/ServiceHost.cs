@@ -11,9 +11,11 @@ namespace Madara.Service
         private HttpServer _server;
         private Timer _expiry, _purge, _backup;
 
-        public static string DefaultDataDir =>
-            Environment.GetEnvironmentVariable("MADARA_DATA")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MadaraPOS");
+        public static string DefaultDataDir => Environment.GetEnvironmentVariable("MADARA_DATA") ?? ProgramDataDir;
+
+        /// <summary>Where the shop's own data lives when MADARA_DATA is not set.</summary>
+        public static string ProgramDataDir =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MadaraPOS");
 
         /// <summary>Opens the data key and database. Also used by the command-line tools.</summary>
         public static void OpenData(string dataDir)
@@ -110,6 +112,8 @@ namespace Madara.Service
             r.Add("GET", "/api/v1/reports/daily-summary", ReportHandler.DailySummary);
             r.Add("GET", "/api/v1/reports/cashier-summary", ReportHandler.CashierSummary);
             r.Add("GET", "/api/v1/reports/expiring-batches", ReportHandler.ExpiringBatches);
+            r.Add("GET", "/api/v1/reports/sales", SalesReportHandler.Sales);
+            r.Add("GET", "/api/v1/reports/stock", SalesReportHandler.Stock);
 
             r.Add("GET", "/api/v1/backup/status", BackupHandler.Status);
             r.Add("POST", "/api/v1/backup/run", BackupHandler.Run);

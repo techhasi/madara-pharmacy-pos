@@ -11,6 +11,7 @@ namespace Madara.Service
     {
         private const string Usage = @"MadaraService [--host http://+:5100/]           run (console, or as a Windows service)
 MadaraService --bootstrap <username> <pin>        create the first owner
+MadaraService --seed-demo [--days 90]             sample data, empty database only
 MadaraService --import [--suppliers f.csv] [--items f.csv] [--batches f.csv]
 MadaraService --backup                            back up the database now
 MadaraService --export-key <file>                 save the data key under a passphrase
@@ -22,6 +23,7 @@ MadaraService --import-key <file>                 restore it on a new PC";
             switch (command)
             {
                 case "--bootstrap": Bootstrap.Run(args); return 0;
+                case "--seed-demo": return DemoData.Run(args);
                 case "--import": return RunImport(args);
                 case "--backup":
                     ServiceHost.OpenData(ServiceHost.DefaultDataDir);

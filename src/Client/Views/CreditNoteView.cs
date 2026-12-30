@@ -39,11 +39,11 @@ namespace Madara.Client.Views
             split.Panel1.Controls.Add(Make.Fill(BillLines));
             split.Panel2.Controls.Add(Make.Fill(Returns));
             Controls.Add(split);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no"), BillNo, Make.Button("Load", () => Run(LoadBill)),
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no", BillNo), Make.Button("Load", () => Run(LoadBill)),
                 Make.Button("Return selected line", () => Run(AddFromBill)),
-                Make.Label("No bill? Code / barcode"), Item, Make.Button("Add", () => Run(AddWithoutBill))));
-            Controls.Add(Make.Row(DockStyle.Bottom, Total, Make.Label("Reason"), Reason,
-                Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear)));
+                Make.Field("No bill? Code / barcode", Item, 190), Make.Button("Add", () => Run(AddWithoutBill))));
+            Controls.Add(Make.Row(DockStyle.Bottom, Make.Field("Reason", Reason), 
+                Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear), Total));
             BillLines.ItemActivate += (s, e) => Run(AddFromBill);
         }
 

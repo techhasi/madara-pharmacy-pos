@@ -19,9 +19,13 @@ namespace Madara.Client.Views
 
         public DashboardView(Api api) : base(api)
         {
-            var page = new TableLayoutPanel { Dock = DockStyle.Top, Height = 554, ColumnCount = 12, RowCount = 4 };
+            // a tile is three fixed rows sized from its fonts, so the figure can never sit on the note under it
+            int caption = Theme.Body.Height + 4, figure = Theme.Figure.Height + 4, under = Theme.Small.Height * 2 + 4;
+            // the chart row holds a title and all eight payment methods; the last row is used only in a narrow window
+            int[] heights = { 50, caption + figure + under + 28, 248, 210, 0 };
+            var page = new TableLayoutPanel { Dock = DockStyle.Top, Height = heights.Sum(), ColumnCount = 12, RowCount = 5 };
             for (int i = 0; i < 12; i++) page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 12));
-            foreach (var height in new[] { 50, 104, 190, 210 }) page.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+            foreach (var height in heights) page.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
 
             var quick = Make.Row(DockStyle.Fill,
                 Make.Button("Take payment", () => Go("Cashier"), Theme.Accent),
@@ -34,16 +38,26 @@ namespace Madara.Client.Views
             page.Controls.Add(quick, 0, 0);
             page.SetColumnSpan(quick, 12);
 
-            (Label Value, Label Note) Tile(int column, string caption, Action open)
+            (Label Value, Label Note) Tile(int column, string name, Action open)
             {
-                var value = new Label { Text = "-", Dock = DockStyle.Fill, Font = Theme.Figure, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-                var note = new Label { Dock = DockStyle.Bottom, Height = 20, Font = Theme.Small, ForeColor = Theme.Muted, AutoEllipsis = true };
-                var title = new Label { Text = caption, Dock = DockStyle.Top, Height = 20, ForeColor = Theme.Muted };
-                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 10), Cursor = Cursors.Hand };
-                card.Controls.Add(value);
-                card.Controls.Add(title);
-                card.Controls.Add(note);
-                foreach (Control c in new Control[] { card, value, note, title }) c.Click += (s, e) => open();
+                Label Part(Font font, Color colour, ContentAlignment align) => new Label
+                { Dock = DockStyle.Fill, Margin = new Padding(0), Font = font, ForeColor = colour, TextAlign = align, AutoEllipsis = true };
+                var title = Part(Theme.Body, Theme.Muted, ContentAlignment.MiddleLeft);
+                title.Text = name;
+                var value = Part(Theme.Figure, Theme.Ink, ContentAlignment.MiddleLeft);
+                value.Text = "-";
+                var note = Part(Theme.Small, Theme.Muted, ContentAlignment.TopLeft);
+                var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
+                rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                foreach (int height in new[] { caption, figure, under }) rows.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+                rows.Controls.Add(title, 0, 0);
+                rows.Controls.Add(value, 0, 1);
+                rows.Controls.Add(note, 0, 2);
+                // a large sum in a narrow tile steps down in size instead of being cut off
+                Theme.Fit(value, Theme.Figure, new Font("Segoe UI Semibold", 20f), new Font("Segoe UI Semibold", 16f), Theme.Heading);
+                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 10), Padding = new Padding(12, 8, 8, 8), Cursor = Cursors.Hand };
+                card.Controls.Add(rows);
+                foreach (Control c in new Control[] { card, rows, title, value, note }) c.Click += (s, e) => open();
                 page.Controls.Add(card, column, 1);
                 page.SetColumnSpan(card, 3);
                 return (value, note);
@@ -73,7 +87,27 @@ namespace Madara.Client.Views
             Expiring.ItemActivate += (s, e) => Go("Expiring");
             Latest.ItemActivate += (s, e) => Go("Bills");
 
+            foreach (var list in new[] { Low, Expiring, Latest }) Theme.KeepColumnsFitted(list);
+
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            // a third of a narrow window cannot hold a bill number, amount and status: the lists get more room each
+            bool narrow = false;
+            void At(Control content, int column, int row, int span)
+            {
+                page.SetCellPosition(content.Parent, new TableLayoutPanelCellPosition(column, row));
+                page.SetColumnSpan(content.Parent, span);
+            }
+            scroll.SizeChanged += (s, e) =>
+            {
+                if (narrow == scroll.Width < 900) return;
+                narrow = !narrow;
+                page.SuspendLayout();
+                if (narrow) { At(Latest, 0, 3, 6); At(Low, 6, 3, 6); At(Expiring, 0, 4, 12); }
+                else { At(Low, 0, 3, 4); At(Expiring, 4, 3, 4); At(Latest, 8, 3, 4); }
+                page.RowStyles[4].Height = narrow ? heights[3] : 0;
+                page.Height = heights.Sum() + (narrow ? heights[3] : 0);
+                page.ResumeLayout();
+            };
             scroll.Controls.Add(page);
             Controls.Add(scroll);
         }
@@ -110,6 +144,7 @@ namespace Madara.Client.Views
             foreach (var x in d.Expiry) Expiring.Add(x, x.Name, x.ExpiryDate, x.Qty).ForeColor = Fmt.ExpiryColor(x.ExpiryDate);
             Latest.Items.Clear();
             foreach (var b in latest.Bills.Take(8)) Latest.Add(b, b.BillNo, Money.Format(b.NetCents), b.Status);
+            foreach (var list in new[] { Low, Expiring, Latest }) Theme.FitColumns(list);
 
             if (d.BackupState == "failed") Say("The last backup failed. Open Reports.");
         }

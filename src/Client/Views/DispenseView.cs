@@ -28,7 +28,7 @@ namespace Madara.Client.Views
 
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Info));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no / barcode"), BillNo, Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no / barcode", BillNo, 240), Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
             Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton));
         }
 

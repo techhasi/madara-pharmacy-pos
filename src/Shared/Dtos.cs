@@ -174,4 +174,34 @@ namespace Madara.Shared
 
     // ── Error ─────────────────────────────────────────────────────────────────
     public class ErrorResponse { public string Error; public string Code; }
+
+    // ── Reports ──────────────────────────────────────────────────────────────
+    public class SalesReportDto
+    {
+        public string From; public string To; public string Group;
+        public ReportTotals Totals = new ReportTotals();
+        public List<ReportBucket> Series = new List<ReportBucket>();
+        public List<ReportMethod> Methods = new List<ReportMethod>();
+        public List<ReportStaff> Staff = new List<ReportStaff>();
+        [JsonProperty("top_items")] public List<ReportItem> TopItems = new List<ReportItem>();
+    }
+    public class ReportTotals
+    {
+        public int Bills; [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("discount_cents")] public long DiscountCents;
+        [JsonProperty("net_cents")] public long NetCents; [JsonProperty("returns_cents")] public long ReturnsCents;
+        [JsonProperty("average_cents")] public long AverageCents;
+    }
+    public class ReportStaff : ReportTotals { [JsonProperty("user_id")] public int UserId; public string Name; }
+    public class ReportBucket { public string Start; public int Bills; [JsonProperty("net_cents")] public long NetCents; }
+    public class ReportMethod { public string Method; public int Bills; [JsonProperty("amount_cents")] public long AmountCents; }
+    public class ReportItem { [JsonProperty("item_id")] public int ItemId; public string Name; public long Qty; [JsonProperty("sales_cents")] public long SalesCents; }
+    public class StockReportDto
+    {
+        [JsonProperty("cost_cents")] public long CostCents; [JsonProperty("retail_cents")] public long RetailCents;
+        [JsonProperty("expired_cost_cents")] public long ExpiredCostCents;
+        [JsonProperty("low_count")] public int LowCount; [JsonProperty("out_count")] public int OutCount;
+        [JsonProperty("expiring_count")] public int ExpiringCount; [JsonProperty("expired_count")] public int ExpiredCount;
+        public List<ReportExpiryMonth> Expiry = new List<ReportExpiryMonth>();
+    }
+    public class ReportExpiryMonth { public string Month; public int Batches; public long Qty; [JsonProperty("cost_cents")] public long CostCents; }
 }

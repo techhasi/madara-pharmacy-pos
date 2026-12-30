@@ -36,7 +36,7 @@ namespace Madara.Client.Views
             _previous = Make.Button("Previous", () => { _offset = Math.Max(0, _offset - PageSize); Run(LoadData); });
             _next = Make.Button("Next", () => { _offset += PageSize; Run(LoadData); });
 
-            var top = Make.Row(DockStyle.Top, Make.Label("Search"), Search);
+            var top = Make.Row(DockStyle.Top, Make.Field("Search", Search, 260));
             if (api.Role == "owner" || api.Role == "preparer")
                 top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
             top.Controls.Add(Make.Button("Batches", () => Run(Batches)));

@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+using Charting = System.Windows.Forms.DataVisualization.Charting;
 
 namespace Madara.Client
 {
@@ -133,5 +134,143 @@ namespace Madara.Client
                 g.FillPath(brush, path);
             }
         }
+    }
+
+    public enum ReportChartKind { Column, Line, Area, Bar, Doughnut }
+
+    /// <summary>
+    /// The charts on the Reports screen, using the chart control built into .NET Framework 4.8.
+    /// One series in the accent hue; only the doughnut uses several colours, with a legend.
+    /// </summary>
+    internal class ReportChart : Panel
+    {
+        /// <summary>Categorical colours in a fixed order; grey is kept for "Other". Never cycled.</summary>
+        public static readonly Color[] Palette =
+        {
+            Theme.Accent, Color.FromArgb(46, 98, 176), Color.FromArgb(214, 137, 16),
+            Color.FromArgb(125, 80, 170), Color.FromArgb(190, 62, 98)
+        };
+        public static readonly Color OtherColour = Color.FromArgb(152, 162, 173);
+
+        // the chart control throws when layout squeezes it to nothing, hence the minimum size
+        private readonly Charting.Chart _chart = new Charting.Chart { Dock = DockStyle.Fill, BackColor = Theme.Card, MinimumSize = new Size(60, 60) };
+        private readonly Label _empty = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, BackColor = Theme.Card };
+
+        /// <summary>Points drawn; 0 while the empty message shows.</summary>
+        public int PointCount { get; private set; }
+        public ReportChartKind Kind { get; private set; }
+        public string Message { get; private set; } = "";
+
+        public ReportChart()
+        {
+            BackColor = Theme.Card;
+            Controls.Add(_chart);
+            Controls.Add(_empty);
+        }
+
+        /// <param name="colours">One per point, for the doughnut only.</param>
+        public void Draw(ReportChartKind kind, IList<ChartPoint> points, string empty, IList<Color> colours = null)
+        {
+            Kind = kind;
+            _chart.Series.Clear();
+            _chart.ChartAreas.Clear();
+            _chart.Legends.Clear();
+            bool any = points.Any(p => p.Amount > 0);
+            PointCount = any ? points.Count : 0;
+            _empty.Text = empty;
+            Message = any ? "" : empty;
+            _empty.Visible = !any;
+            _chart.Visible = any;
+            if (!any) return;
+
+            var area = new Charting.ChartArea("main") { BackColor = Theme.Card };
+            _chart.ChartAreas.Add(area);
+            var series = new Charting.Series("values") { ChartArea = area.Name, Color = Theme.Accent };
+            _chart.Series.Add(series);
+
+            // plotting positions only: every figure shown is formatted from the integer cents
+            foreach (var p in points)
+            {
+                var point = new Charting.DataPoint { AxisLabel = Short(p.Label), ToolTip = p.Tip };
+                point.SetValueY(p.Amount / 100m);
+                series.Points.Add(point);
+            }
+
+            if (kind == ReportChartKind.Doughnut)
+            {
+                series.ChartType = Charting.SeriesChartType.Doughnut;
+                series["DoughnutRadius"] = "40";
+                series["PieLabelStyle"] = "Disabled";
+                series["PieStartAngle"] = "270";
+                _chart.Legends.Add(new Charting.Legend
+                {
+                    Font = Theme.Small, ForeColor = Theme.Ink, BackColor = Theme.Card,
+                    Docking = Charting.Docking.Right, Alignment = StringAlignment.Center
+                });
+                for (int i = 0; i < points.Count; i++)
+                {
+                    var point = series.Points[i];
+                    point.Color = colours != null && i < colours.Count ? colours[i] : OtherColour;
+                    point.BorderColor = Theme.Card;
+                    point.BorderWidth = 2;
+                    point.LegendText = points[i].Label + "   " + points[i].Value;
+                    point.LegendToolTip = points[i].Tip;
+                }
+                return;
+            }
+
+            series.ChartType = kind == ReportChartKind.Line ? Charting.SeriesChartType.Line
+                : kind == ReportChartKind.Area ? Charting.SeriesChartType.Area
+                : kind == ReportChartKind.Bar ? Charting.SeriesChartType.Bar : Charting.SeriesChartType.Column;
+            if (kind == ReportChartKind.Line)
+            {
+                series.BorderWidth = 2;
+                series.MarkerStyle = Charting.MarkerStyle.Circle;
+                series.MarkerSize = 8;
+            }
+            else if (kind == ReportChartKind.Area)
+            {
+                series.Color = Color.FromArgb(70, Theme.Accent);
+                series.BorderColor = Theme.Accent;
+                series.BorderWidth = 2;
+                series.MarkerStyle = Charting.MarkerStyle.Circle;
+                series.MarkerSize = 6;
+                series.MarkerColor = Theme.Accent;
+            }
+            else
+            {
+                series["PointWidth"] = "0.65";
+                series["MaxPixelPointWidth"] = "28";
+            }
+
+            foreach (var axis in new[] { area.AxisX, area.AxisY })
+            {
+                axis.LineColor = Theme.Line;
+                axis.MajorTickMark.Enabled = false;
+                axis.LabelStyle.ForeColor = Theme.Ink;
+                axis.LabelStyle.Font = Theme.Small;
+                axis.IsLabelAutoFit = false;
+            }
+            area.AxisX.MajorGrid.Enabled = false;
+            area.AxisY.MajorGrid.LineColor = Theme.Line;
+            area.AxisY.LineWidth = 0;
+            area.AxisY.LabelStyle.Format = "#,##0.##";
+            area.AxisY.Title = "Rs";
+            area.AxisY.TitleFont = Theme.Small;
+            area.AxisY.TitleForeColor = Theme.Ink;
+            if (kind == ReportChartKind.Bar)
+            {
+                area.AxisX.Interval = 1;
+                area.AxisX.IsReversed = true;       // largest at the top
+            }
+            else
+            {
+                area.AxisX.Interval = Math.Max(1, (points.Count + 12) / 13);
+                // many columns, each labelled: two rows of labels, or a word is broken across lines
+                area.AxisX.LabelStyle.IsStaggered = points.Count > 10 && area.AxisX.Interval == 1;
+            }
+        }
+
+        private static string Short(string label) => label.Length <= 26 ? label : label.Substring(0, 24) + "...";
     }
 }

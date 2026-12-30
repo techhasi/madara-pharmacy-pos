@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 using Madara.Client.Views;
@@ -13,7 +14,11 @@ namespace Madara.Client
     {
         private readonly Api _api;
         private readonly Panel _content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Page };
-        private readonly Label _heading = new Label { Dock = DockStyle.Top, Height = 52, Font = Theme.Heading, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(16, 0, 0, 4) };
+        private readonly Label _heading = new Label { Dock = DockStyle.Top, Height = 46, Font = Theme.PageTitle, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(16, 0, 0, 2) };
+        private readonly FlowLayoutPanel _menu;
+        private readonly Panel _side;
+        private readonly System.Collections.Generic.List<Label> _groups = new System.Collections.Generic.List<Label>();
+        private FormWindowState _before;
         private readonly List<(View View, FlatButton Button)> _pages = new List<(View, FlatButton)>();
         private View _current;
         private readonly ToolStripStatusLabel _status = new ToolStripStatusLabel("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -78,16 +83,22 @@ namespace Madara.Client
             MinimumSize = new Size(1000, 640);
             StartPosition = FormStartPosition.CenterScreen;
 
-            var menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(10, 0, 0, 0) };
+            _menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(10, 4, 0, 0) };
+            var tips = new ToolTip();
             string group = null;
             foreach (var view in ViewsFor(api))
             {
                 var place = Place(view);
                 if (place.Group != group)
-                    menu.Controls.Add(new Label { Text = group = place.Group, Width = 180, Height = 19, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), ForeColor = Color.FromArgb(122, 154, 158), TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(8, 0, 0, 1) });
-                var button = new FlatButton { Text = view.MenuText, Icon = place.Icon, Kind = ButtonKind.Navigation, Width = 180, MinimumSize = new Size(0, 30), Height = 30, Margin = new Padding(0, 1, 0, 1) };
+                {
+                    var caption = new Label { Text = group = place.Group, Height = 20, Font = new Font("Segoe UI", 7.5f), ForeColor = Color.FromArgb(146, 156, 170), TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(9, 0, 0, 2) };
+                    _groups.Add(caption);
+                    _menu.Controls.Add(caption);
+                }
+                var button = new FlatButton { Text = view.MenuText, Icon = place.Icon, Kind = ButtonKind.Navigation, MinimumSize = new Size(0, 30), Margin = new Padding(0, 0, 0, 2) };
+                tips.SetToolTip(button, view.MenuText);
                 button.Click += (s, e) => Open(view);
-                menu.Controls.Add(button);
+                _menu.Controls.Add(button);
                 _pages.Add((view, button));
                 view.Visible = false;
                 _content.Controls.Add(view);
@@ -105,23 +116,18 @@ namespace Madara.Client
                     LogOut();
                 };
             }
-            var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
-            var brand = new Label { Text = "Madara\nPharmacy", Dock = DockStyle.Top, Height = 62, ForeColor = Color.White, Font = Theme.Heading, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
-            var who = new Label { Text = api.DisplayName + "\n" + api.Role + "  -  " + api.Station, Dock = DockStyle.Bottom, Height = 58, ForeColor = Theme.SideText, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(22, 0, 0, 0) };
-            side.Controls.Add(menu);
-            side.Controls.Add(brand);
-            side.Controls.Add(who);
+            _side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
+            _side.Controls.Add(_menu);
+            _menu.SizeChanged += (s, e) => SizeMenu();
 
             var strip = new StatusStrip { BackColor = Theme.Card, SizingGrip = false };
             strip.Items.Add(_status);
             strip.Items.Add(_online);
-            var logout = new ToolStripStatusLabel("Log out") { IsLink = true };
-            logout.Click += async (s, e) => { await _api.Logout(); LogOut(); };
-            strip.Items.Add(logout);
 
             Controls.Add(_content);
             Controls.Add(_heading);
-            Controls.Add(side);
+            Controls.Add(_side);
+            Controls.Add(TopBar(tips));
             Controls.Add(strip);
 
             _health.Tick += async (s, e) =>
@@ -132,8 +138,91 @@ namespace Madara.Client
                 _health.Interval = ok ? 10000 : 5000;      // reconnect within 5 s (US-13)
                 if (ok && ++_ticks % 30 == 0) CheckBackup();
             };
-            Shown += (s, e) => { _health.Start(); if (_pages.Count > 0) Open(_pages[0].View); CheckBackup(); };
-            FormClosed += (s, e) => { _health.Dispose(); _tray?.Dispose(); };
+            Shown += (s, e) => { _health.Start(); SizeMenu(); if (_pages.Count > 0) Open(_pages[0].View); CheckBackup(); };
+            FormClosed += (s, e) => { _health.Dispose(); tips.Dispose(); _tray?.Dispose(); };
+        }
+
+        /// <summary>Brand and menu button on the left; full screen, who is signed in and Log out on the right.</summary>
+        private Panel TopBar(ToolTip tips)
+        {
+            var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Card, Padding = new Padding(0, 0, 0, 1) };
+            bar.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1);
+            };
+
+            var mark = new Panel { Size = new Size(30, 30), Margin = new Padding(0, 3, 10, 0) };
+            mark.Paint += (s, e) => DrawBrand(e.Graphics, 30);
+            var menuButton = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.Menu, Size = new Size(36, 36), Margin = new Padding(14, 0, 0, 0), AccessibleName = "Show or fold the menu" };
+            menuButton.Click += (s, e) => ToggleMenu();
+            tips.SetToolTip(menuButton, menuButton.AccessibleName);
+            var left = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 320, WrapContents = false, Padding = new Padding(16, 9, 0, 0) };
+            left.Controls.Add(mark);
+            left.Controls.Add(new Label { Text = "Madara Pharmacy", AutoSize = true, Font = Theme.Heading, Margin = new Padding(0, 5, 0, 0) });
+            left.Controls.Add(menuButton);
+
+            var logout = new LinkLabel { Text = "Log out", AutoSize = true, LinkColor = Theme.AccentDark, ActiveLinkColor = Theme.Accent, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.Strong, Margin = new Padding(14, 9, 0, 0) };
+            logout.LinkClicked += async (s, e) => { await _api.Logout(); LogOut(); };
+            var who = new Label { Text = _api.DisplayName + "\n" + _api.Role + "  -  " + _api.Station, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(14, 2, 0, 0), UseMnemonic = false };
+            var full = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.FullScreen, Size = new Size(36, 36), Margin = new Padding(0), AccessibleName = "Full screen" };
+            full.Click += (s, e) => ToggleFullScreen();
+            tips.SetToolTip(full, full.AccessibleName);
+            var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, 9, 18, 0) };
+            right.Controls.Add(logout);
+            right.Controls.Add(who);
+            right.Controls.Add(full);
+            full.Margin = new Padding(14, 0, 0, 0);
+
+            bar.Controls.Add(left);
+            bar.Controls.Add(right);
+            return bar;
+        }
+
+        /// <summary>A teal rounded square with a white cross.</summary>
+        internal static void DrawBrand(Graphics g, int size)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Theme.Round(new Rectangle(0, 0, size - 1, size - 1), size / 4))
+            using (var brush = new SolidBrush(Theme.Accent)) g.FillPath(brush, path);
+            float arm = size / 5f, long_ = size * 0.6f, from = (size - long_) / 2, mid = (size - arm) / 2;
+            g.FillRectangle(Brushes.White, from, mid, long_, arm);
+            g.FillRectangle(Brushes.White, mid, from, arm, long_);
+        }
+
+        /// <summary>Rows are 38 px, shorter when the window is too low to show them all.</summary>
+        private void SizeMenu()
+        {
+            if (_pages.Count == 0) return;
+            bool folded = _side.Width < 100;
+            int width = folded ? 38 : 180;
+            int room = _menu.Height - _menu.Padding.Vertical - _groups.Count * 20;
+            int height = Math.Max(30, Math.Min(38, room / _pages.Count - 2));
+            _menu.SuspendLayout();
+            foreach (var caption in _groups) { caption.Width = width; caption.ForeColor = folded ? Theme.Side : Color.FromArgb(146, 156, 170); }
+            foreach (var page in _pages) page.Button.Size = new Size(width, height);
+            _menu.ResumeLayout();
+        }
+
+        private void ToggleMenu()
+        {
+            _side.Width = _side.Width < 100 ? 200 : 58;
+            SizeMenu();
+        }
+
+        private void ToggleFullScreen()
+        {
+            if (FormBorderStyle == FormBorderStyle.None)
+            {
+                FormBorderStyle = FormBorderStyle.Sizable;
+                WindowState = _before;
+            }
+            else
+            {
+                _before = WindowState;
+                FormBorderStyle = FormBorderStyle.None;
+                WindowState = FormWindowState.Normal;       // a maximised window must be restored first to cover the taskbar
+                WindowState = FormWindowState.Maximized;
+            }
         }
 
         private void Open(View view)

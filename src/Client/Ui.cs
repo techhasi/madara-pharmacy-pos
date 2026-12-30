@@ -57,7 +57,7 @@ namespace Madara.Client
                     }
                     else input = new TextBox { Text = f.Value, Width = 280, UseSystemPasswordChar = f.Secret };
                     table.Controls.Add(new Label { Text = f.Label, AutoSize = true, Anchor = AnchorStyles.Left });
-                    table.Controls.Add(input);
+                    table.Controls.Add(f.Check ? input : new InputBox(input) { Width = 300 });
                     inputs[f.Name] = input;
                 }
 
@@ -117,9 +117,25 @@ namespace Madara.Client
         public static FlowLayoutPanel Row(DockStyle dock, params Control[] controls)
         {
             var row = new FlowLayoutPanel { Dock = dock, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 2, 0, 6) };
+            // where a row has captioned inputs, everything else lines up with the inputs rather than the captions
+            void Align()
+            {
+                if (!row.Controls.OfType<FieldPanel>().Any()) return;
+                foreach (Control c in row.Controls)
+                {
+                    if (c is FieldPanel) continue;
+                    c.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                }
+            }
+            row.ControlAdded += (s, e) => Align();
             row.Controls.AddRange(controls);
+            Align();
             return row;
         }
+
+        /// <summary>A caption above a filled input. The control passed in is still the one to read and write.</summary>
+        public static FieldPanel Field(string caption, Control input, int width = 0)
+            => new FieldPanel(caption, input, width > 0 ? width : input.Width + 20);
 
         public static CardPanel Fill(Control content)
         {
@@ -136,7 +152,8 @@ namespace Madara.Client
             foreach (var c in columns)
             {
                 var parts = c.Split(':');
-                list.Columns.Add(parts[0], int.Parse(parts[1]), parts.Length > 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+                list.Columns.Add(parts[0], int.Parse(parts[1]), parts.Length > 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left)
+                    .Tag = int.Parse(parts[1]);         // the designed width, for Theme.FitColumns
             }
             Theme.Style(list);
             return list;

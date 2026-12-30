@@ -257,3 +257,42 @@ Where this section differs from the text above, this section is what the service
   `{ bills: [...], counts: { <status>: n } }`, newest first, at most 200. Dates default to today.
 - `GET /reports/dashboard` (owner): today's and yesterday's totals, `week`, `methods`, `top_items`,
   stock counts, `stock_alerts`, `expiry`.
+
+## 13. Sales and stock reports
+
+Both are owner only (403 for every other role). Money is integer cents; dates are the main PC's local dates.
+
+### GET /reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|week|month&user_id=int&method=string
+
+All parameters are optional: `from` defaults to today, `to` to `from`, `group` to `day`.
+400 for a bad date, `from` after `to`, more than 400 days, an unknown `group` or `method`, or a `user_id`
+that is not a positive number. `method` is one of the `bill_payments.method` values.
+
+```
+{ "from", "to", "group",
+  "totals":  { "bills", "gross_cents", "discount_cents", "net_cents", "returns_cents", "average_cents" },
+  "series":  [ { "start", "bills", "net_cents" } ],          // every bucket in the range, zeros included
+  "methods": [ { "method", "bills", "amount_cents" } ],      // cash is net of change
+  "staff":   [ { "user_id", "name", "bills", "gross_cents", "discount_cents", "net_cents",
+                 "returns_cents", "average_cents" } ],
+  "top_items": [ { "item_id", "name", "qty", "sales_cents" } ] }   // 10 at most, by value
+```
+
+- Sales count every bill paid in the range, cancelled ones included, as the daily summary does.
+  Refunds, cancellations among them, are in `returns_cents` by the date the credit note was issued.
+- `user_id` is the cashier of the bill. A return counts for the cashier of its bill, or for the issuer
+  when it has no bill.
+- `method` keeps whole bills (and their returns) that were paid wholly or partly that way; `methods`
+  then lists only the amount taken by that method. Returns without a bill are left out.
+- `week` starts on Monday; `start` is the first day of the week or month, which may be before `from`.
+- `top_items` leaves cancelled bills out; `sales_cents` is before the bill discount.
+
+### GET /reports/stock
+
+The stock as it is now.
+
+```
+{ "cost_cents", "retail_cents",        // unexpired units at batch cost and at the current selling price
+  "expired_cost_cents", "low_count", "out_count", "expiring_count", "expired_count",   // as on the dashboard
+  "expiry": [ { "month", "batches", "qty", "cost_cents" } ] }   // "" = already expired, then 12 months
+```

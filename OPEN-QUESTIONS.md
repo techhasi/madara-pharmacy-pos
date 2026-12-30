@@ -72,7 +72,7 @@ Deferred to Release 3 in the prompt.
 
 ---
 
-**OQ-32 — Features of the old system**
+**OQ-35 — Features of the old system**
 The videos show screens we have not built (see TODO.md, section 3). Which does the shop use every
 day and need before switching? The old system buttons alone do not tell us their rules.
 
@@ -149,3 +149,15 @@ There is no screen yet to change an item's minimum level.
 "Sales today" matches the daily report (cancelled bills included, returns shown separately); top sellers
 leave cancelled bills out and do not subtract returns. Cashiers can reprint any bill, marked COPY.
 Is that acceptable?
+
+**OQ-32 — Who a sale belongs to in the staff report**
+"Staff" is the cashier who took the payment, not whoever prepared the slip. A return counts for the
+cashier of the original bill (the issuer if there is no bill). Which does "Sales user-wise" mean to you?
+
+**OQ-33 — Payment method filter with split payments**
+Choosing a method shows whole bills paid wholly or partly that way; only the payment method view shows
+just the amount taken by that method. Is this right?
+
+**OQ-34 — Figures the reports do not show**
+Gross profit is not shown: the cost of a batch can change when it is received again, and cost may be
+missing. Top items are valued before the bill discount, which is not split over lines. Is profit needed?

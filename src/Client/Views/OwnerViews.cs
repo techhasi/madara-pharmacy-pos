@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -11,103 +12,6 @@ using Newtonsoft.Json.Linq;
 
 namespace Madara.Client.Views
 {
-    /// <summary>Daily figures, backup, and bill cancellation (US-06, US-14).</summary>
-    public class ReportView : View
-    {
-        public override string Title => "Reports";
-
-        internal readonly TextBox Date, BillNo;
-        internal readonly TextBox Summary;
-        private readonly Label _net, _bills, _discount, _returns;
-
-        public ReportView(Api api) : base(api)
-        {
-            Date = Make.Box(90, () => Run(LoadData));
-            Date.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            BillNo = Make.Box(120, () => Run(CancelBill));
-            Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = new Font("Consolas", 11f) };
-
-            var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 108, ColumnCount = 4 };
-            Label Tile(string caption)
-            {
-                var value = new Label { Text = "-", Dock = DockStyle.Fill, Font = Theme.Figure, TextAlign = ContentAlignment.MiddleLeft };
-                var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 10) };
-                card.Controls.Add(value);
-                card.Controls.Add(new Label { Text = caption, Dock = DockStyle.Top, ForeColor = Theme.Muted, AutoSize = true });
-                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
-                tiles.Controls.Add(card);
-                return value;
-            }
-            _net = Tile("Net sales, Rs");
-            _bills = Tile("Bills");
-            _discount = Tile("Discounts, Rs");
-            _returns = Tile("Returns, Rs");
-
-            Controls.Add(Make.Fill(Summary));
-            Controls.Add(tiles);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Make.Button("Show", () => Run(LoadData)),
-                Make.Button("Back up now", () => Run(BackUp))));
-            Controls.Add(Make.Row(DockStyle.Bottom, Make.Label("Cancel bill (within 24 h)"), BillNo,
-                Make.Button("Cancel bill", () => Run(CancelBill), Color.Firebrick)));
-        }
-
-        public override void Activated() => Run(LoadData);
-
-        internal async Task LoadData()
-        {
-            var r = await Api.Get<JObject>("reports/daily-summary?date=" + Uri.EscapeDataString(Date.Text.Trim()));
-            string Rs(string key) => "Rs " + Money.Format((long)r[key]);
-            var text = new StringBuilder()
-                .AppendLine($"Sales for {r["date"]}").AppendLine()
-                .AppendLine($"Bills     {r["bills_count"]}")
-                .AppendLine($"Gross     {Rs("gross_cents")}")
-                .AppendLine($"Discount  {Rs("discount_cents")}")
-                .AppendLine($"Net       {Rs("net_cents")}")
-                .AppendLine($"Returns   {Rs("returns_cents")}").AppendLine();
-            foreach (var m in r["by_payment_method"])
-                text.AppendLine($"{m["method"],-9} Rs {Money.Format((long)m["amount_cents"])}");
-            var backup = r["backup_status"];
-            text.AppendLine().AppendLine($"Last backup: {backup?["state"] ?? "never"} {Fmt.LocalTime((string)backup?["last_run"])}");
-            if (backup?["error"] != null) text.AppendLine("Backup error: " + backup["error"]);
-            Summary.Text = text.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
-            _net.Text = Money.Format((long)r["net_cents"]);
-            _bills.Text = (string)r["bills_count"];
-            _discount.Text = Money.Format((long)r["discount_cents"]);
-            _returns.Text = Money.Format((long)r["returns_cents"]);
-        }
-
-        internal async Task BackUp()
-        {
-            Say("Backing up...");
-            var r = await Api.Post<JObject>("backup/run", new { });
-            if ((string)r["state"] == "ok") Ui.Info((bool?)r["uploaded"] == true ? "Backup saved and uploaded." : "Backup saved on the main PC (no upload configured).");
-            else Ui.Error("Backup failed: " + r["error"]);
-            await LoadData();
-        }
-
-        internal async Task CancelBill()
-        {
-            if (BillNo.Text.Trim() == "") return;
-            var bill = await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(BillNo.Text.Trim()));
-            var items = string.Join("\n", bill.Lines.Select(l => $"{l.Qty} x {l.Name}"));
-            var v = Ui.Ask($"Cancel {bill.BillNo} - Rs {Money.Format(bill.NetCents)}", new[]
-            {
-                Field.Text("reason", "Reason"), Field.Flag("stock", "Put the items back into stock", bill.Status == "paid")
-            });
-            if (v == null) return;
-            if (v["reason"].Trim() == "") { Ui.Error("Enter a reason."); return; }
-            if (!Ui.Confirm($"Cancel {bill.BillNo}?\n{items}")) return;
-
-            var r = await Api.Post<JObject>($"bills/{bill.Id}/cancel", new BillCancelRequest { Reason = v["reason"], ReturnToStock = v["stock"] == "1" });
-            var note = r["credit_note"].ToObject<CreditNoteResponse>();
-            Printing.Print("Credit note " + note.CnNo, Printing.CreditVoucher(note, v["reason"], Api.DisplayName));
-            Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
-                    "If you refund cash, record it as 'paid_out' in the cashier's shift.");
-            BillNo.Clear();
-            await LoadData();
-        }
-    }
-
     /// <summary>Staff accounts and PINs.</summary>
     public class UserView : View
     {
@@ -164,7 +68,7 @@ namespace Madara.Client.Views
         }
     }
 
-    /// <summary>Shop settings, grouped under a small menu.</summary>
+    /// <summary>Shop settings as a form under a section menu, plus this counter's receipt printer.</summary>
     public class SettingsView : View
     {
         public override string Title => "Settings";
@@ -180,28 +84,61 @@ namespace Madara.Client.Views
             ("Receipt", "receipt_footer", "Last line on the receipt"),
             ("Backup", "backup_rclone_remote", "Online backup folder (blank = this PC only)"),
         };
+        private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
 
+        /// <summary>The current section's settings; its selected row is what Change edits.</summary>
         internal readonly ListView Settings;
         internal readonly List<FlatButton> Sections = new List<FlatButton>();
+        /// <summary>The form's inputs by setting key. Unsaved typing is kept while moving between sections.</summary>
+        internal readonly Dictionary<string, TextBox> Inputs = new Dictionary<string, TextBox>();
+        internal readonly List<RadioButton> Printers = new List<RadioButton>();
+
+        private readonly FlowLayoutPanel _form, _printers;
+        private readonly Label _title;
         private JToken _all;
+        /// <summary>The printer option as first shown; only a different one is written to this PC.</summary>
+        private string _shownPrinter;
         private string _section = "Sales rules";
 
         public SettingsView(Api api) : base(api)
         {
             Settings = Make.Grid("Setting:340", "Value:300");
-            var menu = new CardPanel { Dock = DockStyle.Left, Width = 170 };
-            foreach (var name in Known.Select(k => k.Section).Distinct().Concat(new[] { "Other" }).Reverse())
+            Settings.Visible = false;
+
+            var menu = new Panel { Dock = DockStyle.Left, Width = 160 };
+            var names = Known.Select(k => k.Section).Distinct().Concat(new[] { "Other", PrinterSection }).ToList();
+            foreach (var name in Enumerable.Reverse(names))
             {
-                var button = new FlatButton { Text = name, Dock = DockStyle.Top, Height = 38 };
+                var button = new FlatButton { Text = name, Dock = DockStyle.Fill, Kind = ButtonKind.Tile };
                 button.Click += (s, e) => { _section = name; ShowSection(); };
-                menu.Controls.Add(button);
+                var slot = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(0, 0, 0, 6) };
+                slot.Controls.Add(button);
+                menu.Controls.Add(slot);
                 Sections.Insert(0, button);
             }
-            Controls.Add(Make.Fill(Settings));
+
+            _title = new Label { Dock = DockStyle.Top, Height = 34, Font = Theme.Heading };
+            _form = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
+            _form.SizeChanged += (s, e) => Widen();
+            _printers = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Visible = false };
+            var card = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12) };
+            card.Controls.Add(_form);
+            card.Controls.Add(_printers);
+            card.Controls.Add(Settings);
+            card.Controls.Add(_title);
+
+            var save = Make.Button("Save", () => Run(Save), Color.DarkGreen);
+            save.AutoSize = false;
+            save.Dock = DockStyle.Right;
+            save.Width = 130;
+            var bar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(0, 0, 0, 8) };
+            bar.Controls.Add(save);
+
+            Controls.Add(card);
             Controls.Add(new Panel { Dock = DockStyle.Left, Width = 12 });
             Controls.Add(menu);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Button("Change", () => Run(Change))));
-            Settings.ItemActivate += (s, e) => Run(Change);
+            Controls.Add(bar);
+            ShowSection();
         }
 
         public override void Activated() => Run(LoadData);
@@ -210,26 +147,120 @@ namespace Madara.Client.Views
         {
             var r = await Api.Get<JObject>("settings");
             _all = r["settings"];
+            foreach (var old in Inputs.Values) old.Parent?.Parent?.Dispose();
+            Inputs.Clear();
+            foreach (var s in _all)
+                Inputs[(string)s["key"]] = new TextBox { Text = (string)s["value"], Font = Theme.Input };
             ShowSection();
         }
 
+        private static string SectionOf(string key) => Known.FirstOrDefault(k => k.Key == key).Section ?? "Other";
+        private static string LabelOf(string key) => Known.FirstOrDefault(k => k.Key == key).Label ?? key;
+
+        private readonly Dictionary<string, FieldPanel> _fields = new Dictionary<string, FieldPanel>();
+
         private void ShowSection()
         {
-            foreach (var button in Sections)
-            {
-                button.Kind = button.Text == _section ? ButtonKind.Primary : ButtonKind.Secondary;
-                button.Invalidate();
-            }
+            foreach (var button in Sections) button.Current = button.Text == _section;
+            bool printer = _section == PrinterSection;
+            _title.Text = printer ? "Receipt printer for this counter" : _section;
+            _printers.Visible = printer;
+            _form.Visible = !printer;
+            if (printer) ShowPrinters();
+
             Settings.Items.Clear();
-            if (_all == null) return;
-            foreach (var s in _all)
+            _form.SuspendLayout();
+            _form.Controls.Clear();
+            foreach (var s in _all ?? new JArray())
             {
                 string key = (string)s["key"];
-                var known = Known.FirstOrDefault(k => k.Key == key);
-                if ((known.Section ?? "Other") == _section) Settings.Add(s, known.Label ?? key, s["value"]);
+                if (SectionOf(key) != _section) continue;
+                Settings.Add(s, LabelOf(key), s["value"]);
+                var input = Inputs[key];
+                if (!_fields.TryGetValue(key, out var field) || !field.Contains(input))
+                    _fields[key] = field = Make.Field(LabelOf(key), input, 320);
+                _form.Controls.Add(field);
+            }
+            if (!printer && _all != null && _form.Controls.Count == 0)
+                _form.Controls.Add(new Label { Text = "Nothing to set here.", AutoSize = true, ForeColor = Theme.Muted });
+            _ = Settings.Handle;       // a hidden list only keeps its selection once it has a handle
+            _form.ResumeLayout();
+            Widen();
+        }
+
+        /// <summary>Two columns when there is room for both, otherwise one.</summary>
+        private void Widen()
+        {
+            int room = _form.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+            if (room <= 0) return;
+            int columns = room >= 660 ? 2 : 1, width = Math.Min(460, room / columns - 8);
+            foreach (var field in _form.Controls.OfType<FieldPanel>()) field.Width = width;
+        }
+
+        private void ShowPrinters()
+        {
+            if (Printers.Count > 0) return;
+            var installed = new List<string>();
+            try { installed.AddRange(System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); }
+            catch (System.ComponentModel.Win32Exception) { Say("Windows could not list the printers. Is the print spooler running?"); }
+
+            string chosen = PrinterChoice.Load();
+            if (chosen != "" && !installed.Contains(chosen)) chosen = "";
+            foreach (var name in new[] { "" }.Concat(installed))
+            {
+                var option = new RadioButton { Text = name == "" ? DefaultPrinter : name, Tag = name, Checked = name == chosen, AutoSize = true, UseMnemonic = false, Margin = new Padding(4, 4, 4, 4) };
+                Printers.Add(option);
+                _printers.Controls.Add(option);
+            }
+            _shownPrinter = chosen;
+            var test = Make.Button("Print test page", TestPrint);
+            test.Margin = new Padding(4, 12, 4, 4);
+            _printers.Controls.Add(test);
+        }
+
+        /// <summary>False when the choice could not be written; the user has been told.</summary>
+        private bool SavePrinter()
+        {
+            var option = Printers.FirstOrDefault(p => p.Checked);
+            if (option == null) return true;
+            try
+            {
+                PrinterChoice.Save((string)option.Tag);
+                _shownPrinter = (string)option.Tag;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Ui.Error("Could not save the printer choice: " + ex.Message);
+                return false;
             }
         }
 
+        private void TestPrint()
+        {
+            if (!SavePrinter()) return;
+            Printing.Print("Test page", Printing.TestPage(PrinterChoice.Load()));
+            Say("Test page sent. This printer is now used for receipts on this PC.");
+        }
+
+        /// <summary>Writes every changed setting, and the printer choice for this PC.</summary>
+        internal async Task Save()
+        {
+            // a saved printer that is unplugged today shows as the default: leave it unless another is picked
+            var picked = Printers.FirstOrDefault(p => p.Checked);
+            if (picked != null && ((string)picked.Tag != _shownPrinter || !File.Exists(PrinterChoice.FilePath))) SavePrinter();
+            var changed = (_all ?? new JArray()).Select(s => (Key: (string)s["key"], Old: (string)s["value"]))
+                                                .Where(s => Inputs[s.Key].Text != s.Old).ToList();
+            // one at a time: a refused value stops here with the typing still on screen
+            foreach (var s in changed) await Put(s.Key, Inputs[s.Key].Text);
+            if (changed.Count > 0) await LoadData();
+            Say("Settings saved.");
+        }
+
+        private Task Put(string key, string value)
+            => Api.Put<JObject>("settings/" + Uri.EscapeDataString(key), new UpdateSettingRequest { Value = value });
+
+        /// <summary>Edits the selected setting in a pop-up.</summary>
         internal async Task Change()
         {
             var setting = Settings.Selected<JToken>();
@@ -237,7 +268,7 @@ namespace Madara.Client.Views
             string key = (string)setting["key"];
             var v = Ui.Ask(Settings.SelectedItems[0].Text, new[] { Field.Text("value", "Value", (string)setting["value"]) });
             if (v == null) return;
-            await Api.Put<JObject>("settings/" + Uri.EscapeDataString(key), new UpdateSettingRequest { Value = v["value"] });
+            await Put(key, v["value"]);
             await LoadData();
         }
     }

@@ -46,13 +46,13 @@ namespace Madara.Client.Views
             InvoiceNo.TextChanged += (s, e) => _pendingGrn = null;
             InvoiceDate.TextChanged += (s, e) => _pendingGrn = null;
             Suppliers.SelectionChangeCommitted += (s, e) => _pendingGrn = null;
-            Lines = Make.Grid("Item:240", "Batch:90", "Expiry:90", "Received:70:r", "Free:50:r", "Cost:80:r", "Sell:80:r");
+            Lines = Make.Grid("Item:240", "Batch:90", "Expiry:108", "Received:70:r", "Free:50:r", "Cost:80:r", "Sell:80:r");
 
             Controls.Add(Make.Fill(Lines));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Item code / barcode"), Item, Make.Button("Add line", () => Run(AddLine)),
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item code / barcode", Item), Make.Button("Add line", () => Run(AddLine)),
                 Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Label("Supplier"), Suppliers, Make.Button("New supplier", () => Run(NewSupplier)),
-                Make.Label("Invoice no"), InvoiceNo, Make.Label("Date"), InvoiceDate));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Supplier", Suppliers), Make.Button("New supplier", () => Run(NewSupplier)),
+                Make.Field("Invoice no", InvoiceNo), Make.Field("Date", InvoiceDate, 120)));
             Controls.Add(Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen)));
         }
 

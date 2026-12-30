@@ -30,7 +30,7 @@ namespace Madara.Client.Views
             Summary = Make.Label("");
             Filters = new FilterBar(() => Run(LoadData), ("", "All"), ("paid", "To dispense"), ("dispensed", "Dispensed"), ("cancelled", "Cancelled"));
 
-            var top = Make.Row(DockStyle.Top, Make.Label("From"), From, Make.Label("To"), To, Make.Label("Bill no"), Number,
+            var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To), Make.Field("Bill no", Number),
                 Make.Button("Show", () => Run(LoadData), Theme.Accent), Make.Button("Details", () => Run(Details)));
             if (api.Role != "pharmacist") top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
 

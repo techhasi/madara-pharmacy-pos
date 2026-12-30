@@ -24,132 +24,303 @@ namespace Madara.Client.Views
         internal SlipResponse Slip;
         internal int? ShiftId;
 
+        private readonly FlatButton _cashTile;
+        private readonly List<FlatButton> _methodTiles = new List<FlatButton>();
+        private readonly TableLayoutPanel _middle;
+        private readonly Control _otherRow;
+        private readonly ReceiptPreview _preview = new ReceiptPreview { Dock = DockStyle.Fill };
+        /// <summary>True while the Cash tile is chosen.</summary>
+        private bool _cash = true;
+        /// <summary>The input the keypad types into: the last one that had the focus.</summary>
+        private TextBox _padBox;
+
         public CashierView(Api api) : base(api)
         {
+            Padding = new Padding(18, 6, 18, 12);
             SlipNo = Make.Box(130, () => Run(LoadSlip));
-            Lines = Make.Grid("Name:200", "Batch:70", "Expiry:115", "Qty:45:r", "Unit:70:r", "Amount:90:r");
+            SlipNo.Font = Theme.Input;
+            Lines = Make.Grid("Name:150", "Qty:45:r", "Expiry:100", "Batch:70", "Unit:70:r", "Amount:80:r");
             DiscountType = Make.Combo(90);
             DiscountType.Items.AddRange(new object[] { "none", "percent", "rupees" });
             DiscountType.SelectedIndex = 0;
             DiscountValue = Make.Box(70);
             DiscountReason = Make.Box(200);
-            Totals = Make.Label("", bold: true);
+            Totals = Figure(Theme.Ink);
+            Change = Figure(Theme.Good);
             Cash = Make.Box(100, () => Run(Pay));
+            Cash.Font = Theme.Heading;
+            Cash.ForeColor = Theme.AccentDark;
+            Cash.BackColor = Theme.Page;
+            Cash.BorderStyle = BorderStyle.None;
             Other = Make.Box(100, () => Run(Pay));
             Method = Make.Combo(90);           // not shown: the payment tiles choose it
             Method.Items.AddRange(OtherMethods);
             Method.SelectedIndex = 0;
-            Waiting = Make.Grid("Slip no:100", "Amount:90:r", "User:160", "Time:140");
+            Waiting = Make.Grid("Slip no:88", "Rs:72:r");
+            Waiting.ShowItemToolTips = true;
             CardLast4 = Make.Box(50);
             CardLast4.MaxLength = 4;           // never the full card number
             Reference = Make.Box(110);
-            Change = Make.Label("", bold: true);
-            Shift = Make.Label("Checking shift...");
+            Shift = new Label { Text = "Checking shift...", Dock = DockStyle.Bottom, Height = 56, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
-            var pay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true };
-            pay.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            pay.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            void Wide(Control c)
+            // ── payment: method tiles, figures, discount and keypad ──
+            var top = Columns(50, 50);
+            _cashTile = Tile("Cash", ButtonKind.Tile, () => Choose(null));
+            _cashTile.Icon = NavIcon.Banknote;
+            var card = Tile("Card", ButtonKind.Tile, () => Choose("card"));
+            card.Icon = NavIcon.Card;
+            card.Tag = "card";
+            _cashTile.Font = card.Font = Theme.Heading;
+            _methodTiles.Add(card);
+            top.Controls.Add(_cashTile, 0, 0);
+            top.Controls.Add(card, 1, 0);
+
+            var more = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
+            foreach (var (name, method) in new[] { ("LankaQR", "lankaQR"), ("Transfer", "transfer"), ("Wallet", "wallet"), ("Voucher", "voucher"), ("Cheque", "cheque"), ("Credit", "credit") })
             {
-                c.Dock = DockStyle.Top;
-                pay.Controls.Add(c);
-                pay.SetColumnSpan(c, 2);
-            }
-            void Pair(string label, Control input)
-            {
-                input.Dock = DockStyle.Top;
-                var caption = Make.Label(label);
-                caption.Margin = new Padding(4, 7, 2, 0);
-                input.Margin = new Padding(4, 3, 4, 2);
-                pay.Controls.Add(caption);
-                pay.Controls.Add(input);
-            }
-
-            FlowLayoutPanel Two(Control a, Control b)
-            {
-                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-                a.Margin = new Padding(0, 0, 6, 0);
-                b.Margin = new Padding(0);
-                row.Controls.Add(a);
-                row.Controls.Add(b);
-                return row;
-            }
-
-            Totals.AutoSize = false;
-            Totals.Height = 56;
-            Totals.TextAlign = ContentAlignment.MiddleLeft;
-            Wide(Totals);
-            Pair("Discount", Two(DiscountType, DiscountValue));
-            Pair("Reason", DiscountReason);
-            Pair("Cash Rs", Cash);
-
-            var quick = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            quick.Controls.Add(Tile("Exact", 62, ExactCash));
-            foreach (int rupees in new[] { 500, 1000, 5000 }) quick.Controls.Add(Tile("+" + rupees, 62, () => AddCash(rupees * 100L)));
-            Wide(quick);
-
-            var methods = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(316, 0), Margin = new Padding(0) };   // four tiles a row
-            var tiles = new List<FlatButton>();
-            foreach (var (name, method) in new[] { ("Card", "card"), ("LankaQR", "lankaQR"), ("Transfer", "transfer"), ("Wallet", "wallet"), ("Voucher", "voucher"), ("Cheque", "cheque"), ("Credit", "credit") })
-            {
-                var tile = Tile(name, 70, () => { Method.SelectedItem = method; Other.Focus(); });
+                var tile = Tile(name, ButtonKind.Tile, () => Choose(method));
                 tile.Tag = method;
-                tiles.Add(tile);
-                methods.Controls.Add(tile);
+                tile.Font = Theme.Small;
+                tile.Dock = DockStyle.None;
+                tile.Size = new Size(88, 28);
+                _methodTiles.Add(tile);
+                more.Controls.Add(tile);
             }
-            void Mark() { foreach (var t in tiles) t.Kind = (string)t.Tag == (string)Method.SelectedItem ? ButtonKind.Primary : ButtonKind.Secondary; methods.Invalidate(true); }
-            Method.SelectedIndexChanged += (s, e) => Mark();
-            Mark();
-            Wide(methods);
-            Pair("Amount", Other);
-            Pair("Last 4 / ref", Two(CardLast4, Reference));
-            Change.AutoSize = false;
-            Change.Dock = DockStyle.Top;
-            Change.Height = 34;
-            Change.TextAlign = ContentAlignment.MiddleLeft;
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 86 };
-            var save = Make.Button("Save bill   F5", () => Run(Pay), Color.DarkGreen);
-            save.MinimumSize = new Size(0, 46);
-            save.Dock = DockStyle.Bottom;
-            footer.Controls.Add(Change);
-            footer.Controls.Add(save);
-
-            var side = new CardPanel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(12, 6, 12, 8) };
-            side.Controls.Add(pay);
-            side.Controls.Add(footer);
-            var waiting = new CardPanel { Dock = DockStyle.Top, Height = 180 };
-            waiting.Controls.Add(Waiting);
-            var chosen = new CardPanel { Dock = DockStyle.Fill };
-            chosen.Controls.Add(Lines);
-            var main = new Panel { Dock = DockStyle.Fill };
-            main.Controls.Add(chosen);
-            main.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
-            main.Controls.Add(waiting);
-            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no  F2"), SlipNo,
-                Make.Button("Payment", () => Run(LoadSlip), Color.SteelBlue), Make.Button("Refresh  F3", () => Run(RefreshWaiting))));
-            // a small window gives the waiting list less room, so the bill lines stay readable
-            main.SizeChanged += (s, e) => waiting.Height = Math.Max(90, Math.Min(180, (main.Height - 50) * 2 / 5));
-            Waiting.SelectedIndexChanged += (s, e) =>
+            more.SizeChanged += (s, e) =>
             {
-                var no = Waiting.Selected<string>();
-                if (no == null || no == Slip?.SlipNo) return;
-                SlipNo.Text = no;
-                Run(LoadSlip);
+                // six in a row when there is room, otherwise three
+                int across = more.Width >= 420 ? 6 : 3;
+                foreach (Control tile in more.Controls) tile.Width = Math.Max(60, more.Width / across - tile.Margin.Horizontal);
             };
 
-            Controls.Add(main);
-            Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
-            Controls.Add(side);
-            var actions = Make.Row(DockStyle.Bottom, Make.Button("Opening", () => Run(OpenShift)),
-                Make.Button("Paid in / out", () => Run(CashMovement)), Make.Button("Summary", () => Run(Summary)),
-                Make.Button("Count cash", () => Run(CountCash)), Make.Button("Close shift", () => Run(() => CloseShift())),
-                Make.Button("Return", () => Go("Returns")), Make.Button("Reprint", () => Go("Bills")));
-            Controls.Add(actions);
-            Controls.Add(Make.Row(DockStyle.Top, Shift));
+            var cashEdge = new Panel { Dock = DockStyle.Bottom, Height = 2, BackColor = Theme.Line };
+            Cash.Enter += (s, e) => { cashEdge.BackColor = Theme.Accent; _cash = true; Mark(); };
+            Cash.Leave += (s, e) => cashEdge.BackColor = Theme.Line;
+            Cash.Dock = DockStyle.Fill;
+            var cashHolder = new Panel();
+            cashHolder.Controls.Add(Cash);
+            cashHolder.Controls.Add(cashEdge);
 
+            var figures = Columns(31, 38, 31);
+            figures.Controls.Add(Summary("Bill amount", Totals), 0, 0);
+            figures.Controls.Add(Summary("Cash received", cashHolder), 1, 0);
+            figures.Controls.Add(Summary("Change", Change), 2, 0);
+            var summary = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(4), Margin = new Padding(3) };
+            summary.Controls.Add(figures);
+
+            var discount = Columns(30, 25, 45);
+            discount.Controls.Add(Stretch(Make.Field("Discount", DiscountType)), 0, 0);
+            discount.Controls.Add(Stretch(Make.Field("Value", DiscountValue)), 1, 0);
+            discount.Controls.Add(Stretch(Make.Field("Reason", DiscountReason)), 2, 0);
+
+            var other = Columns(38, 24, 38);
+            other.Controls.Add(Stretch(Make.Field("Amount", Other)), 0, 0);
+            other.Controls.Add(Stretch(Make.Field("Card last 4", CardLast4)), 1, 0);
+            other.Controls.Add(Stretch(Make.Field("Reference", Reference)), 2, 0);
+            _otherRow = other;
+            Other.Enter += (s, e) => { _cash = false; Mark(); };
+            _padBox = Cash;
+            foreach (var box in new[] { Cash, Other, CardLast4, Reference, DiscountValue }) box.Enter += (s, e) => _padBox = (TextBox)s;
+
+            var pad = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 4, Margin = new Padding(0, 2, 0, 0), MaximumSize = new Size(0, 260) };
+            foreach (var width in new[] { 17, 17, 17, 17, 32 }) pad.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+            for (int i = 0; i < 4; i++) pad.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
+            void Put(string text, int column, int row, Action click, ButtonKind kind = ButtonKind.Key, int span = 1, string name = null)
+            {
+                var key = Tile(text, kind, click);
+                key.Font = kind == ButtonKind.Key ? Theme.Heading : Theme.Strong;
+                key.Margin = new Padding(2);
+                key.AccessibleName = name ?? text;
+                pad.Controls.Add(key, column, row);
+                pad.SetColumnSpan(key, span);
+            }
+            for (int digit = 1; digit <= 9; digit++)
+            {
+                string text = digit.ToString();
+                Put(text, (digit - 1) % 3, (digit - 1) / 3, () => Press(text));
+            }
+            Put("\u2190", 3, 0, () => Press("back"), name: "Backspace");
+            Put("C", 3, 1, () => Press("clear"), name: "Clear amount");
+            Put(".", 3, 2, () => Press("."));
+            Put("0", 0, 3, () => Press("0"));
+            Put("00", 1, 3, () => Press("00"));
+            Put("Exact", 2, 3, ExactCash, ButtonKind.Soft, 2);
+            int at = 0;
+            foreach (int rupees in new[] { 500, 1000, 2000, 5000 }) Put("+ Rs " + rupees, 4, at++, () => AddCash(rupees * 100L), ButtonKind.Soft);
+
+            _middle = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6 };
+            _middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            _middle.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
+            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+            _middle.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            int line = 0;
+            foreach (var part in new Control[] { top, more, summary, discount, other, pad }) _middle.Controls.Add(part, 0, line++);
+
+            // ── left: the bill to pay, those waiting, and the shift ──
+            var find = Columns(50, 50);
+            find.Dock = DockStyle.Top;
+            find.Height = 44;
+            find.Controls.Add(Stretch(Make.Button("Payment", () => Run(LoadSlip), Color.SteelBlue)), 0, 0);
+            find.Controls.Add(Stretch(Make.Button("Refresh F3", () => Run(RefreshWaiting))), 1, 0);
+
+            var menu = new ContextMenuStrip { Font = Theme.Body };
+            menu.Items.Add("Opening", null, (s, e) => Run(OpenShift));
+            menu.Items.Add("Paid in / out", null, (s, e) => Run(CashMovement));
+            menu.Items.Add("Summary", null, (s, e) => Run(Summary));
+            menu.Items.Add("Count cash", null, (s, e) => Run(CountCash));
+            menu.Items.Add("Close shift", null, (s, e) => Run(() => CloseShift()));
+            Disposed += (s, e) => menu.Dispose();
+            Button shiftButton = null;
+            shiftButton = Make.Button("Shift actions  \u25BE", () => menu.Show(shiftButton, new Point(0, shiftButton.Height)));
+            shiftButton.Dock = DockStyle.Bottom;
+            shiftButton.AutoSize = false;
+            shiftButton.Height = 38;
+            var back = Columns(50, 50);
+            back.Dock = DockStyle.Bottom;
+            back.Height = 42;
+            back.Controls.Add(Stretch(Make.Button("Return", () => Go("Returns"))), 0, 0);
+            back.Controls.Add(Stretch(Make.Button("Reprint", () => Go("Bills"))), 1, 0);
+
+            var left = new CardPanel { Dock = DockStyle.Left, Width = 190 };
+            var no = Make.Field("Bill no  F2", SlipNo);
+            no.Dock = DockStyle.Top;
+            left.Controls.Add(Waiting);
+            left.Controls.Add(find);
+            left.Controls.Add(no);
+            left.Controls.Add(Shift);
+            left.Controls.Add(shiftButton);
+            left.Controls.Add(back);
+
+            // ── right: the receipt as it will print, and Save ──
+            var right = new CardPanel { Dock = DockStyle.Right, Width = 240, Padding = new Padding(12, 8, 12, 10) };
+            var heading = new Panel { Dock = DockStyle.Top, Height = 28 };
+            var swap = new LinkLabel { Text = "Batch / expiry", Dock = DockStyle.Right, AutoSize = true, LinkColor = Theme.AccentDark, LinkBehavior = LinkBehavior.HoverUnderline, Padding = new Padding(0, 4, 0, 0) };
+            heading.Controls.Add(new Label { Text = "Receipt", Dock = DockStyle.Left, AutoSize = true, Font = Theme.Strong, Padding = new Padding(0, 4, 0, 0) });
+            heading.Controls.Add(swap);
+            bool table = false;
+            Lines.Visible = false;
+            swap.LinkClicked += (s, e) =>
+            {
+                table = !table;
+                Lines.Visible = table;
+                _preview.Visible = !table;
+                swap.Text = table ? "Receipt view" : "Batch / expiry";
+            };
+            var save = Make.Button("Save bill   F5", () => Run(Pay), Color.DarkGreen);
+            save.AutoSize = false;
+            save.Dock = DockStyle.Bottom;
+            save.Height = 46;
+            var clear = Make.Button("Clear  Esc", Clear);
+            clear.AutoSize = false;
+            clear.Dock = DockStyle.Bottom;
+            clear.Height = 36;
+            right.Controls.Add(_preview);
+            right.Controls.Add(Lines);
+            right.Controls.Add(heading);
+            right.Controls.Add(save);
+            right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6 });
+            right.Controls.Add(clear);
+
+            Controls.Add(_middle);
+            Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 });
+            Controls.Add(right);
+            Controls.Add(new Panel { Dock = DockStyle.Left, Width = 8 });
+            Controls.Add(left);
+            SizeChanged += (s, e) => right.Width = Math.Max(236, Math.Min(340, Width * 3 / 10));
+
+            Waiting.SelectedIndexChanged += (s, e) =>
+            {
+                var picked = Waiting.Selected<string>();
+                if (picked == null || picked == Slip?.SlipNo) return;
+                SlipNo.Text = picked;
+                Run(LoadSlip);
+            };
             foreach (var box in new[] { DiscountValue, Cash, Other }) box.TextChanged += (s, e) => Recalculate();
             DiscountType.SelectedIndexChanged += (s, e) => Recalculate();
+            Method.SelectedIndexChanged += (s, e) => { Mark(); Recalculate(); };
+            Mark();
             Recalculate();
+        }
+
+        private static Label Figure(Color colour)
+        {
+            var label = new Label { Dock = DockStyle.Fill, ForeColor = colour, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+            Theme.Fit(label, Theme.Heading, new Font("Segoe UI Semibold", 12f), Theme.Strong, new Font("Segoe UI Semibold", 8.5f));
+            return label;
+        }
+
+        /// <summary>A caption with a large figure in a grey box.</summary>
+        private static CardPanel Summary(string caption, Control figure)
+        {
+            var box = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(2), Padding = new Padding(6, 4, 2, 4), Tint = Theme.Page };
+            figure.Dock = DockStyle.Fill;
+            box.Controls.Add(figure);
+            box.Controls.Add(new Label { Text = caption, Dock = DockStyle.Top, Height = 18, Font = Theme.Small, ForeColor = Theme.Muted, AutoEllipsis = true });
+            return box;
+        }
+
+        private static TableLayoutPanel Columns(params int[] percents)
+        {
+            var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = percents.Length, RowCount = 1, Margin = new Padding(0) };
+            foreach (int percent in percents) row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, percent));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            return row;
+        }
+
+        private static Control Stretch(Control control)
+        {
+            if (control is Button button) button.AutoSize = false;
+            control.Dock = DockStyle.Fill;
+            control.Margin = new Padding(3, 2, 3, 2);
+            return control;
+        }
+
+        /// <summary>Cash (null) or one of the other methods, as if its tile was pressed.</summary>
+        private void Choose(string method)
+        {
+            _cash = method == null;
+            if (method != null) Method.SelectedItem = method;
+            Mark();
+            _padBox = _cash ? Cash : Other;
+            _padBox.Focus();
+        }
+
+        private void Mark()
+        {
+            _cashTile.Current = _cash;
+            foreach (var tile in _methodTiles) tile.Current = !_cash && (string)tile.Tag == (string)Method.SelectedItem;
+            bool show = !_cash || Other.Text.Trim() != "";
+            _otherRow.Visible = show;
+            _middle.RowStyles[4].Height = show ? 60 : 0;
+        }
+
+        /// <summary>One key of the on-screen keypad: a digit, "00", ".", "back" or "clear".</summary>
+        internal void Press(string key)
+        {
+            var box = _padBox;
+            // a selected figure is typed over, as on the real keyboard
+            string text = box.TextLength > 0 && box.SelectionLength == box.TextLength ? "" : box.Text;
+            if (key == "clear") text = "";
+            else if (key == "back") text = box.SelectionLength == box.TextLength ? "" : text.Substring(0, text.Length - 1);
+            else if (box == CardLast4 || box == Reference)
+            {
+                // not money: digits as they come (the card's last four take no point)
+                if ((box == Reference || key != ".") && text.Length + key.Length <= box.MaxLength) text += key;
+            }
+            else if (key == ".") { if (!text.Contains(".")) text = (text == "" ? "0" : text) + "."; }
+            else
+            {
+                int dot = text.IndexOf('.');
+                string next = text + key;
+                if (next.Length <= 10 && (dot < 0 || next.Length - dot - 1 <= 2)) text = next;
+            }
+            box.Text = text;
+            box.Focus();
+            box.SelectionStart = box.TextLength;
+            box.SelectionLength = 0;
         }
 
         public override void Activated()
@@ -168,9 +339,9 @@ namespace Madara.Client.Views
             return true;
         }
 
-        private static FlatButton Tile(string text, int width, Action click)
+        private static FlatButton Tile(string text, ButtonKind kind, Action click)
         {
-            var tile = new FlatButton { Text = text, Width = width, MinimumSize = new Size(width, 32), Height = 32, Margin = new Padding(2), Padding = new Padding(0), Font = Theme.Small };
+            var tile = new FlatButton { Text = text, Kind = kind, Dock = DockStyle.Fill, MinimumSize = Size.Empty, Margin = new Padding(3), Padding = new Padding(0) };
             tile.Click += (s, e) => click();
             return tile;
         }
@@ -193,7 +364,8 @@ namespace Madara.Client.Views
             var list = await Api.Get<JObject>("slips?status=open");
             Waiting.Items.Clear();
             foreach (var s in (JArray)list["slips"])
-                Waiting.Add((string)s["slip_no"], (string)s["slip_no"], Money.Format((long)s["total_cents"]), (string)s["created_by"], Fmt.Time((string)s["created_at"]));
+                Waiting.Add((string)s["slip_no"], (string)s["slip_no"], Money.Format((long)s["total_cents"]))
+                       .ToolTipText = $"{s["created_by"]}, {Fmt.Time((string)s["created_at"])}";
         }
 
         private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 };
@@ -320,13 +492,42 @@ namespace Madara.Client.Views
             bool discountOk = TryDiscount(out _, out _, out long discount);
             long net = Gross - discount;
             Totals.Text = discountOk ? "Rs " + Money.Format(net) + (discount > 0 ? $"\nafter {Money.Format(discount)} off {Money.Format(Gross)}" : "") : "Check the discount";
-            Totals.Font = discount > 0 || !discountOk ? Theme.Heading : Theme.Figure;
 
             Money.TryParse(Cash.Text, out long cash);
             Money.TryParse(Other.Text, out long other);
             long balance = cash + other - net;
             Change.Text = Slip == null ? "" : balance >= 0 ? "Change Rs " + Money.Format(balance) : "Still due Rs " + Money.Format(-balance);
             Change.ForeColor = balance >= 0 ? Theme.Good : Theme.Danger;
+            ShowReceipt(discountOk ? discount : 0, cash, other);
+        }
+
+        /// <summary>The loaded slip set out like the printed receipt.</summary>
+        private void ShowReceipt(long discount, long cash, long other)
+        {
+            var doc = new List<PrintLine> { new PrintLine("Madara Pharmacy", bold: true, center: true) };
+            if (Slip == null)
+            {
+                doc.Add(new PrintLine("Scan a slip or pick one from the waiting list.", center: true) { Colour = Theme.Muted });
+                _preview.Show(doc);
+                return;
+            }
+            doc.Add(new PrintLine("Slip " + Slip.SlipNo, center: true));
+            doc.Add(new PrintLine { Rule = true });
+            foreach (var l in Slip.Lines)
+            {
+                doc.Add(new PrintLine($"{l.Qty} \u00D7 {l.Name}", Money.Format(l.Qty * l.UnitPriceCents)));
+                var colour = Fmt.ExpiryColor(l.ExpiryDate);
+                if (colour != SystemColors.WindowText) doc.Add(new PrintLine($"  batch {l.BatchNo} expires {l.ExpiryDate}") { Colour = colour });
+            }
+            doc.Add(new PrintLine { Rule = true });
+            doc.Add(new PrintLine("Gross", Money.Format(Gross)));
+            if (discount > 0) doc.Add(new PrintLine("Discount", "-" + Money.Format(discount)));
+            doc.Add(new PrintLine("NET Rs", Money.Format(Gross - discount), bold: true));
+            if (cash > 0) doc.Add(new PrintLine("Paid cash", Money.Format(cash)));
+            if (other > 0) doc.Add(new PrintLine("Paid " + Method.SelectedItem, Money.Format(other)));
+            long balance = cash + other - (Gross - discount);
+            if (cash + other > 0) doc.Add(new PrintLine(balance >= 0 ? "Change" : "Still due", Money.Format(Math.Abs(balance))));
+            _preview.Show(doc);
         }
 
         internal async Task Pay()
@@ -384,7 +585,42 @@ namespace Madara.Client.Views
             Lines.Items.Clear();
             DiscountType.SelectedIndex = 0;
             foreach (var box in new[] { DiscountValue, DiscountReason, Cash, Other, CardLast4, Reference }) box.Clear();
+            _cash = true;
+            _padBox = Cash;
+            Mark();
             Recalculate();
+        }
+    }
+
+    /// <summary>Draws receipt lines the way the printer does, to the width of the card, scrolling when long.</summary>
+    internal class ReceiptPreview : Panel
+    {
+        private readonly PictureBox _paper = new PictureBox();
+        private List<PrintLine> _doc = new List<PrintLine>();
+
+        public ReceiptPreview()
+        {
+            AutoScroll = true;
+            BackColor = Theme.Card;
+            Controls.Add(_paper);
+            _paper.Paint += (s, e) => Printing.Draw(e.Graphics, _doc, _paper.Width);
+            SizeChanged += (s, e) => Fit();
+        }
+
+        public void Show(List<PrintLine> doc)
+        {
+            _doc = doc;
+            Fit();
+        }
+
+        private void Fit()
+        {
+            // room is always left for the scroll bar, so its arrival does not rewrap the text
+            int width = Math.Max(100, Width - SystemInformation.VerticalScrollBarWidth - 2);
+            using (var bmp = new Bitmap(1, 1))
+            using (var g = Graphics.FromImage(bmp))
+                _paper.Size = new Size(width, (int)Printing.Draw(g, _doc, width) + 6);
+            _paper.Invalidate();
         }
     }
 }

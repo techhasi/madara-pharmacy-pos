@@ -32,6 +32,20 @@ src\Client\bin\Release\net48\MadaraClient.exe
 As owner, add the other users (Users screen), then stock (Goods received screen).
 Without `MADARA_DATA`, data lives in `%ProgramData%\MadaraPOS`.
 
+## Demo data
+
+```
+dotnet build src/Madara.sln -c Release
+powershell -ExecutionPolicy Bypass -File infra\demo\start-demo.ps1
+```
+
+This fills `%USERPROFILE%\madara-demo\data2` (change with `-DataDir`) with about 250 items and 90 days of trading,
+then starts the service and the client. To seed only: set `MADARA_DATA`, then `MadaraService.exe --seed-demo [--days 90]`.
+It refuses a database that already has data. **Set `MADARA_DATA` first and never seed a shop PC**: the demo PINs are public.
+
+Logins (username / PIN): owner 1111, assistant 2222, cashier 3333, pharmacist 4444, preparer 5555,
+nimal 6666, kumari 7777, sanduni 8888. The six unpaid slips stay open for 12 hours after seeding.
+
 ## Install in the shop
 
 1. Main PC: `infra\installer\Install-MadaraService.ps1 -Source <Service build folder>` as administrator.

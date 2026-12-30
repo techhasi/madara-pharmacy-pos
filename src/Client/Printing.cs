@@ -12,12 +12,14 @@ namespace Madara.Client
     {
         public string Left = "", Right, Barcode;
         public bool Bold, Center;
+        public Color? Colour;       // screen preview only; the roll prints black
+        public bool Rule;           // a dashed line across, for the screen preview
         public PrintLine() { }
         public PrintLine(string left, string right = null, bool bold = false, bool center = false)
         { Left = left; Right = right; Bold = bold; Center = center; }
     }
 
-    /// <summary>Slip ticket, receipt and credit voucher for an 80 mm roll on the default Windows printer.</summary>
+    /// <summary>Slip ticket, receipt and credit voucher for an 80 mm roll on the chosen (or default) printer.</summary>
     public static class Printing
     {
         public const int Width = 280;       // hundredths of an inch, the printable width of 80 mm paper
@@ -81,7 +83,7 @@ namespace Madara.Client
         };
 
         /// <summary>Draws the document and returns the height used.</summary>
-        public static float Draw(Graphics g, IEnumerable<PrintLine> doc)
+        public static float Draw(Graphics g, IEnumerable<PrintLine> doc, int width = Width)
         {
             float y = 0;
             using (var normal = new Font("Arial", 8.5f))
@@ -90,12 +92,20 @@ namespace Madara.Client
                 foreach (var line in doc)
                 {
                     if (line.Barcode != null) { y += DrawBarcode(g, line.Barcode, y); continue; }
+                    if (line.Rule)
+                    {
+                        using (var dash = new Pen(Color.Silver) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) g.DrawLine(dash, 0, y + 4, width, y + 4);
+                        y += 9;
+                        continue;
+                    }
                     var font = line.Bold ? bold : normal;
                     float rightWidth = line.Right == null ? 0 : g.MeasureString(line.Right, font).Width;
                     var format = new StringFormat { Alignment = line.Center ? StringAlignment.Center : StringAlignment.Near };
-                    var size = g.MeasureString(line.Left, font, (int)(Width - rightWidth), format);
-                    g.DrawString(line.Left, font, Brushes.Black, new RectangleF(0, y, Width - rightWidth, size.Height), format);
-                    if (line.Right != null) g.DrawString(line.Right, font, Brushes.Black, Width - rightWidth, y);
+                    var size = g.MeasureString(line.Left, font, (int)(width - rightWidth), format);
+                    var ink = line.Colour == null ? Brushes.Black : new SolidBrush(line.Colour.Value);
+                    g.DrawString(line.Left, font, ink, new RectangleF(0, y, width - rightWidth, size.Height), format);
+                    if (line.Right != null) g.DrawString(line.Right, font, ink, width - rightWidth, y);
+                    if (line.Colour != null) ink.Dispose();
                     y += Math.Max(size.Height, font.GetHeight(g));
                 }
             }
@@ -115,12 +125,24 @@ namespace Madara.Client
             return height + 10;
         }
 
+        public static List<PrintLine> TestPage(string printer) => new List<PrintLine>
+        {
+            new PrintLine("Madara Pharmacy", bold: true, center: true),
+            new PrintLine("TEST PAGE", bold: true, center: true),
+            new PrintLine { Barcode = "TEST-123" },
+            new PrintLine("Printer: " + (printer == "" ? "Windows default" : printer)),
+            new PrintLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
+        };
+
         private static void ToPrinter(string title, List<PrintLine> doc)
         {
             try
             {
                 using (var pd = new PrintDocument { DocumentName = title, PrintController = new StandardPrintController() })
                 {
+                    // this counter's own printer, or the Windows default if it has been removed
+                    string chosen = PrinterChoice.Load();
+                    if (chosen != "" && new PrinterSettings { PrinterName = chosen }.IsValid) pd.PrinterSettings.PrinterName = chosen;
                     pd.DefaultPageSettings.Margins = new Margins(4, 4, 4, 4);
                     pd.PrintPage += (s, e) =>
                     {

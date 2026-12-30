@@ -1,0 +1,192 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using Madara.Service;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace Madara.Tests
+{
+    public sealed class DemoDataTests : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), "madara-tests", Guid.NewGuid().ToString("N"));
+
+        public void Dispose()
+        {
+            System.Data.SQLite.SQLiteConnection.ClearAllPools();
+            try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        private static long Count(string sql)
+        {
+            using (var conn = Db.Open()) return conn.Long(sql);
+        }
+
+        private Session Start(ServiceHost host)
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            host.Start(_dir, $"http://localhost:{port}/", workers: false);
+            var owner = new Session($"http://localhost:{port}", "T1");
+            owner.Token = (string)owner.Ok("auth/login", new { username = "owner", pin = "1111", station = "T1" })["token"];
+            return owner;
+        }
+
+        [Fact]
+        public void The_90_day_report_on_sample_data_matches_every_daily_summary()
+        {
+            DemoData.Seed(_dir, 90);
+            using (var host = new ServiceHost())
+            {
+                var owner = Start(host);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var report = owner.Get($"reports/sales?from={TestService.Date(-89)}&to={TestService.Date(0)}").Body;
+                Assert.InRange(watch.ElapsedMilliseconds, 0, 1000);
+
+                var series = (JArray)report["series"];
+                Assert.Equal(90, series.Count);
+                long net = 0, gross = 0, discount = 0, returns = 0, bills = 0;
+                foreach (var bucket in series)
+                {
+                    var day = owner.Get("reports/daily-summary?date=" + (string)bucket["start"]).Body;
+                    Assert.True((long)day["net_cents"] == (long)bucket["net_cents"], "net on " + bucket["start"]);
+                    Assert.True((long)day["bills_count"] == (long)bucket["bills"], "bills on " + bucket["start"]);
+                    long methods = 0;
+                    foreach (var m in day["by_payment_method"]) methods += (long)m["amount_cents"];
+                    Assert.True(methods == (long)day["net_cents"], "payments on " + bucket["start"]);
+                    net += (long)day["net_cents"];
+                    gross += (long)day["gross_cents"];
+                    discount += (long)day["discount_cents"];
+                    returns += (long)day["returns_cents"];
+                    bills += (long)day["bills_count"];
+                }
+                var t = report["totals"];
+                Assert.Equal($"{net},{gross},{discount},{returns},{bills}",
+                    $"{t["net_cents"]},{t["gross_cents"]},{t["discount_cents"]},{t["returns_cents"]},{t["bills"]}");
+            }
+        }
+
+        private int RunSeeder(string dir)
+        {
+            var was = Environment.GetEnvironmentVariable("MADARA_DATA");
+            Environment.SetEnvironmentVariable("MADARA_DATA", dir);
+            try { return DemoData.Run(new[] { "--seed-demo", "--days", "1" }); }
+            finally { Environment.SetEnvironmentVariable("MADARA_DATA", was); }
+        }
+
+        [Fact]
+        public void The_shop_data_folder_is_never_seeded()
+        {
+            // asks the guard only: a failing guard must not let a test write there
+            Assert.Contains("Refused", DemoData.Refusal(ServiceHost.ProgramDataDir));
+            Assert.Contains("Refused", DemoData.Refusal(ServiceHost.ProgramDataDir.ToUpperInvariant() + "\\"));
+            Assert.Contains("Refused", DemoData.Refusal(Path.Combine(ServiceHost.ProgramDataDir, "x", "..")));
+        }
+
+        [Fact]
+        public void A_database_with_a_login_is_left_alone()
+        {
+            ServiceHost.OpenData(_dir);
+            using (var conn = Db.Open())
+                conn.Exec("INSERT INTO users(username,display_name,pin_hash,role,active) VALUES('boss','boss','x','owner',1)");
+
+            Assert.Equal(1, RunSeeder(_dir));
+            Assert.Equal(1, Count("SELECT COUNT(*) FROM users"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM items"));
+            Assert.False(File.Exists(Path.Combine(_dir, DemoData.Marker)));
+        }
+
+        [Fact]
+        public void A_new_folder_is_seeded_and_every_item_has_a_price()
+        {
+            Assert.Equal(0, RunSeeder(_dir));
+            Assert.True(File.Exists(Path.Combine(_dir, DemoData.Marker)));
+            Assert.Null(DemoData.Refusal(_dir));        // its own database: the emptiness check decides
+            Assert.Equal(0, Count(@"SELECT COUNT(*) FROM items i WHERE NOT EXISTS
+                (SELECT 1 FROM item_prices p WHERE p.item_id=i.id AND p.selling_price_cents > 0)"));
+            Assert.Equal(1, RunSeeder(_dir));
+        }
+
+        [Fact]
+        public void Power_cut_while_seeding_leaves_an_empty_database()
+        {
+            ServiceHost.OpenData(_dir);
+            // fails part way through trading, after master data and many bills are written
+            using (var conn = Db.Open())
+                conn.Exec("CREATE TRIGGER cut BEFORE INSERT ON bills WHEN NEW.gross_cents > 0 AND (SELECT COUNT(*) FROM bills) = 40 " +
+                          "BEGIN SELECT RAISE(ABORT, 'power cut'); END");
+            Assert.ThrowsAny<Exception>(() => DemoData.Seed(_dir, 5));
+            foreach (var table in new[] { "users", "items", "batches", "slips", "bills", "shifts", "audit_log" })
+                Assert.True(Count($"SELECT COUNT(*) FROM {table}") == 0, table + " kept rows");
+
+            using (var conn = Db.Open()) conn.Exec("DROP TRIGGER cut");
+            DemoData.Seed(_dir, 5);
+            Assert.True(Count("SELECT COUNT(*) FROM bills") > 40);
+        }
+
+        [Fact]
+        public void Seeded_shop_is_consistent_and_serves_the_dashboard()
+        {
+            string summary = DemoData.Seed(_dir, 10);
+            Assert.Contains("owner / 1111", summary);
+
+            foreach (var table in new[] { "items", "suppliers", "grns", "batches", "bills", "shifts", "cash_movements",
+                                          "credit_notes", "prescriptions", "audit_log" })
+                Assert.True(Count($"SELECT COUNT(*) FROM {table}") > 0, table + " is empty");
+            Assert.True(Count("SELECT COUNT(*) FROM items") >= 240);
+            Assert.True(Count("SELECT COUNT(*) FROM slips WHERE status='open' AND expires_at > datetime('now')") >= 5);
+
+            void None(string what, string sql) => Assert.True(Count(sql) == 0, what);
+            None("negative stock", "SELECT COUNT(*) FROM batches WHERE remaining_qty < 0");
+            None("stock does not add up", @"SELECT COUNT(*) FROM batches b WHERE b.remaining_qty <> b.received_qty
+                - COALESCE((SELECT SUM(qty) FROM bill_lines WHERE batch_id=b.id),0)
+                + COALESCE((SELECT SUM(qty) FROM credit_note_lines WHERE batch_id=b.id AND return_stock=1),0)");
+            None("reserved more than on the shelf", @"SELECT COUNT(*) FROM batches b WHERE b.remaining_qty <
+                COALESCE((SELECT SUM(qty) FROM stock_reservations WHERE batch_id=b.id AND released_at IS NULL),0)");
+            None("unreleased reservation on a closed slip", @"SELECT COUNT(*) FROM stock_reservations r JOIN slips s ON s.id=r.slip_id
+                WHERE s.status<>'open' AND r.released_at IS NULL");
+            None("payments do not match", @"SELECT COUNT(*) FROM bills b WHERE b.net_cents <>
+                (SELECT SUM(amount_cents) FROM bill_payments WHERE bill_id=b.id) - b.change_cents");
+            None("lines do not match", @"SELECT COUNT(*) FROM bills b WHERE b.gross_cents <>
+                (SELECT SUM(line_total_cents) FROM bill_lines WHERE bill_id=b.id)");
+            None("sold after expiry", @"SELECT COUNT(*) FROM bill_lines l JOIN bills b ON b.id=l.bill_id JOIN batches x ON x.id=l.batch_id
+                WHERE x.expiry_date < date(b.paid_at,'localtime')");
+            None("in the future", "SELECT COUNT(*) FROM bills WHERE paid_at > datetime('now') OR dispensed_at > datetime('now')");
+            None("shift cash", @"SELECT COUNT(*) FROM shifts s WHERE s.closed_at IS NOT NULL AND (
+                s.expected_cash_cents <> s.opening_cash_cents
+                  + COALESCE((SELECT SUM(p.amount_cents) FROM bill_payments p JOIN bills b ON b.id=p.bill_id WHERE b.shift_id=s.id AND p.method='cash'),0)
+                  - COALESCE((SELECT SUM(change_cents) FROM bills WHERE shift_id=s.id),0)
+                  + COALESCE((SELECT SUM(CASE WHEN type='paid_in' THEN amount_cents ELSE -amount_cents END) FROM cash_movements WHERE shift_id=s.id),0)
+                OR s.variance_cents <> s.counted_cash_cents - s.expected_cash_cents)");
+
+            long bills = Count("SELECT COUNT(*) FROM bills");
+            var refused = Assert.Throws<InvalidOperationException>(() => DemoData.Seed(_dir, 10));
+            Assert.Contains("Refused", refused.Message);
+            Assert.Equal(bills, Count("SELECT COUNT(*) FROM bills"));
+
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            using (var host = new ServiceHost())
+            {
+                host.Start(_dir, $"http://localhost:{port}/", workers: false);
+                var owner = new Session($"http://localhost:{port}", "T1");
+                owner.Token = (string)owner.Ok("auth/login", new { username = "owner", pin = "1111", station = "T1" })["token"];
+                var d = owner.Get("reports/dashboard").Body;
+                Assert.True((long)d["net_today_cents"] > 0);
+                Assert.True((long)d["net_yesterday_cents"] > 0);
+                Assert.InRange((int)d["bills_today"], 1, 70);
+                Assert.InRange((int)d["to_dispense"], 1, 5);
+                Assert.True((int)d["open_slips"] >= 5);
+                foreach (var key in new[] { "low_count", "out_count", "expiring_count", "expired_count" })
+                    Assert.True((int)d[key] > 0, key);
+                Assert.Equal(7, ((JArray)d["week"]).Count);
+                Assert.NotEmpty(d["top_items"]);
+            }
+        }
+    }
+}

@@ -107,6 +107,93 @@ namespace Madara.Tests
             }
         }
 
+        // ── layout defects found by QA on 2026-12-30 ───
+
+        private async Task SellLarge()
+        {
+            var assistant = await SignIn("assistant", "A1");
+            var cashier = await SignIn("cashier", "C1");
+            for (int i = 0; i < 10; i++)
+            {
+                var s = _t.Stock(qty: 5, price: 100000000);
+                var slip = await assistant.Post<SlipResponse>("slips", new CreateSlipRequest
+                { Lines = { new SlipLineRequest { ItemId = s.Item, BatchId = s.Batch, Qty = 3, UnitPriceCents = 100000000 } } });
+                await cashier.Post<BillResponse>("bills", new CreateBillRequest
+                { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = "cash", AmountCents = 300000000 } } });
+            }
+        }
+
+        private static void WholeFigures(ListView list, string column)
+        {
+            var header = list.Columns.Cast<ColumnHeader>().Single(c => c.Text == column);
+            foreach (ListViewItem row in list.Items)
+            {
+                string text = row.SubItems[header.Index].Text;
+                // Theme draws cell text 8 px in from each side and cuts it with "..."
+                Assert.True(TextRenderer.MeasureText(text, Theme.Body).Width <= header.Width - 16, column + " cuts off " + text);
+            }
+        }
+
+        [Fact]
+        public void Staff_table_shows_whole_figures_at_the_smallest_window() => Sta(async () =>
+        {
+            await SellLarge();
+            var reports = new ReportView(await SignIn("owner", "O1"));
+            var f = Host(reports);
+            f.ClientSize = new Size(784, 525);
+            await reports.LoadData();
+            reports.Tabs.Current = "staff";
+            await reports.ShowTab();
+            Application.DoEvents();
+            WholeFigures(reports.Table, "Gross, Rs");
+            WholeFigures(reports.Table, "Net, Rs");
+            Shot(f, "30-reports-small-staff-large");
+        });
+
+        [Fact]
+        public void Top_items_chart_has_room_for_every_name_at_the_smallest_window() => Sta(async () =>
+        {
+            await SellLarge();
+            var reports = new ReportView(await SignIn("owner", "O1"));
+            var f = Host(reports);
+            f.ClientSize = new Size(784, 525);
+            await reports.LoadData();
+            reports.Tabs.Current = "items";
+            await reports.ShowTab();
+            Application.DoEvents();
+            Assert.Equal(10, reports.Chart.PointCount);
+            // about 40 px of the chart go to the value axis and its title
+            Assert.True(reports.Chart.Height - 40 >= 10 * Theme.Small.Height, "chart is " + reports.Chart.Height + " px high");
+            Shot(f, "31-reports-small-items");
+        });
+
+        [Fact]
+        public void Dashboard_latest_bills_show_whole_amounts() => Sta(async () =>
+        {
+            await SellLarge();
+            var dash = new DashboardView(await SignIn("owner", "O1"));
+            var f = Host(dash);
+            f.ClientSize = new Size(784, 525);
+            await dash.LoadData();
+            Application.DoEvents();
+            WholeFigures(dash.Latest, "Rs");
+            Shot(f, "32-dashboard-small");
+            f.ClientSize = new Size(784, 900);
+            Shot(f, "33-dashboard-small-tall");
+        });
+
+        [Fact]
+        public void Dashboard_payment_bars_have_room_for_all_eight_methods() => Sta(async () =>
+        {
+            var dash = new DashboardView(await SignIn("owner", "O1"));
+            var f = Host(dash);
+            await dash.LoadData();
+            Application.DoEvents();
+            // a row is an 18 px name and figure, then a bar of at least 4 px
+            Assert.True(dash.Methods.Height / 8 >= 23, "chart is " + dash.Methods.Height + " px high");
+            Shot(f, "34-dashboard-methods");
+        });
+
         [Fact]
         public void Counter_to_dispense_through_the_screens() => Sta(async () =>
         {
@@ -292,6 +379,95 @@ namespace Madara.Tests
         });
 
         [Fact]
+        public void Report_charts_filters_and_export() => Sta(async () =>
+        {
+            var owner = await SignIn("owner", "O1");
+            var reports = new ReportView(owner);
+            var f = Host(reports);
+            await reports.LoadData();
+            Assert.Equal("No sales in this period", reports.Chart.Message);
+            Shot(f, "18-reports-empty");
+
+            // a fortnight of takings, large enough to test the tiles for width
+            var names = new[] { "Paracetamol 500mg tablets", "Amoxicillin 250mg capsules", "Cetirizine 10mg", "Omeprazole 20mg", "Metformin 500mg", "Salbutamol inhaler" };
+            var stock = names.Select((name, i) =>
+            {
+                var s = _t.Stock(qty: 500, price: 1000000 * (i + 1), expiryDays: 20 + i * 45);
+                _t.Sql($"UPDATE items SET name='{name}' WHERE id={s.Item}");
+                return s;
+            }).ToArray();
+            var cashier = await SignIn("cashier", "C1");
+            var assistant = await SignIn("assistant", "A1");
+            var methods = new[] { "cash", "card", "lankaQR", "cash", "transfer", "cash", "cheque" };
+            for (int i = 0; i < 14; i++)
+            {
+                var s = stock[i % stock.Length];
+                long price = 1000000 * (i % stock.Length + 1);
+                int qty = 1 + i % 4;
+                var slip = await assistant.Post<SlipResponse>("slips", new CreateSlipRequest
+                { Lines = { new SlipLineRequest { ItemId = s.Item, BatchId = s.Batch, Qty = qty, UnitPriceCents = price } } });
+                var bill = await (i % 3 == 0 ? owner : cashier).Post<BillResponse>("bills", new CreateBillRequest
+                { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = methods[i % methods.Length], AmountCents = price * qty } } });
+                _t.Sql($"UPDATE bills SET paid_at=datetime('now','-{13 - i} days') WHERE id={bill.Id}");
+            }
+
+            reports.Period.SelectedIndex = 3;       // this month
+            await reports.Pending;
+            reports.Period.SelectedIndex = 5;       // custom
+            await reports.Pending;
+            reports.From.Value = DateTime.Today.AddDays(-13);
+            await reports.Pending;
+            reports.To.Value = DateTime.Today;
+            await reports.LoadData();
+            Assert.Equal("14", reports.BillCount.Text);
+            Assert.Equal(14, reports.Chart.PointCount);
+            Assert.Equal(14, reports.Table.Items.Count);
+            Shot(f, "19-reports-column");
+            reports.ChartType.SelectedItem = ReportChartKind.Line;
+            Assert.Equal(ReportChartKind.Line, reports.Chart.Kind);
+            Shot(f, "20-reports-line");
+            reports.ChartType.SelectedItem = ReportChartKind.Area;
+            Shot(f, "21-reports-area");
+
+            async Task Open(string tab, string shot)
+            {
+                reports.Tabs.Current = tab;
+                await reports.ShowTab();
+                Application.DoEvents();
+                Shot(f, shot);
+            }
+            await Open("method", "22-reports-method-bar");
+            reports.ChartType.SelectedItem = ReportChartKind.Doughnut;
+            Assert.Equal(ReportChartKind.Doughnut, reports.Chart.Kind);
+            Assert.Equal(5, reports.Chart.PointCount);          // cheque is folded into "Other"
+            Shot(f, "23-reports-method-doughnut");
+            await Open("staff", "24-reports-staff");
+            Assert.Equal(2, reports.Table.Items.Count);
+            await Open("items", "25-reports-items");
+            Assert.Equal(6, reports.Chart.PointCount);
+            await Open("stock", "26-reports-stock");
+            Assert.Equal(13, reports.Table.Items.Count);
+
+            var file = Path.Combine(_t.DataDir, "export.csv");
+            ReportView.PickFile = _ => file;
+            await Open("items", "25-reports-items");
+            reports.Export();
+            var csv = File.ReadAllLines(file);
+            Assert.Equal(7, csv.Length);
+            Assert.Equal("Item,Quantity,\"Before bill discount, Rs\"", csv[0]);
+
+            // the smallest window: every headline figure still fits its own tile
+            f.ClientSize = new Size(784, 525);
+            await Open("", "27-reports-small");
+            await Open("staff", "28-reports-small-staff");
+            await Open("day", "29-reports-small-day");
+            await Open("", "27-reports-small");
+            foreach (var figure in new[] { reports.NetSales, reports.BillCount, reports.AverageBill, reports.Discounts, reports.Returns })
+                Assert.True(TextRenderer.MeasureText(figure.Text, figure.Font).Width <= figure.Width, figure.Text + " does not fit");
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
         public void Owner_manages_users_and_settings() => Sta(async () =>
         {
             var owner = await SignIn("owner", "O1");
@@ -397,6 +573,73 @@ namespace Madara.Tests
             Assert.Equal(2, settings.Settings.Items.Count);
             Assert.Empty(_errors);
         });
+
+        [Fact]
+        public void Keypad_types_into_the_chosen_payment_box() => Sta(async () =>
+        {
+            var cashier = new CashierView(await SignIn("cashier", "C1"));
+            var form = Host(cashier);
+            foreach (var key in new[] { "1", "2", "00", ".", "5", "0", "7" }) cashier.Press(key);
+            Assert.Equal("1200.50", cashier.Cash.Text);             // no third decimal
+            cashier.Press("back");
+            Assert.Equal("1200.5", cashier.Cash.Text);
+            cashier.Press("clear");
+            Assert.Equal("", cashier.Cash.Text);
+
+            Find<FlatButton>(cashier).Single(b => b.Text == "Card").PerformClick();
+            cashier.Press("9");
+            Assert.Equal("9", cashier.Other.Text);
+            Assert.Equal("", cashier.Cash.Text);
+            Assert.Equal("card", cashier.Method.SelectedItem);
+            Shot(form, "3b-cashier-card");
+
+            // the keypad follows the box last clicked into
+            cashier.CardLast4.Focus();
+            foreach (var key in new[] { "0", "0", "4", ".", "2", "7" }) cashier.Press(key);
+            Assert.Equal("0042", cashier.CardLast4.Text);
+            cashier.Reference.Focus();
+            cashier.Press("8");
+            Assert.Equal("8", cashier.Reference.Text);
+            cashier.DiscountValue.Focus();
+            cashier.Press("5");
+            Assert.Equal("5", cashier.DiscountValue.Text);
+            Assert.Equal("9", cashier.Other.Text);
+            cashier.Cash.Focus();
+            cashier.Press("1");
+            Assert.Equal("1", cashier.Cash.Text);
+        });
+
+        [Fact]
+        public void Settings_form_saves_changes_and_the_counter_printer() => Sta(async () =>
+        {
+            var was = PrinterChoice.FilePath;
+            PrinterChoice.FilePath = Path.Combine(Path.GetTempPath(), "madara-printer-" + Guid.NewGuid().ToString("N"), "printer.txt");
+            try
+            {
+                var settings = new SettingsView(await SignIn("owner", "O1"));
+                var form = Host(settings);
+                await settings.LoadData();
+                settings.Inputs["slip_expiry_minutes"].Text = "30";
+                settings.Sections.Single(b => b.Text == "Printer").PerformClick();
+                Assert.Equal("", settings.Printers.First().Tag);     // the Windows default is always offered
+                settings.Printers.First().Checked = true;
+                Shot(form, "18-settings-printer");
+                await settings.Save();
+                Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM settings WHERE key='slip_expiry_minutes' AND value='30'"));
+                Assert.Equal("", PrinterChoice.Load());
+                Assert.True(File.Exists(PrinterChoice.FilePath));
+                Assert.Empty(_errors);
+            }
+            finally
+            {
+                var folder = Path.GetDirectoryName(PrinterChoice.FilePath);
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                PrinterChoice.FilePath = was;
+            }
+        });
+
+        private static IEnumerable<T> Find<T>(Control root) where T : Control
+            => root.Controls.Cast<Control>().SelectMany(c => (c is T match ? new[] { match } : new T[0]).Concat(Find<T>(c)));
 
         [Fact]
         public void Login_screen_draws() => Sta(async () =>
