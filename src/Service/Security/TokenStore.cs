@@ -9,10 +9,15 @@ namespace Madara.Service
         public int    UserId;
         public string Username;
         public string DisplayName;
+        /// <summary>The main role: "owner" whenever the person holds it. Check permissions with <see cref="HasRole"/>.</summary>
         public string Role;
+        public string[] Roles;
         public string Station;
         public int?   ShiftId;
         public DateTime ExpiresAt;
+
+        /// <summary>True when the person holds any of these roles.</summary>
+        public bool HasRole(params string[] any) => Array.Exists(any, r => Array.IndexOf(Roles, r) >= 0);
     }
 
     /// <summary>
@@ -25,7 +30,7 @@ namespace Madara.Service
 
         private static readonly TimeSpan Idle = TimeSpan.FromHours(12);
 
-        public static string Issue(int userId, string username, string displayName, string role, string station, int? shiftId)
+        public static string Issue(int userId, string username, string displayName, string role, string[] roles, string station, int? shiftId)
         {
             string token = GenerateToken();
             _tokens[token] = new TokenInfo
@@ -34,6 +39,7 @@ namespace Madara.Service
                 Username    = username,
                 DisplayName = displayName,
                 Role        = role,
+                Roles       = roles,
                 Station     = station,
                 ShiftId     = shiftId,
                 ExpiresAt   = DateTime.UtcNow.Add(Idle)

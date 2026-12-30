@@ -20,7 +20,7 @@ namespace Madara.Client.Views
         internal bool Wholesale;
         internal string BuyerName;
 
-        private bool CanSellWholesale => Api.Role == "owner" || Api.CanManageStock;
+        private bool CanSellWholesale => Api.Is("owner") || Api.CanManageStock;
 
         // the resumed held sale on screen; its stock is still reserved, so it counts as free to this sale
         private SlipResponse _resumed;

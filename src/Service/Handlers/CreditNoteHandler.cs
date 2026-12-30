@@ -20,7 +20,7 @@ namespace Madara.Service.Handlers
 
             using (var conn = Db.Open())
             {
-                if (info.Role == "assistant" && Db.GetSetting(conn, "assistant_can_create_credit_notes", "0") != "1")
+                if (!info.HasRole("cashier", "owner") && Db.GetSetting(conn, "assistant_can_create_credit_notes", "0") != "1")
                     throw new HttpException(403, "forbidden");
 
                 CreditNoteResponse result = null;

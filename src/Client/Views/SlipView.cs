@@ -99,7 +99,7 @@ namespace Madara.Client.Views
             _count.ForeColor = Theme.Muted;
             _count.Font = Theme.Small;
             var actions = Make.Row(DockStyle.Top, Make.Button("Remove  Del", RemoveSelected), Make.Button("New sale  Esc", Clear));
-            if (api.Role != "preparer") actions.Controls.Add(Make.Button("Return  F9", () => Go("Returns")));
+            if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Make.Button("Return  F9", () => Go("Returns")));
             var left = new Panel { Dock = DockStyle.Left, Width = 370 };
             var about = Make.Row(DockStyle.Top, _count, _info);
             about.Padding = new Padding(0);

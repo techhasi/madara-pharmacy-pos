@@ -32,7 +32,7 @@ namespace Madara.Client.Views
 
             var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To), Make.Field("Invoice no", Number),
                 Make.Button("Show", () => Run(LoadData), Theme.Accent), Make.Button("Details", () => Run(Details)));
-            if (api.Role != "pharmacist") top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
+            if (api.Is("cashier", "owner")) top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
 
             Controls.Add(Make.Fill(List));
             Controls.Add(Filters);

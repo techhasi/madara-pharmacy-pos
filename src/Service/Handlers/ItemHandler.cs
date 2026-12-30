@@ -87,7 +87,7 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
             {
                 bool cost = SeesCost(conn, info);
-                if (!cost && info.Role != "preparer" && info.Role != "pharmacist") throw new HttpException(403, "forbidden");
+                if (!cost && !info.HasRole("preparer", "pharmacist")) throw new HttpException(403, "forbidden");
                 var p = new (string, object)[]
                 {
                     ("@today", Db.Today), ("@soon", StockQueries.SoonDate(conn)), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset)
@@ -339,7 +339,7 @@ namespace Madara.Service.Handlers
             var info = rc.Auth();
             using (var conn = Db.Open())
             {
-                if (info.Role != "preparer") StockAccess.DemandPurchasing(conn, info);
+                if (!info.HasRole("preparer")) StockAccess.DemandPurchasing(conn, info);
                 return new
                 {
                     suppliers = conn.Rows("SELECT id,name,phone FROM suppliers WHERE active=1 ORDER BY name",
@@ -352,7 +352,7 @@ namespace Madara.Service.Handlers
         {
             var info = rc.Auth();
             using (var check = Db.Open())
-                if (info.Role != "preparer") StockAccess.DemandPurchasing(check, info);
+                if (!info.HasRole("preparer")) StockAccess.DemandPurchasing(check, info);
             var req = rc.Required<CreateSupplierRequest>();
             string name = req.Name?.Trim();
             if (string.IsNullOrEmpty(name)) throw new HttpException(400, "name required");

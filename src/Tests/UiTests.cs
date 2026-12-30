@@ -696,7 +696,7 @@ namespace Madara.Tests
             var owner = await SignIn("owner", "O1");
             var users = new UserView(owner);
             var f1 = Host(users);
-            Answer(("username", "nimal"), ("name", "Nimal"), ("role", "cashier"), ("pin", "4321"));
+            Answer(("username", "nimal"), ("name", "Nimal"), ("role_cashier", "1"), ("pin", "4321"));
             await users.New();
             Assert.Equal(6, users.Users.Items.Count);
             users.Users.Items[5].Selected = true;

@@ -316,7 +316,7 @@ namespace Madara.Tests
             _t.Sql("PRAGMA user_version = 5");
 
             _t.Restart();
-            Assert.Equal(6, _t.Count("PRAGMA user_version"));
+            Assert.Equal(7, _t.Count("PRAGMA user_version"));
             _t.Sql("PRAGMA user_version = 5");      // running it again does no harm
             _t.Restart();
             owner = _t.Login("owner");

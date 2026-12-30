@@ -17,7 +17,7 @@ namespace Madara.Client.Views
 
         internal readonly TextBox Slmc, From, To;
         internal readonly ListView Entries;
-        private bool CanRead => Api.Role == "pharmacist" || Api.Role == "owner";
+        private bool CanRead => Api.Is("pharmacist", "owner");
 
         public PrescriptionView(Api api) : base(api)
         {

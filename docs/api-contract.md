@@ -15,7 +15,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 ### POST /auth/login
 - Role: public
 - Request: `{ username: string, pin: string, station: string }`
-- Response 200: `{ token: string, user: { id: int, username: string, display_name: string, role: string }, shift_id: int|null, expires_at: string }`
+- Response 200: `{ token: string, user: { id: int, username: string, display_name: string, role: string, roles: string[], can_manage_stock: bool }, shift_id: int|null, expires_at: string }`
 - Errors: 400 invalid body, 401 bad credentials, 403 inactive user.
 
 ### POST /auth/logout
@@ -178,19 +178,24 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 
 ### GET /users
 - Role: owner
-- Response 200: `{ users: [{ id, username, display_name, role, active, created_at }] }`
+- Response 200: `{ users: [{ id, username, display_name, role, roles, active, created_at, can_manage_stock }] }`
+- A person may hold several roles (`roles`). `role` is the main one and is `owner` whenever owner is held.
+- Every `Role:` line in this document passes if the caller holds any of the listed roles.
 
 ### POST /users
 - Role: owner
-- Request: `{ username, display_name, pin, role }`
-- Response 201: `{ id, username, display_name, role, active }`
-- Errors: 400, 401, 403, 409 (username taken).
+- Request: `{ username, display_name, pin, roles: string[], can_manage_stock? }` (`role: string` alone is read as that one role)
+- At least one role, each of assistant | preparer | cashier | pharmacist | owner.
+- Response 201: `{ id, username, display_name, role, roles, active, can_manage_stock }`
+- Errors: 400 (no role or unknown role), 401, 403, 409 (username taken).
 
 ### PATCH /users/{id}
 - Role: owner
-- Request: `{ display_name?, pin?, role?, active? }`
+- Request: `{ display_name?, pin?, roles?, active?, can_manage_stock? }` (`roles` replaces the whole set)
+- Only an owner may grant or remove the owner role (the endpoint is owner only).
+- Changing roles, PIN or deactivating signs the person out. Role changes are written to the audit log.
 - Response 200: user record.
-- Errors: 400, 401, 403, 404.
+- Errors: 400, 401, 403, 404, 422 `last_owner` (the last active owner keeps the owner role).
 
 ---
 

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Net.Http;
 using System.Text;
@@ -48,7 +50,11 @@ namespace Madara.Client
 
         public string Station { get; }
         public Uri BaseAddress => _http.BaseAddress;
+        /// <summary>The main role: "owner" whenever the person holds it.</summary>
         public string Role { get; private set; }
+        public IReadOnlyList<string> Roles { get; private set; } = new string[0];
+        /// <summary>True when the signed-in person holds any of these roles.</summary>
+        public bool Is(params string[] any) => any.Any(r => Roles.Contains(r));
         public string DisplayName { get; private set; }
         /// <summary>Owner or chosen staff: may edit products, adjust stock and see cost. The service checks it again.</summary>
         public bool CanManageStock { get; private set; }
@@ -66,6 +72,7 @@ namespace Madara.Client
             _http.DefaultRequestHeaders.Remove("Authorization");
             _http.DefaultRequestHeaders.Add("Authorization", "Bearer " + login.Token);
             Role = login.User.Role;
+            Roles = login.User.Roles ?? new List<string> { Role };      // an old service sends only the one
             DisplayName = login.User.DisplayName;
             CanManageStock = login.User.CanManageStock;
         }

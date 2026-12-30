@@ -26,6 +26,17 @@ CREATE TABLE users (
 CREATE INDEX idx_users_role ON users(role);
 CREATE INDEX idx_users_active ON users(active);
 
+-- Every role a person holds (v7). users.role is the main one: 'owner' whenever the person holds owner.
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role    TEXT    NOT NULL CHECK (role IN ('assistant','preparer','cashier','pharmacist','owner')),
+    PRIMARY KEY (user_id, role)
+);
+CREATE TRIGGER IF NOT EXISTS trg_users_main_role AFTER INSERT ON users
+BEGIN
+    INSERT OR IGNORE INTO user_roles(user_id, role) VALUES (NEW.id, NEW.role);
+END;
+
 CREATE TABLE audit_log (
     id              INTEGER PRIMARY KEY,
     user_id         INTEGER REFERENCES users(id),

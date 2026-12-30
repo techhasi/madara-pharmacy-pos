@@ -72,7 +72,7 @@ namespace Madara.Service.Handlers
             var shift = conn.Rows("SELECT opened_by, closed_at FROM shifts WHERE id=@id",
                 r => new { OpenedBy = r.Int(0), Closed = r.Str(1) != null }, ("@id", shiftId)).FirstOrDefault()
                 ?? throw new HttpException(404, "shift not found");
-            if (info.Role != "owner" && shift.OpenedBy != info.UserId) throw new HttpException(403, "forbidden");
+            if (!info.HasRole("owner") && shift.OpenedBy != info.UserId) throw new HttpException(403, "forbidden");
             if (shift.Closed) throw new HttpException(409, "shift already closed");
         }
 

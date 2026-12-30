@@ -23,7 +23,7 @@ namespace Madara.Client.Views
 
         public UserView(Api api) : base(api)
         {
-            Users = Make.Grid("Username:160", "Name:240", "Role:120", "Active:70", "Stock and cost:130");
+            Users = Make.Grid("Username:160", "Name:200", "Roles:300", "Active:70", "Stock and cost:130");
             Controls.Add(Make.Fill(Users));
             Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Make.Button("Edit / reset PIN", () => Run(Edit))));
             Users.ItemActivate += (s, e) => Run(Edit);
@@ -36,19 +36,24 @@ namespace Madara.Client.Views
             var r = await Api.Get<JObject>("users");
             Users.Items.Clear();
             foreach (var u in r["users"].Select(t => t.ToObject<UserDto>()))
-                Users.Add(u, u.Username, u.DisplayName, u.Role, u.Active ? "yes" : "no", u.Role == "owner" || u.CanManageStock ? "yes" : "no");
+                Users.Add(u, u.Username, u.DisplayName, string.Join(", ", u.Roles), u.Active ? "yes" : "no", u.Roles.Contains("owner") || u.CanManageStock ? "yes" : "no");
         }
+
+        /// <summary>A tick box for each role; a person may hold several.</summary>
+        private static IEnumerable<Field> RoleTicks(ICollection<string> held)
+            => Roles.Select(r => Field.Flag("role_" + r, "Role: " + r, held != null && held.Contains(r)));
+
+        private static List<string> Ticked(Dictionary<string, string> v) => Roles.Where(r => v["role_" + r] == "1").ToList();
 
         internal async Task New()
         {
             var v = Ui.Ask("New user", new[]
             {
                 Field.Text("username", "Username"), Field.Text("name", "Full name"),
-                Field.Choice("role", "Role", Roles), Field.Password("pin", "PIN (4-6 digits)"),
-                Field.Flag("stock", StockFlag)
-            });
+                Field.Password("pin", "PIN (4-6 digits)")
+            }.Concat(RoleTicks(null)).Concat(new[] { Field.Flag("stock", StockFlag) }).ToArray());
             if (v == null) return;
-            await Api.Post<UserDto>("users", new UserRequest { Username = v["username"], DisplayName = v["name"], Role = v["role"], Pin = v["pin"], CanManageStock = v["stock"] == "1" });
+            await Api.Post<UserDto>("users", new UserRequest { Username = v["username"], DisplayName = v["name"], Roles = Ticked(v), Pin = v["pin"], CanManageStock = v["stock"] == "1" });
             await LoadData();
         }
 
@@ -58,14 +63,13 @@ namespace Madara.Client.Views
             if (user == null) return;
             var v = Ui.Ask("Edit " + user.Username, new[]
             {
-                Field.Text("name", "Full name", user.DisplayName), Field.Choice("role", "Role", Roles, user.Role),
-                Field.Password("pin", "New PIN (blank = keep)"), Field.Flag("active", "Active", user.Active),
-                Field.Flag("stock", StockFlag, user.CanManageStock)
-            });
+                Field.Text("name", "Full name", user.DisplayName),
+                Field.Password("pin", "New PIN (blank = keep)"), Field.Flag("active", "Active", user.Active)
+            }.Concat(RoleTicks(user.Roles)).Concat(new[] { Field.Flag("stock", StockFlag, user.CanManageStock) }).ToArray());
             if (v == null) return;
             await Api.Patch<UserDto>("users/" + user.Id, new UserRequest
             {
-                DisplayName = v["name"], Role = v["role"], Pin = v["pin"] == "" ? null : v["pin"], Active = v["active"] == "1", CanManageStock = v["stock"] == "1"
+                DisplayName = v["name"], Roles = Ticked(v), Pin = v["pin"] == "" ? null : v["pin"], Active = v["active"] == "1", CanManageStock = v["stock"] == "1"
             });
             await LoadData();
         }

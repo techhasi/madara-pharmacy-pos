@@ -157,6 +157,7 @@ namespace Madara.Service
                 if (conn.Long("PRAGMA user_version") < 4) UpgradeToVersion4(conn);
                 if (conn.Long("PRAGMA user_version") < 5) UpgradeToVersion5(conn);
                 if (conn.Long("PRAGMA user_version") < 6) UpgradeToVersion6(conn);
+                if (conn.Long("PRAGMA user_version") < 7) UpgradeToVersion7(conn);
                 SeedSettings(conn);
             }
         }
@@ -304,6 +305,24 @@ namespace Madara.Service
                     supplier_id INTEGER NOT NULL REFERENCES suppliers(id), item_id INTEGER NOT NULL REFERENCES items(id),
                     supplier_code TEXT, supplier_name TEXT, PRIMARY KEY (supplier_id, item_id))");
                 conn.Exec("PRAGMA user_version = 6");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>One person may hold several roles (owner, 2026-12-30); users.role stays as the main one.</summary>
+        private static void UpgradeToVersion7(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has the table and trigger from schema.sql
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS user_roles (
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    role    TEXT    NOT NULL CHECK (role IN ('assistant','preparer','cashier','pharmacist','owner')),
+                    PRIMARY KEY (user_id, role))");
+                conn.Exec(@"CREATE TRIGGER IF NOT EXISTS trg_users_main_role AFTER INSERT ON users
+                    BEGIN INSERT OR IGNORE INTO user_roles(user_id, role) VALUES (NEW.id, NEW.role); END");
+                conn.Exec("INSERT OR IGNORE INTO user_roles(user_id, role) SELECT id, role FROM users");
+                conn.Exec("PRAGMA user_version = 7");
                 tx.Commit();
             }
         }

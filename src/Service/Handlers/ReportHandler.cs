@@ -57,7 +57,7 @@ namespace Madara.Service.Handlers
                                         FROM shifts s JOIN users u ON u.id=s.opened_by WHERE s.id=@id",
                     r => new { OpenedBy = r.Int(0), Name = r.Str(1), Variance = r.Num(2) }, ("@id", shiftId)).FirstOrDefault()
                     ?? throw new HttpException(404, "shift not found");
-                if (info.Role == "cashier" && shift.OpenedBy != info.UserId) throw new HttpException(403, "forbidden");
+                if (!info.HasRole("owner") && shift.OpenedBy != info.UserId) throw new HttpException(403, "forbidden");
 
                 const string paid = "FROM bill_payments p JOIN bills b ON b.id=p.bill_id WHERE b.shift_id=@id AND p.method=";
                 return new

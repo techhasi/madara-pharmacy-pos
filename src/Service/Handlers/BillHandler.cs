@@ -26,7 +26,7 @@ namespace Madara.Service.Handlers
                 if (!string.IsNullOrEmpty(req.OverridePin))
                 {
                     approver = Credentials.Verify(conn, req.OverrideUsername?.Trim(), req.OverridePin, rc.Station);
-                    if (approver.Role != "owner") throw new HttpException(403, "only the owner can approve a discount");
+                    if (!approver.Roles.Contains("owner")) throw new HttpException(403, "only the owner can approve a discount");
                 }
 
                 BillResponse result = null;

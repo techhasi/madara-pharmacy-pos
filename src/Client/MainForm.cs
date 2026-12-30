@@ -32,8 +32,7 @@ namespace Madara.Client
 
         internal static IEnumerable<View> ViewsFor(Api api)
         {
-            string role = api.Role;
-            bool Is(params string[] roles) => roles.Contains(role);
+            bool Is(params string[] roles) => api.Is(roles);
             if (Is("owner")) yield return new DashboardView(api);
             if (Is("assistant", "preparer", "cashier", "owner")) yield return new SlipView(api);
             if (Is("cashier", "owner")) yield return new CashierView(api);
@@ -84,7 +83,7 @@ namespace Madara.Client
         public MainForm(Api api)
         {
             _api = api;
-            Text = $"Madara POS - {api.DisplayName} ({api.Role}) - {api.Station}";
+            Text = $"Madara POS - {api.DisplayName} ({string.Join(", ", api.Roles)}) - {api.Station}";
             Icon = Brand.AppIcon;
             Font = Theme.Body;
             BackColor = Theme.Page;
@@ -171,7 +170,7 @@ namespace Madara.Client
 
             var logout = new LinkLabel { Text = "Log out", AutoSize = true, LinkColor = Theme.AccentDark, ActiveLinkColor = Theme.Accent, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.Strong, Margin = new Padding(14, 9, 0, 0) };
             logout.LinkClicked += async (s, e) => { await _api.Logout(); LogOut(); };
-            var who = new Label { Text = _api.DisplayName + "\n" + _api.Role + "  -  " + _api.Station, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(14, 2, 0, 0), UseMnemonic = false };
+            var who = new Label { Text = _api.DisplayName + "\n" + string.Join(", ", _api.Roles) + "  -  " + _api.Station, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(14, 2, 0, 0), UseMnemonic = false };
             var full = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.FullScreen, Size = new Size(36, 36), Margin = new Padding(0), AccessibleName = "Full screen" };
             full.Click += (s, e) => ToggleFullScreen();
             tips.SetToolTip(full, full.AccessibleName);

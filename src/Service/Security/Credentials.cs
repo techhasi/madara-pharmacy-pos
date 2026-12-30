@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Linq;
 
@@ -8,6 +9,7 @@ namespace Madara.Service
         public int Id;
         public string Username, DisplayName, Role, PinHash;
         public bool Active;
+        public List<string> Roles;
     }
 
     /// <summary>PIN rules and verification with lockout: 5 failures in 10 minutes lock for 15 minutes.</summary>
@@ -16,6 +18,12 @@ namespace Madara.Service
         public static bool IsValidPin(string pin) => pin != null && pin.Length >= 4 && pin.Length <= 6 && pin.All(c => c >= '0' && c <= '9');
 
         public static readonly string[] Roles = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
+
+        /// <summary>Every role the person holds, in the order of <see cref="Roles"/>.</summary>
+        public static List<string> RolesOf(SQLiteConnection conn, int userId)
+            => Ordered(conn.Rows("SELECT role FROM user_roles WHERE user_id=@id", r => r.Str(0), ("@id", userId)));
+
+        public static List<string> Ordered(IEnumerable<string> roles) => Roles.Where(roles.Contains).ToList();
 
         public static string Hash(string pin) => BCrypt.Net.BCrypt.HashPassword(pin, workFactor: 12);
 
@@ -47,6 +55,11 @@ namespace Madara.Service
                 throw new HttpException(401, "bad credentials");
             }
             conn.Exec("UPDATE users SET locked_until=NULL WHERE id=@id", ("@id", user.Id));
+            // the main role and the set come from one read, so a change made while the PIN was checked cannot split them
+            var now = conn.Rows("SELECT role,(SELECT group_concat(role) FROM user_roles WHERE user_id=users.id) FROM users WHERE id=@id",
+                r => new { Main = r.Str(0), All = r.Str(1) }, ("@id", user.Id)).First();
+            user.Roles = Ordered((now.All ?? now.Main).Split(','));
+            user.Role = user.Roles.Contains("owner") ? "owner" : user.Roles.Contains(now.Main) ? now.Main : user.Roles[0];
             return user;
         }
     }

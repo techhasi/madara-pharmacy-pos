@@ -1,6 +1,6 @@
 # Staff guide
 
-Log in with your own username and PIN. The menu on the left shows only what your role may do. **Log out** is
+Log in with your own username and PIN. The menu on the left shows only what your roles may do. **Log out** is
 at the top right. If the bottom bar says SERVICE OFFLINE, check that the main PC is on, and check whether your
 last action was saved before repeating it.
 
@@ -80,6 +80,12 @@ Damaged, expired or recalled stock: the owner checks it, then the person who han
 **Stock adjustment**. No approval is entered on the computer.
 
 <div style="page-break-after: always"></div>
+
+## Users (owner)
+
+**New user** adds a person; **Edit / reset PIN** changes one. Tick every role the person has. Someone with two
+roles sees the screens of both. At least one role must be ticked. Only the owner can give or take away the
+**owner** role, and the last active owner keeps it. After a change to roles or PIN that person signs in again.
 
 ## Reports and exports (owner)
 **Reports**: choose the period, grouping, staff and payment method. Views: sales over time, payment method,

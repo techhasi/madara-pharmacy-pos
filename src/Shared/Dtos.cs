@@ -6,7 +6,7 @@ namespace Madara.Shared
     // ── Auth ──────────────────────────────────────────────────────────────────
     public class LoginRequest  { public string Username; public string Pin; public string Station; }
     public class LoginResponse { public string Token; public UserDto User; [JsonProperty("shift_id")] public int? ShiftId; [JsonProperty("expires_at")] public string ExpiresAt; }
-    public class UserDto       { public int Id; public string Username; [JsonProperty("display_name")] public string DisplayName; public string Role; public bool Active; [JsonProperty("created_at")] public string CreatedAt; [JsonProperty("can_manage_stock")] public bool CanManageStock; }
+    public class UserDto       { public int Id; public string Username; [JsonProperty("display_name")] public string DisplayName; public string Role; public bool Active; [JsonProperty("created_at")] public string CreatedAt; [JsonProperty("can_manage_stock")] public bool CanManageStock; [JsonProperty("roles")] public List<string> Roles; }
 
     // ── Items ────────────────────────────────────────────────────────────────
     public class ItemSearchResponse { public int Total; public List<ItemDto> Items = new List<ItemDto>(); [JsonProperty("barcode_item_id")] public int? BarcodeItemId; }
@@ -152,7 +152,7 @@ namespace Madara.Shared
         public UpdateItemRequest Details;
     }
     public class CreateSupplierRequest { public string Name; public string Phone; public string Address; [JsonProperty("credit_days")] public int? CreditDays; [JsonProperty("cheque_payee")] public string ChequePayee; }
-    public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; [JsonProperty("can_manage_stock")] public bool? CanManageStock; }
+    public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; [JsonProperty("can_manage_stock")] public bool? CanManageStock; [JsonProperty("roles")] public List<string> Roles; }
     public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; }
 
     // ── Prescriptions ────────────────────────────────────────────────────────

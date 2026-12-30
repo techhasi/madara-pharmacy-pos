@@ -19,13 +19,13 @@ namespace Madara.Service.Handlers
                 var user = Credentials.Verify(conn, req.Username.Trim(), req.Pin, req.Station);
                 var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", user.Id));
                 int? shiftId = shift == null ? (int?)null : Convert.ToInt32(shift);
-                string token = TokenStore.Issue(user.Id, user.Username, user.DisplayName, user.Role, req.Station, shiftId);
+                string token = TokenStore.Issue(user.Id, user.Username, user.DisplayName, user.Role, user.Roles.ToArray(), req.Station, shiftId);
                 Audit.Write(conn, user.Id, "auth_login", "auth", user.Id, station: req.Station);
-                if (user.Role == "owner") OwnerKeys.Current.Refresh(conn, user.Id, req.Pin, user.PinHash);
+                if (user.Roles.Contains("owner")) OwnerKeys.Current.Refresh(conn, user.Id, req.Pin, user.PinHash);
                 return new LoginResponse
                 {
                     Token = token,
-                    User = new UserDto { Id = user.Id, Username = user.Username, DisplayName = user.DisplayName, Role = user.Role, Active = true, CanManageStock = StockAccess.Allowed(conn, user.Id, user.Role) },
+                    User = new UserDto { Id = user.Id, Username = user.Username, DisplayName = user.DisplayName, Role = user.Role, Roles = user.Roles, Active = true, CanManageStock = StockAccess.Allowed(conn, user.Id, user.Role) },
                     ShiftId = shiftId,
                     ExpiresAt = DateTime.UtcNow.AddHours(12).ToString("o")
                 };

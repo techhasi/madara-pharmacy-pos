@@ -30,6 +30,7 @@ Close Madara POS, then:
     .\update-client.ps1 -Source \\MAINPC\MadaraClient -InstallDir C:\MadaraPOS\Client
 
 Use the folder the program is really in. Update the service first; all clients should follow the same day.
+Update every counter before giving anyone a second role: an older counter knows only one role per person.
 
 ## If the script says ROLLBACK FAILED
 The message names the previous program path and the database copy.

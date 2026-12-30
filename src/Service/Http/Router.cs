@@ -109,7 +109,7 @@ namespace Madara.Service
             if (!string.Equals(info.Station, Station, StringComparison.Ordinal))
                 throw new HttpException(401, "token was issued to another station");
             Token = info;
-            if (roles.Length > 0 && !Array.Exists(roles, r => r == info.Role))
+            if (roles.Length > 0 && !info.HasRole(roles))
                 throw new HttpException(403, "forbidden");
             return info;
         }

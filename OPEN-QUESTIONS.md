@@ -325,3 +325,12 @@ the owner (with a reason), or neither?
 **OQ-75 - Still open from the invoices** GRN numbering to continue the paper series (near 22,400), "paid now" for cash
 invoices, invoices that print no batch or expiry, which of two numbers is the invoice number (Dinsu), which code is the
 batch (Healthguard), and the handwritten numbers.
+
+## Several roles for one person
+
+**OQ-77 - answered (owner, 2026-12-30)** One person can hold several roles and sees the screens of all of them.
+The owner is also the pharmacist; the owner role already covers that.
+
+**OQ-78 - Separating duties** With several roles (as the owner already can) one person may make a slip and take the
+payment for it, or make and dispense their own sale. Assumed: allowed, nothing blocks it. Should any combination be
+refused?
