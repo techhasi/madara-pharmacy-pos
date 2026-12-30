@@ -51,6 +51,8 @@ namespace Madara.Client
                 Say(ex.Message);
                 Ui.Error(ex.Message);
             }
+            // anything else would be lost in a task nobody awaits, leaving a half-filled screen with no reason given
+            catch (Exception ex) { Program.Report(ex); }
             finally { _busy = false; }
         }
 

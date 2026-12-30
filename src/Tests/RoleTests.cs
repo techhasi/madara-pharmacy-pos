@@ -147,7 +147,7 @@ namespace Madara.Tests
             _t.Sql("DROP TABLE user_roles");
             _t.Sql("PRAGMA user_version = 6");
             _t.Restart();
-            Assert.Equal(8, _t.Count("PRAGMA user_version"));      // v7 then v8 run
+            Assert.Equal(10, _t.Count("PRAGMA user_version"));      // v7 then v8 run
             Assert.Equal(5, _t.Count("SELECT COUNT(*) FROM user_roles r JOIN users u ON u.id=r.user_id AND u.role=r.role"));
             Assert.Equal(5, _t.Count("SELECT COUNT(*) FROM user_roles"));
 

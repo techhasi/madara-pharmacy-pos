@@ -3,7 +3,7 @@
 Base URL: `http://<main-pc>:5100/api/v1` (on the main PC itself, `http://localhost:5100/api/v1`)
 Transport: HTTP/JSON. Run by hand the service listens on localhost only; the installer opens it to the LAN.
 Auth: `Authorization: Bearer <token>` plus `X-Station: <station>` on every call after login; the token works only with the station that signed in. Tokens are held in memory, so a service restart signs everyone out.
-Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `discount_override_required`, `shift_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`.
+Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `discount_override_required`, `shift_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`, `card_company_required`, `over_refund`.
 Money: all `_cents` fields are `INTEGER` (LKR x 100). Percent fields are basis points (`2000` = 20.00%).
 Timestamps: ISO-8601 UTC strings, e.g. `2026-12-30T07:15:21.123Z`.
 Common errors: `400` validation, `401` missing/invalid token, `403` role denied, `404` not found, `409` concurrency/stock conflict, `422` business rule violation, `500` internal.
@@ -43,7 +43,8 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 ### GET /items/{id}/batches
 - Role: assistant | preparer | cashier | pharmacist | owner
 - Query: `include_expired: bool=false`
-- Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, cost_cents?: int }] }`
+- Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, damaged_qty, cost_cents?: int }] }`
+- `remaining_qty` and `available_qty` are sellable units; `damaged_qty` is set aside and never sold or reserved. `GET /items` rows also carry `damaged_qty`.
 - `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` only for the owner and chosen staff. `include_empty=true` also lists batches with nothing left.
 - Errors: 401, 403, 404.
 
@@ -255,7 +256,8 @@ Where this section differs from the text above, this section is what the service
 - `POST /credit-notes` also allows assistant when the setting `assistant_can_create_credit_notes` is `1`.
 - `POST /shifts/{id}/cash-movements` (cashier, owner): `{ type: paid_in|paid_out|petty|expense, amount_cents, reason }`
 - `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner). Prescriptions are an optional record; no sale needs one.
-- `GET /shop` (any signed-in role): `{ shop_name, shop_address, shop_phone, shop_email }`.
+- `GET /shop` (any signed-in role): `{ shop_name, shop_address, shop_phone, shop_email, expiry_alert_bands }`
+  (the bands, e.g. `30,60,90`, colour the expiry bar at the Sale screen).
 - `POST /bills`, `GET /bills/{id}` and each row of `GET /bills` return `order_no` (int; null only on bills made before shifts
   were required). `POST /bills` answers 409 `shift_required` when the caller has no open shift.
   A single bill also returns `shop` with the four fields above.
@@ -314,6 +316,7 @@ The stock as it is now.
 ```
 { "cost_cents", "retail_cents",        // unexpired units at batch cost and at the current selling price
   "expired_cost_cents", "low_count", "out_count", "expiring_count", "expired_count",   // as on the dashboard
+  "damaged_qty", "damaged_cost_cents",   // damaged units of any date, at batch cost; in none of the figures above
   "expiry": [ { "month", "batches", "qty", "cost_cents" } ] }   // "" = already expired, then 12 months
 ```
 
@@ -375,8 +378,11 @@ Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks"
 - `POST /stock-adjustments` (chosen): `{ lines: [{ batch_id, counted_qty | qty_change, expected_qty?, reason, note? }] }`,
   reason `counted|damaged|expired|recalled|other`. All lines or none. 409 `below_reserved`, 409 `stock_changed` (the batch no
   longer holds `expected_qty`). 201 `{ adjustments: [...] }`.
+  Units taken off with reason `damaged` are moved to the batch's damaged figure ("Move to damaged"), not thrown away.
+  A line with `from_damaged: true` writes off damaged units: its quantities and `expected_qty` are the damaged figure, and it
+  can only go down. Each adjustment returns `damaged_change`.
 - `GET /stock-adjustments?limit=50` (chosen): newest first, `{ adjustments: [{ id, item_id, code, name, batch_id, batch_no,
-  expiry_date, qty_before, qty_after, qty_change, reason, note, user, adjusted_at }] }`
+  expiry_date, qty_before, qty_after, qty_change, damaged_change, reason, note, user, adjusted_at }] }`
 - `GET /reports/expiring-batches?band=N`: N is one of the `expiry_alert_bands` setting figures and selects the batches after the
   band below it. The response adds `band` to each batch and `bands: [{ days, from, count }]`.
 
@@ -409,11 +415,14 @@ Money is integer cents. See docs/specs/suppliers.md. 403 for roles not listed.
 - `POST /suppliers` also takes `credit_days` (0 to 365). `PATCH /suppliers/{id}` (preparer, owner): `{ name?, phone?, address?, credit_days? }`.
 - `POST /grns` also takes `invoice_total_cents?`, `due_date?`, and on a line `packs`, `free_packs?`, `pack_cost_cents` in place of
   `received_qty` and `unit_cost_cents`. Response adds `invoice_total_cents`, `rounding_cents`.
-- `GET /supplier-accounts` (preparer, owner): `{ suppliers: [ { id, name, phone, address, credit_days, outstanding_cents, overdue_cents, due_week_cents } ] }`
+- `GET /supplier-accounts` (preparer, owner): `{ suppliers: [ { id, name, phone, address, credit_days, outstanding_cents, overdue_cents, due_week_cents, credit_limit_cents } ] }`
+- `credit_limit_cents` (0 = none) is also taken by `POST /suppliers` and `PATCH /suppliers/{id}`, from the owner only (403 for others).
+- `GET /suppliers/{id}/credit` (owner and chosen staff): `{ outstanding_cents, credit_limit_cents, last_grn_no }` (`last_grn_no` null if none).
+  The limit is a warning on the goods received screen; the service does not refuse anything because of it.
 - `GET /suppliers/{id}/statement` (preparer, owner): `{ supplier, entries: [ { date, type: grn|return|payment, id, number, details, charge_cents, credit_cents, balance_cents } ], invoices: [ open ones: { grn_id, invoice_no, invoice_date, due_date, total_cents, paid_cents, open_cents } ], unallocated_cents }`
 - `POST /supplier-payments` (owner): `{ supplier_id, amount_cents, method: cash|cheque|transfer, cheque_no?, cheque_date?, reference?, note?, allocations?: [ { grn_id, amount_cents } ] }` -> 201 `{ id, outstanding_cents }`. 422 `over_allocation`.
-- `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, reserved, cost_cents } ] }`
-- `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty } ] }` -> 201 the return note. 409 `insufficient_stock`, 422 `wrong_supplier`.
+- `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, damaged, reserved, cost_cents } ] }`
+- `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty, from_damaged? } ] }` -> 201 the return note. A batch may appear once from sellable and once from damaged stock. 409 `insufficient_stock`, 422 `wrong_supplier`.
 - `GET /supplier-returns/{id}` (preparer, owner): the return note, for a reprint.
 
 ## Supplier invoices on goods received
@@ -437,3 +446,24 @@ See docs/specs/supplier-invoices.md. Money is integer cents. All three below: ow
 - `GET /grns/check?supplier_id=&invoice_no=` -> `{ grns: [ { id, invoice_date, paid_cents, paid_method, cheque_no } ] }`: confirmed ones with that number.
 - `GET /suppliers/{id}/items?q=` or `?item_id=` -> `{ items: [ { item_id, code, supplier_code, supplier_name } ] }`: exact match.
 - Suppliers take and return `cheque_payee`; `POST /supplier-payments` takes `payee?` (cheques; default the supplier's).
+
+## 14. Card company, cash refunds and bill inquiry (owner, 2026-12-30)
+
+- `GET /card-companies` (cashier, owner): `{ companies: [string] }` from the setting `card_companies` (one per line;
+  default Visa, Mastercard, Amex, Other; letters, spaces and `. & ' -` only).
+- `POST /bills`: each payment with `method: "card"` needs `card_company` from that list (any letter case), else 422
+  `card_company_required`. It is ignored on other methods. `GET /bills/{id}` returns it on each payment.
+- `GET /bills?order_no=int&date=YYYY-MM-DD` (cashier, pharmacist, owner): one bill, as `GET /bills/{id}`. `date`
+  defaults to today. 404 when there is none.
+- `POST /bills/{id}/cancel` is unchanged: owner only (403 for others).
+- `GET /credit-notes?cn_no=CN000001` (assistant, cashier, owner): `{ id, cn_no, total_cents, status, reason,
+  issued_at, bill_no, refunded_cents, balance_cents, refunds: [{ amount_cents, by, at }] }`.
+- `POST /credit-notes/{id}/refunds` (cashier, owner): `{ amount_cents }` -> 201 with the note as above. Runs inside
+  `BEGIN IMMEDIATE`. It is recorded as a `paid_out` cash movement of the caller's open shift that names the note, so it
+  comes off that shift's expected cash. 409 `over_refund` above the balance, 409 `shift_required` without an open
+  shift, 409 for a cancelled note. Audited as `credit_note_refund`.
+- `POST /shifts/{id}/close` also returns `cashier`, `bills`, `opened_at`, `opening_cash_cents`, `cash_in_cents`,
+  `card_in_cents`, `cards: [{ company, bills, amount_cents }]` and `refunds_cents`.
+- `GET /reports/cashier-summary` also returns `cards` and `refunds_cents`. `GET /reports/sales` also returns `cards`
+  (empty when filtered to another method). Older card payments show as `Not recorded`.
+- Database version 9: `bill_payments.card_company`, `cash_movements.credit_note_id`.

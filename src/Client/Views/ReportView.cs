@@ -234,10 +234,10 @@ namespace Madara.Client.Views
             Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = new Font("Consolas", 11f) };
             var day = new Panel { Dock = DockStyle.Fill, Visible = false };
             day.Controls.Add(Make.Fill(Summary));
-            day.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Make.Button("Show", () => Run(() => Then(LoadDay))),
+            day.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Theme.KeyHint(Make.Button("Show", () => Run(() => Then(LoadDay))), "Enter"),
                 Make.Button("Back up now", () => Run(() => Then(BackUp))), ReportExport.Button("Export", type => Export(type), null)));
             day.Controls.Add(Make.Row(DockStyle.Bottom, Make.Label("Cancel bill (within 24 h)"), BillNo,
-                Make.Button("Cancel bill", () => Run(() => Then(CancelBill)), Color.Firebrick)));
+                Theme.KeyHint(Make.Button("Cancel bill", () => Run(() => Then(CancelBill)), Color.Firebrick), "Enter")));
             _dayPage = day;
 
             var pages = new Panel { Dock = DockStyle.Fill };
@@ -469,7 +469,10 @@ namespace Madara.Client.Views
             if (_sales != null)
             {
                 FillTable("", _sales.Series.Select(b => new object[] { BucketName(b.Start, full: true), b.Bills, new Cents(b.NetCents) }));
-                FillTable("method", _sales.Methods.Select(m => new object[] { MethodName(m.Method), m.Bills, new Cents(m.AmountCents) }));
+                // under Card, the same money again by card company; the total counts it once
+                FillTable("method", _sales.Methods.SelectMany(m => new[] { new object[] { MethodName(m.Method), m.Bills, new Cents(m.AmountCents) } }
+                    .Concat(_sales.Cards.Where(_ => m.Method == "card")
+                        .Select(c => new object[] { $"Card - {c.Company} (part of Card)", c.Bills, new Cents(c.AmountCents) }))));
                 FillTable("staff", _sales.Staff.Select(s => new object[]
                 {
                     s.Name, s.Bills, new Cents(s.GrossCents), new Cents(s.DiscountCents), new Cents(s.NetCents),
@@ -590,7 +593,8 @@ namespace Madara.Client.Views
             }
             var s = _stock;
             _note.Text = $"Stock now; filters do not apply. At cost Rs {Money.Format(s.CostCents)}, at selling price Rs {Money.Format(s.RetailCents)}, " +
-                         $"expired Rs {Money.Format(s.ExpiredCostCents)}.\nLow {s.LowCount}, out {s.OutCount}, expiring {s.ExpiringCount}, expired {s.ExpiredCount} items.";
+                         $"expired Rs {Money.Format(s.ExpiredCostCents)}.\nDamaged, kept apart: {s.DamagedQty} units, Rs {Money.Format(s.DamagedCostCents)} at cost. " +
+                         $"Low {s.LowCount}, out {s.OutCount}, expiring {s.ExpiringCount}, expired {s.ExpiredCount} items.";
             Chart.Draw(ReportChartKind.Column, s.Expiry.Select(m => Point(m.Month == "" ? "Expired" : ShortMonth(m.Month), m.CostCents,
                 $"{MonthName(m.Month)}: Rs {Money.Format(m.CostCents)} at cost ({m.Batches} batches)")).ToList(), "No stock expiring in the next 12 months");
         }
@@ -667,6 +671,12 @@ namespace Madara.Client.Views
             {
                 doc.Period = "AS AT " + ReportExport.Day(_stockDay);
                 doc.Filters = "Stock now; the filters do not apply";
+                doc.Summary.AddRange(new (string, object)[]
+                {
+                    ("Sellable stock at cost, Rs", new Cents(_stock.CostCents)), ("Sellable stock at selling price, Rs", new Cents(_stock.RetailCents)),
+                    ("Expired stock at cost, Rs", new Cents(_stock.ExpiredCostCents)), ("Damaged units", _stock.DamagedQty),
+                    ("Damaged stock at cost, Rs", new Cents(_stock.DamagedCostCents))
+                });
             }
             else if (tab == "purchases")
             {
@@ -702,7 +712,7 @@ namespace Madara.Client.Views
                 case "": return new object[] { "Total", t.Bills, new Cents(t.NetCents) };
                 case "purchases": return new object[] { "Total", null, null, null, Sum(4), Sum(5), Sum(6), Sum(7) };
                 // a split payment is one bill under two methods, so the bills do not add up
-                case "method": return new object[] { "Total", null, Sum(2) };
+                case "method": return new object[] { "Total", null, new Cents(_sales.Methods.Sum(m => m.AmountCents)) };
                 case "staff":
                     return new object[] { "Total", t.Bills, new Cents(t.GrossCents), new Cents(t.DiscountCents), new Cents(t.NetCents),
                                           new Cents(t.AverageCents), new Cents(t.ReturnsCents) };
@@ -736,21 +746,8 @@ namespace Madara.Client.Views
         internal async Task CancelBill()
         {
             if (BillNo.Text.Trim() == "") return;
-            var bill = await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(BillNo.Text.Trim()));
-            var items = string.Join("\n", bill.Lines.Select(l => $"{l.Qty} x {l.Name}"));
-            var v = Ui.Ask($"Cancel {bill.BillNo} - Rs {Money.Format(bill.NetCents)}", new[]
-            {
-                Field.Text("reason", "Reason"), Field.Flag("stock", "Put the items back into stock", bill.Status == "paid")
-            });
-            if (v == null) return;
-            if (v["reason"].Trim() == "") { Ui.Error("Enter a reason."); return; }
-            if (!Ui.Confirm($"Cancel {bill.BillNo}?\n{items}")) return;
-
-            var r = await Api.Post<JObject>($"bills/{bill.Id}/cancel", new BillCancelRequest { Reason = v["reason"], ReturnToStock = v["stock"] == "1" });
-            var note = r["credit_note"].ToObject<CreditNoteResponse>();
-            Printing.Print("Credit note " + note.CnNo, Printing.CreditVoucher(note, v["reason"], Api.DisplayName));
-            Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
-                    "If you refund cash, record it as 'paid_out' in the cashier's shift.");
+            var bill = await BillActions.ByInvoice(Api, BillNo.Text);
+            if (!await BillActions.Cancel(Api, bill)) return;
             BillNo.Clear();
             _stock = null;
             await LoadData();

@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Client.Views;
+using Madara.Shared;
 using Newtonsoft.Json.Linq;
 
 namespace Madara.Client
@@ -22,8 +25,13 @@ namespace Madara.Client
         private readonly List<(View View, FlatButton Button)> _pages = new List<(View, FlatButton)>();
         private View _current;
         private readonly ToolStripStatusLabel _status = new ToolStripStatusLabel("Ready") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-        private readonly ToolStripStatusLabel _online = new ToolStripStatusLabel("Online") { ForeColor = Theme.Good };
-        private readonly Timer _health = new Timer { Interval = 10000 };
+        // the status bar: shop, who, shift, connection, date and time, version
+        internal readonly ToolStripStatusLabel ShopName = new ToolStripStatusLabel(), Who = new ToolStripStatusLabel(),
+            ShiftState = new ToolStripStatusLabel("No shift"), Online = new ToolStripStatusLabel("Connected") { ForeColor = Theme.Good },
+            Clock = new ToolStripStatusLabel(), Version = new ToolStripStatusLabel();
+        private readonly Timer _tick = new Timer { Interval = 1000 };
+        private int _untilPing = 10;
+        private bool _pinging;
         private NotifyIcon _tray;
         private bool _backupAlerted;
         private int _ticks;
@@ -56,7 +64,7 @@ namespace Madara.Client
         }
 
         /// <summary>Which heading a screen sits under in the side menu, and its icon.</summary>
-        private static (string Group, NavIcon Icon) Place(View view)
+        internal static (string Group, NavIcon Icon) Place(View view)
         {
             switch (view.Title)
             {
@@ -69,12 +77,12 @@ namespace Madara.Client
                 case "Labels": return ("SALES", NavIcon.Labels);
                 case "Items": return ("STOCK", NavIcon.Items);
                 case "Goods received": return ("STOCK", NavIcon.Goods);
-                case "Stock adjustment": return ("STOCK", NavIcon.Items);
-                case "Suppliers": return ("STOCK", NavIcon.Goods);
+                case "Stock adjustment": return ("STOCK", NavIcon.StockAdjust);
+                case "Suppliers": return ("STOCK", NavIcon.Suppliers);
                 case "Expiring": return ("STOCK", NavIcon.Expiring);
                 case "Prescriptions": return ("RECORDS", NavIcon.Prescriptions);
-                case "Reports":
-                case "Medicine sales": return ("ADMIN", NavIcon.Reports);
+                case "Reports": return ("ADMIN", NavIcon.Reports);
+                case "Medicine sales": return ("ADMIN", NavIcon.MedicineSales);
                 case "Users": return ("ADMIN", NavIcon.Users);
                 default: return ("ADMIN", NavIcon.Settings);
             }
@@ -110,7 +118,7 @@ namespace Madara.Client
                 _pages.Add((view, button));
                 view.Visible = false;
                 _content.Controls.Add(view);
-                view.Status += m => _status.Text = m;
+                view.Status += m => _status.Text = _status.ToolTipText = m;
                 view.Navigate += (title, filter) =>
                 {
                     var target = _pages.Select(p => p.View).FirstOrDefault(v => v.Title == title);
@@ -128,9 +136,7 @@ namespace Madara.Client
             _side.Controls.Add(_menu);
             _menu.SizeChanged += (s, e) => SizeMenu();
 
-            var strip = new StatusStrip { BackColor = Theme.Card, SizingGrip = false };
-            strip.Items.Add(_status);
-            strip.Items.Add(_online);
+            var strip = StatusBar();
 
             Controls.Add(_content);
             Controls.Add(_heading);
@@ -138,16 +144,88 @@ namespace Madara.Client
             Controls.Add(TopBar(tips));
             Controls.Add(strip);
 
-            _health.Tick += async (s, e) =>
+            _tick.Tick += async (s, e) =>
             {
+                ShowClock(DateTime.Now);
+                if (--_untilPing > 0 || _pinging) return;
+                _pinging = true;
                 bool ok = await _api.Ping();
-                _online.Text = ok ? "Online" : "SERVICE OFFLINE";
-                _online.ForeColor = ok ? Theme.Good : Color.Red;
-                _health.Interval = ok ? 10000 : 5000;      // reconnect within 5 s (US-13)
+                _pinging = false;
+                if (IsDisposed) return;
+                ShowConnection(ok);
+                _untilPing = ok ? 10 : 5;       // reconnect within 5 s (US-13)
                 if (ok && ++_ticks % 30 == 0) CheckBackup();
             };
-            Shown += (s, e) => { _health.Start(); SizeMenu(); if (_pages.Count > 0) Open(_pages[0].View); CheckBackup(); };
-            FormClosed += (s, e) => { _health.Dispose(); tips.Dispose(); _tray?.Dispose(); };
+            Action shiftChanged = () => _ = RefreshShift();
+            _api.ShiftChanged += shiftChanged;
+            Shown += async (s, e) =>
+            {
+                _tick.Start();
+                SizeMenu();
+                if (_pages.Count > 0) Open(_pages[0].View);
+                CheckBackup();
+                await LoadShopName();
+            };
+            FormClosed += (s, e) => { _api.ShiftChanged -= shiftChanged; _tick.Dispose(); tips.Dispose(); _tray?.Dispose(); };
+        }
+
+        private StatusStrip StatusBar()
+        {
+            var strip = new StatusStrip { BackColor = Theme.Card, SizingGrip = false, Font = Theme.Small, ShowItemToolTips = true };
+            _status.TextAlign = ContentAlignment.MiddleLeft;
+            Who.Text = $"{_api.DisplayName} ({string.Join(", ", _api.Roles)})";
+            var version = typeof(MainForm).Assembly.GetName().Version;
+            Version.Text = "v" + version.ToString(3);
+            ShowClock(DateTime.Now);
+            strip.Items.Add(_status);
+            foreach (var item in new[] { ShopName, Who, ShiftState, Online, Clock, Version })
+            {
+                item.BorderSides = ToolStripStatusLabelBorderSides.Left;
+                item.BorderStyle = Border3DStyle.Etched;
+                if (item != Online) item.ForeColor = Theme.Muted;
+                strip.Items.Add(item);
+            }
+            return strip;
+        }
+
+        internal void ShowClock(DateTime now)
+        {
+            string text = now.ToString("ddd d MMM yyyy  HH:mm", CultureInfo.InvariantCulture);
+            if (Clock.Text != text) Clock.Text = text;
+        }
+
+        internal void ShowConnection(bool ok)
+        {
+            Online.Text = ok ? "Connected" : "Reconnecting...";
+            Online.ForeColor = ok ? Theme.Good : Theme.Danger;
+        }
+
+        private async Task LoadShopName()
+        {
+            try
+            {
+                var shop = await _api.Get<ShopDto>("shop");
+                if (!IsDisposed) ShopName.Text = (shop?.Name ?? "").Replace("&", "&&");
+            }
+            catch (ApiException) { }        // shown by the connection indicator
+        }
+
+        /// <summary>
+        /// The signed-in person's own shift. Asked when a screen is opened and after this PC changes a shift or a bill,
+        /// never on the timer, so an unattended counter does not keep its sign-in alive.
+        /// </summary>
+        internal async Task RefreshShift()
+        {
+            try
+            {
+                var shift = await _api.Get<JObject>("shifts/current");
+                if (IsDisposed) return;
+                if ((int?)shift["id"] == null) { ShiftState.Text = "No shift"; return; }
+                string opened = Fmt.Time((string)shift["opened_at"]);      // yyyy-MM-dd HH:mm, local
+                int orders = (int)shift["bills_count"];
+                ShiftState.Text = $"Shift open since {(opened.Length == 16 ? opened.Substring(11) : opened)} - {orders} order{(orders == 1 ? "" : "s")}";
+            }
+            catch (ApiException) { }        // shown by the connection indicator
         }
 
         /// <summary>Brand and menu button on the left; full screen, who is signed in and Log out on the right.</summary>
@@ -227,6 +305,7 @@ namespace Madara.Client
             foreach (var page in _pages) { page.Button.Current = page.View == view; page.View.Visible = page.View == view; }
             _heading.Text = view.MenuText;
             view.Activated();
+            _ = RefreshShift();
         }
 
         private void LogOut()

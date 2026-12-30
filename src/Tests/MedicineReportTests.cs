@@ -16,7 +16,7 @@ namespace Madara.Tests
         {
             var slip = _t.Login("assistant", "A1").Ok("slips", new { lines = lines.Select(l => Line(l.S, l.Qty)).ToArray() });
             long due = lines.Sum(l => 2500L * l.Qty);
-            return till.Ok("bills", new { slip_id = (int)slip["id"], type = "retail", payments = new[] { new { method, amount_cents = due } } });
+            return till.Ok("bills", new { slip_id = (int)slip["id"], type = "retail", payments = new[] { new { method, amount_cents = due, card_company = method == "card" ? "Visa" : null } } });
         }
 
         private JObject Report(string query = "")

@@ -364,28 +364,161 @@ refused?
 **OQ-82 - Sale keys** Move the Sale keys to the old ones (F3 hold, F4 close, F10 print)? Ours use F3, F4 and F10-F12
 for search, alternatives and favourites. Assumed: keep ours, and print the key on each button.
 
-**OQ-83 - Print prompt** Ask "Print?" after saving a sale, as before, or always print? Assumed: always print.
+**OQ-83 - answered (owner, 2026-12-30): Print prompt** Always print after a sale, with no "Print?" prompt. This is how it already works.
 
-**OQ-84 - Card company** Record the card company for each card payment, for the shift printout? Assumed: no.
+**OQ-84 - answered (owner, 2026-12-30): Card company** Yes: Visa, Mastercard, Amex and Other, a list the owner can change in
+Settings. It is picked on every card payment and shows on the receipt, the shift close printout and the payment report.
+Card payments saved before this show as "Not recorded". Card numbers are still never stored in full.
 
-**OQ-85 - Pay later** Is customer credit ("pay later") needed now, or in Release 2 as planned? Assumed: Release 2.
+**OQ-85 - answered (owner, 2026-12-30): Pay later** Customer credit ("pay later") stays in Release 2. Nothing built.
 
 **OQ-86 - Small coins** Do 50-cent and 25-cent coins need a line in Count cash? Assumed: no.
 
-**OQ-87 - Refund against the credit note** Record cash given back for a return against its credit note, showing
-what is already refunded and the balance? Assumed: not yet.
+**OQ-87 - answered (owner, 2026-12-30): Refund against the credit note** Yes. A credit note has an amount, what is already refunded and a balance.
+Part refunds are allowed, never more than the balance. The cash is a paid-out of the shift of whoever gives it.
 
-**OQ-88 - Bill cancel from the Cashier menu** Owner only, or cashiers too? Assumed: owner only, as now.
+**OQ-88 - answered (owner, 2026-12-30): Bill cancel from the Cashier menu** The owner only. Cancel bill is on the Cashier menu, Bills and the
+Daily summary; the 24-hour limit and the credit note are unchanged. Cashiers can look a bill up (Bill inquiry).
 
-**OQ-89 - Supplier credit limits** Should goods received warn when a supplier's credit limit is passed? Assumed: no.
+**OQ-89 - answered (owner, 2026-12-30)** Goods received warns when a supplier's credit limit is passed. The limit is
+optional per supplier and only the owner edits it. Built as a warning, not a block: staff may still save. With "Paid now"
+the goods add nothing to what is owed, so the warning shows only if the supplier is already over.
 
-**OQ-90 - Free and damaged stock** Separate "Free" and "Damaged" stock figures, or one figure with reasons?
-Assumed: one figure with reasons, as now.
+**OQ-90 - answered (owner, 2026-12-30)** Separate "Free" and "Damaged" stock figures. Damaged is built: a figure per
+batch, never sold; returned to the supplier or written off. "Free" is not built until OQ-94 is answered.
 
-**OQ-91 - Claim Bill** What was the old "Claim Bill" used for? Not built.
+**OQ-94 - What is "Free stock"?** In the old system, what did "Free" count and how was it used: bonus units received
+free on an invoice, free samples, or something else? May they be sold, and at what price? What the recordings show: Stock
+Adjustment has a "Stock State" panel with Main, Free and Damaged rows (all zero in the frame looked at), and Goods
+received and Purchase Order have a "Free" quantity column. So our recommendation is that Free = bonus units received on
+an invoice, to be confirmed; today they are added to sellable stock and recorded on the GRN line.
+
+**OQ-95 - Mistakes and returns into damaged** There is no "move back from damaged"; a unit moved by mistake is written
+off and added again with a count correction. A returned customer item put back into stock goes to sellable. Is either
+a problem?
+
+**OQ-91 - answered (owner, 2026-12-30): Claim Bill** It is used for printing insurance claim bills. Not built yet: see OQ-96.
 
 **OQ-92 - Expiry colours** Which colours and how many days at the sale screen; per medicine or shop-wide; the same
 days as the expiry bands? Assumed: the shop-wide expiry bands (Settings) and their colours.
 
 **OQ-93 - Minus stock** In the old system, did "Minus Stock" mean stock sold below zero, or stock below the minimum
-level? Not built yet.
+level? Not built yet. The recordings show only a "Minus Stock" link among the alerts at sign-in (next to Stock Alert) and
+a report of that name; neither was opened, so what they listed is unknown.
+
+## From building the owner decisions of 2026-12-30
+
+**OQ-96 - Insurance claim bills** Please give us a sample claim bill. Which fields must it carry: patient name, insurer,
+member or policy number, doctor, diagnosis, anything else? Which of them must be saved? Patient data is encrypted at rest,
+so anything saved about a patient is stored that way. Not built yet.
+
+**OQ-97 - Credit note as payment** A credit note cannot be used as payment on a new bill: the program never had this.
+Should it be possible, reducing the same balance that cash refunds reduce? Assumed: not yet. Do not also give cash for a
+note that was exchanged for goods by hand.
+
+**OQ-98 - Returns on a discounted bill** A return against a bill is credited at the line price before the bill discount,
+so the cash given back can be more than the customer paid. Should the discount be taken off the credit? Unchanged for now.
+
+**OQ-99 - Cash refunds on non-cash bills** A cash refund is capped at the money the bill actually took: every payment
+method except "credit" (pay later) counts, so a bill paid by transfer, LankaQR, wallet, cheque or voucher can get cash
+back up to that amount. Should refunds instead go back the way the bill was paid (e.g. no cash for a voucher)?
+
+## Releases 2 and 3 (docs/specs/release2-3.md, 2026-12-31)
+Each line is how it will be built until the owner answers. New questions found while building use the ranges in the spec
+(WP-A 131-139, WP-B 140-149, WP-C 150-159, WP-D 160-169, WP-E 170-179).
+
+**OQ-100 - Customer fields** Assumed: name (required), phone, date of birth, address, all encrypted. NIC, e-mail, allergies
+and doctor are not kept. Is anything else needed?
+
+**OQ-101 - Consent and who sees what** Assumed: staff tick each consent (purchase history, refill reminders, promotions) after
+asking; date and staff are saved; no signed form. A customer is put on a bill only with history consent. Assistant and preparer
+can look up and add customers but not see history; cashier, pharmacist and owner see history. Withdrawing history consent stops
+new links; past bills stay linked for the accounts. The owner can anonymise a customer whose credit balance is 0. Right?
+
+**OQ-102 - Preferred customers** Assumed: "preferred" only shows the cashier a hint "usual discount 5%"; the cashier applies it by
+hand (OQ-02: discounts stay manual). Tiers silver and gold are not offered. Right?
+
+**OQ-103 - Earning loyalty points** Assumed: off until the owner sets "cents per point". Points are whole, rounded down, earned on
+the part of a retail bill not paid by pay later; wholesale earns none; cancels and returns take them back. What rate is wanted?
+
+**OQ-104 - Spending loyalty points** Assumed: points x "value per point" come off as a discount, never more than the bill, and count
+towards the discount limit (owner PIN above it). No minimum and no expiry of points. Right?
+
+**OQ-105 - Who may pay later** Assumed: only the owner turns on "Pay later allowed" for a customer (family members) and sets a limit
+above 0. Going over the limit is refused; there is no override, the owner raises the limit. Right?
+
+**OQ-106 - Pay later settlements and the drawer** Assumed: cash paid to settle an account at the Cashier counts in that shift's
+expected cash; card, cheque and transfer do not. Overpaying the balance is refused. Right?
+
+**OQ-107 - Cancels and returns on pay later bills** Assumed: cancelling takes the pay later part off the account. A credit note on
+such a bill can be "applied to the account" instead of paid out in cash. Right?
+
+**OQ-108 - Statements** Assumed: any period, opening balance, bills, payments, closing balance; 80 mm print and PDF/Excel. No due
+date, interest or overdue reminders. Right?
+
+**OQ-109 - Profit and loss** Assumed: the old layout down to gross profit (rules of reports.md "Profit"), then expenses = paid-outs
+of type expense and petty, then net profit. Supplier payments, salaries and rent are not expenses unless paid out of the drawer
+as expenses. Is that the statement the owner wants?
+
+**OQ-110 - Bulk price update** Assumed: by +/- % or a margin over the latest cost, selling price (wholesale optional), optional round
+up to Rs 1, 5 or 10, preview first, no undo (a second update reverses it). Owner and chosen staff. Right?
+
+**OQ-111 - Price comparison** Assumed: compares the cost from each supplier over the last 12 months, not other shops' prices. Right?
+
+**OQ-112 - Purchase suggestions** Assumed: sales over the last 30 days, 14 days of cover, at least the minimum level, at most the
+maximum level, less stock and open orders, in whole order packs. Which numbers does the shop use?
+
+**OQ-113 - Purchase orders** Assumed: one supplier per order, printed or PDF (not e-mailed), priced at the last cost, no effect on
+stock or dues; a part-received order stays open until closed by hand. Right?
+
+**OQ-114 - Cheque register** Assumed: owner only; statuses pending, deposited, cleared, bounced, cancelled. A bounced cheque changes
+no balance by itself: the owner records the correction (customer account adjustment; supplier side still OQ-63). Right?
+
+**OQ-115 - Banking** Assumed: a list of the shop's bank accounts and deposits (cash or cheques) per account; a cash deposit from the
+drawer is still a paid-out by the cashier. No bank statement reconciliation. Is more needed?
+
+**OQ-116 - Exception report** Assumed contents: cancelled bills, discounts that needed the owner PIN, sales below cost, prices off
+the printed retail, stock adjustments and write-offs, returns without a bill, cash refunds, reprints, denied actions, lock-outs,
+shift cash differences. What else did the old report show?
+
+**OQ-117 - Non-moving items on the dashboard** Assumed: active, in stock, nothing sold in 90 days (setting); top 10 by stock value
+at cost. How many days? (Compare OQ-41 for the report.)
+
+**OQ-118 - Stock count** Assumed: counts per batch, expected hidden while counting, uncounted batches left alone, batches held by
+unpaid slips refused at posting, unknown batches noted but not posted. Only chosen staff post. Right?
+
+**OQ-119 - Phone access** Phone pages use plain HTTP on the shop network (see OQ-22), so PINs cross Wi-Fi unencrypted; they are off
+until the owner turns them on. Is there shop Wi-Fi, and is that acceptable? Camera scanning is not possible without HTTPS.
+
+**OQ-120 - Messages** Which SMS or WhatsApp provider (bulk SMS from Dialog, Mobitel, Hutch, Notify.lk, WhatsApp Business), sender
+name, who pays, and does the main PC have internet? Assumed: English only; nothing is sent until a provider is set.
+
+**OQ-121 - What messages are sent** Assumed: the closing message to the owner's phone, plus messages the owner writes. Promotions
+need promotion consent, refill reminders need refill consent. Are pay later balance reminders or automatic refill reminders wanted?
+What should the closing message contain?
+
+**OQ-122 - Attendance** Assumed: the first counter login of the day clocks in (phones do not); clock out is a button; open records
+at midnight are flagged for the owner, who corrects with a reason. No breaks or rounding. Right?
+
+**OQ-123 - Commission** Assumed: a rate per staff on their net sales (cashier who took payment, less returns, OQ-32), wholesale
+included, report only (no payroll). What is the real rule?
+
+**OQ-124 - Targets** Assumed: monthly amounts for the shop and per staff; today's target = monthly / days in the month. Do staff see
+their own progress, or the owner only (assumed owner only)?
+
+**OQ-125 - Card terminal** Which terminal and bank, how it connects (USB, serial, network) and does the bank give an ECR protocol or
+SDK? Until then card payments are entered by hand as today.
+
+**OQ-126 - LankaQR** Which bank, static or dynamic QR, and is there an API or callback that confirms payment? Until then the cashier
+types the reference as today.
+
+**OQ-127 - Insurance claim bill format** Assumed: A4, fields as in the spec (insurer, member/policy no., patient, optional doctor), no
+diagnosis, one claim per bill, reprints marked COPY. Please send a sample (OQ-96) and the list of insurers.
+
+**OQ-128 - Other integrations** Which, if any, are needed: accountant software export (B-48), NMRA or drug database, supplier price
+lists, e-mailing orders, insurer portals, Google Drive (OQ-20), online orders? None is built.
+
+**OQ-129 - Customer name on the receipt** Assumed: not printed unless the owner turns it on (privacy). Right?
+
+**OQ-130 - Number of customers** How many customers are expected? Name search decrypts every record and is planned for up to
+about 20,000.

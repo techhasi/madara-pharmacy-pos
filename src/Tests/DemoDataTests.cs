@@ -131,6 +131,27 @@ namespace Madara.Tests
             Assert.True(Count("SELECT COUNT(*) FROM bills") > 40);
         }
 
+        [Theory]
+        [InlineData(0, 5)]
+        [InlineData(12, 0)]
+        [InlineData(23, 55)]
+        public void Only_the_last_five_sales_wait_to_be_dispensed_at_any_time_of_day(int hour, int minute)
+        {
+            var now = DateTime.Today.AddHours(hour).AddMinutes(minute);
+            DemoData.Seed(_dir, 10, now);
+
+            // the data is relative to the injected clock, so ask the database with that clock, not the dashboard
+            string day = now.ToString("yyyy-MM-dd"), yesterday = now.AddDays(-1).ToString("yyyy-MM-dd");
+            string utc = now.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss");
+            // the dashboard's to_dispense is every paid bill, whatever its date
+            Assert.Equal(5, Count("SELECT COUNT(*) FROM bills WHERE status='paid'"));
+            Assert.Equal(5, Count($"SELECT COUNT(*) FROM bills WHERE status='paid' AND date(paid_at,'localtime')='{day}'"));
+            Assert.InRange(Count($"SELECT COUNT(*) FROM bills WHERE date(paid_at,'localtime')='{day}'"), 5, 70);
+            Assert.True(Count($"SELECT COUNT(*) FROM bills WHERE date(paid_at,'localtime')='{yesterday}'") > 0);
+            Assert.True(Count($"SELECT COUNT(*) FROM slips WHERE status='open' AND expires_at > '{utc}'") >= 5);
+            Assert.Equal(0, Count($"SELECT COUNT(*) FROM bills WHERE paid_at > '{utc}' OR dispensed_at > '{utc}' OR dispensed_at < paid_at"));
+        }
+
         [Fact]
         public void Seeded_shop_is_consistent_and_serves_the_dashboard()
         {
@@ -159,7 +180,15 @@ namespace Madara.Tests
             None("negative stock", "SELECT COUNT(*) FROM batches WHERE remaining_qty < 0");
             None("stock does not add up", @"SELECT COUNT(*) FROM batches b WHERE b.remaining_qty <> b.received_qty
                 - COALESCE((SELECT SUM(qty) FROM bill_lines WHERE batch_id=b.id),0)
-                + COALESCE((SELECT SUM(qty) FROM credit_note_lines WHERE batch_id=b.id AND return_stock=1),0)");
+                + COALESCE((SELECT SUM(qty) FROM credit_note_lines WHERE batch_id=b.id AND return_stock=1),0)
+                + COALESCE((SELECT SUM(qty_change) FROM stock_adjustments WHERE batch_id=b.id),0)");
+            None("damaged stock does not add up", @"SELECT COUNT(*) FROM batches b WHERE b.damaged_qty <>
+                COALESCE((SELECT SUM(damaged_change) FROM stock_adjustments WHERE batch_id=b.id),0)");
+            Assert.True(Count("SELECT SUM(damaged_qty) FROM batches") > 0, "no damaged stock in the sample data");
+            Assert.True(Count("SELECT COUNT(*) FROM suppliers WHERE credit_limit_cents>0") >= 2, "no credit limits in the sample data");
+            Assert.True(Count(@"SELECT COUNT(*) FROM suppliers s WHERE s.credit_limit_cents>0 AND s.credit_limit_cents <
+                  (SELECT COALESCE(SUM(invoice_total_cents),0) FROM grns WHERE supplier_id=s.id)
+                - (SELECT COALESCE(SUM(amount_cents),0) FROM supplier_payments WHERE supplier_id=s.id)") >= 1, "no supplier over the limit");
             None("reserved more than on the shelf", @"SELECT COUNT(*) FROM batches b WHERE b.remaining_qty <
                 COALESCE((SELECT SUM(qty) FROM stock_reservations WHERE batch_id=b.id AND released_at IS NULL),0)");
             None("unreleased reservation on a closed slip", @"SELECT COUNT(*) FROM stock_reservations r JOIN slips s ON s.id=r.slip_id

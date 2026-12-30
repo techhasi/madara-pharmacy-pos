@@ -59,6 +59,9 @@ namespace Madara.Client
         /// <summary>Owner or chosen staff: may edit products, adjust stock and see cost. The service checks it again.</summary>
         public bool CanManageStock { get; private set; }
 
+        /// <summary>This client has changed something a shift counts: opened or closed one, or saved or cancelled a bill.</summary>
+        public event Action ShiftChanged;
+
         public Api(string serverUrl, string station)
         {
             Station = station;
@@ -119,6 +122,8 @@ namespace Madara.Client
                 catch (JsonException) { }
                 throw new ApiException((int)response.StatusCode, error?.Error ?? response.ReasonPhrase, error?.Code);
             }
+            if (method != HttpMethod.Get && (path == "bills" || path.StartsWith("bills/") || path.StartsWith("shifts/")))
+                ShiftChanged?.Invoke();
             return string.IsNullOrEmpty(text) ? default : JsonConvert.DeserializeObject<T>(text, settings);
         }
 

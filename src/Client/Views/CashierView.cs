@@ -18,7 +18,7 @@ namespace Madara.Client.Views
         private static readonly string[] OtherMethods = { "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
 
         internal readonly TextBox SlipNo, DiscountValue, DiscountReason, Cash, Other, CardLast4, Reference;
-        internal readonly ComboBox DiscountType, Method;
+        internal readonly ComboBox DiscountType, Method, CardCompany;
         internal readonly ListView Lines, Waiting;
         internal readonly Label Totals, Change, Shift;
         internal SlipResponse Slip;
@@ -27,7 +27,7 @@ namespace Madara.Client.Views
         private readonly FlatButton _cashTile;
         private readonly List<FlatButton> _methodTiles = new List<FlatButton>();
         private readonly TableLayoutPanel _middle;
-        private readonly Control _otherRow;
+        private readonly Control _otherRow, _companyField;
         private readonly ReceiptPreview _preview = new ReceiptPreview { Dock = DockStyle.Fill };
         /// <summary>True while the Cash tile is chosen.</summary>
         private bool _cash = true;
@@ -61,6 +61,7 @@ namespace Madara.Client.Views
             CardLast4 = Make.Box(50);
             CardLast4.MaxLength = 4;           // never the full card number
             Reference = Make.Box(110);
+            CardCompany = Make.Combo(110);      // nothing selected until the cashier picks one
             Shift = new Label { Text = "Checking shift...", Dock = DockStyle.Bottom, Height = 56, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
             // ── payment: method tiles, figures, discount and keypad ──
@@ -113,10 +114,12 @@ namespace Madara.Client.Views
             discount.Controls.Add(Stretch(Make.Field("Value", DiscountValue)), 1, 0);
             discount.Controls.Add(Stretch(Make.Field("Reason", DiscountReason)), 2, 0);
 
-            var other = Columns(38, 24, 38);
+            var other = Columns(24, 30, 20, 26);
+            _companyField = Stretch(Make.Field("Card company", CardCompany));
             other.Controls.Add(Stretch(Make.Field("Amount", Other)), 0, 0);
-            other.Controls.Add(Stretch(Make.Field("Card last 4", CardLast4)), 1, 0);
-            other.Controls.Add(Stretch(Make.Field("Reference", Reference)), 2, 0);
+            other.Controls.Add(_companyField, 1, 0);
+            other.Controls.Add(Stretch(Make.Field("Card last 4", CardLast4)), 2, 0);
+            other.Controls.Add(Stretch(Make.Field("Reference", Reference)), 3, 0);
             _otherRow = other;
             Other.Enter += (s, e) => { _cash = false; Mark(); };
             _padBox = Cash;
@@ -184,6 +187,12 @@ namespace Madara.Client.Views
             back.Controls.Add(Stretch(Make.Button("Return", () => Go("Returns"))), 0, 0);
             back.Controls.Add(Stretch(Make.Button("Reprint", () => Go("Bills"))), 1, 0);
 
+            var lookup = Columns(api.Is("owner") ? new[] { 50, 50 } : new[] { 100 });
+            lookup.Dock = DockStyle.Bottom;
+            lookup.Height = 42;
+            lookup.Controls.Add(Stretch(Make.Button("Bill inquiry", () => Run(() => BillActions.Inquiry(Api)))), 0, 0);
+            if (api.Is("owner")) lookup.Controls.Add(Stretch(Make.Button("Cancel bill", () => Run(CancelBill), Color.Firebrick)), 1, 0);
+
             var left = new CardPanel { Dock = DockStyle.Left, Width = 190 };
             var no = Make.Field("Bill no  F2", SlipNo);
             no.Dock = DockStyle.Top;
@@ -192,6 +201,7 @@ namespace Madara.Client.Views
             left.Controls.Add(no);
             left.Controls.Add(Shift);
             left.Controls.Add(shiftButton);
+            left.Controls.Add(lookup);
             left.Controls.Add(back);
 
             // ── right: the receipt as it will print, and Save ──
@@ -241,6 +251,7 @@ namespace Madara.Client.Views
             foreach (var box in new[] { DiscountValue, Cash, Other }) box.TextChanged += (s, e) => Recalculate();
             DiscountType.SelectedIndexChanged += (s, e) => Recalculate();
             Method.SelectedIndexChanged += (s, e) => { Mark(); Recalculate(); };
+            CardCompany.SelectedIndexChanged += (s, e) => Recalculate();
             Mark();
             Recalculate();
         }
@@ -294,6 +305,7 @@ namespace Madara.Client.Views
             foreach (var tile in _methodTiles) tile.Current = !_cash && (string)tile.Tag == (string)Method.SelectedItem;
             bool show = !_cash || Other.Text.Trim() != "";
             _otherRow.Visible = show;
+            _companyField.Visible = (string)Method.SelectedItem == "card";
             _middle.RowStyles[4].Height = show ? 60 : 0;
         }
 
@@ -326,7 +338,26 @@ namespace Madara.Client.Views
         public override void Activated()
         {
             SlipNo.Focus();
-            Run(async () => { await RefreshShift(); await RefreshWaiting(); });
+            Run(async () => { await RefreshShift(); await RefreshWaiting(); await LoadCardCompanies(); });
+        }
+
+        /// <summary>The shop's list, which the owner keeps in Settings.</summary>
+        internal async Task LoadCardCompanies()
+        {
+            var names = (await Api.Get<CardCompanyList>("card-companies")).Companies;
+            if (names.SequenceEqual(CardCompany.Items.Cast<string>())) return;
+            var chosen = CardCompany.SelectedItem;
+            CardCompany.Items.Clear();
+            CardCompany.Items.AddRange(names.Cast<object>().ToArray());
+            CardCompany.SelectedItem = chosen;
+        }
+
+        internal async Task CancelBill()
+        {
+            var v = Ui.Ask("Cancel bill", new[] { Field.Text("no", "Invoice no") });
+            if (v == null || v["no"].Trim() == "") return;
+            var bill = await BillActions.ByInvoice(Api, v["no"]);
+            if (await BillActions.Cancel(Api, bill)) Say($"{bill.BillNo} cancelled.");
         }
 
         public override bool HandleKey(Keys key)
@@ -432,8 +463,12 @@ namespace Madara.Client.Views
             if (ShiftId == null) { Ui.Error("No shift open."); return; }
             var s = await Api.Get<JObject>("reports/cashier-summary?shift_id=" + ShiftId);
             Ui.Info($"Bills: {s["bills_count"]}\nNet sales: Rs {Money.Format((long)s["net_cents"])}\n" +
-                    $"Cash taken: Rs {Money.Format((long)s["cash_in_cents"])}\nCard: Rs {Money.Format((long)s["card_in_cents"])}");
+                    $"Cash taken: Rs {Money.Format((long)s["cash_in_cents"])}\nCard: Rs {Money.Format((long)s["card_in_cents"])}" +
+                    CardLines(s["cards"].ToObject<List<CardTotal>>()) + $"\nRefunds paid: Rs {Money.Format((long)s["refunds_cents"])}");
         }
+
+        private static string CardLines(IEnumerable<CardTotal> cards)
+            => string.Concat(cards.Select(c => $"\n    {c.Company}: Rs {Money.Format(c.AmountCents)}"));
 
         internal async Task CloseShift(long? already = null)
         {
@@ -441,10 +476,11 @@ namespace Madara.Client.Views
             var v = Ui.Ask("Close shift", new[] { Field.Text("counted", "Cash counted (Rs)", already == null ? "" : Money.Format(already.Value).Replace(",", "")), Field.Text("notes", "Notes") });
             if (v == null) return;
             if (!Money.TryParse(v["counted"], out long cents)) { Ui.Error("Enter the counted amount."); return; }
-            var r = await Api.Post<JObject>($"shifts/{ShiftId}/close", new CloseShiftRequest { CountedCashCents = cents, Notes = v["notes"] });
-            long variance = (long)r["variance_cents"];
-            Ui.Info($"Shift closed.\nExpected: Rs {Money.Format((long)r["expected_cash_cents"])}\n" +
-                    $"Counted: Rs {Money.Format(cents)}\nVariance: Rs {Money.Format(variance)}");
+            var r = await Api.Post<ShiftCloseResponse>($"shifts/{ShiftId}/close", new CloseShiftRequest { CountedCashCents = cents, Notes = v["notes"] });
+            Printing.Print("Shift close", Printing.ShiftClose(r));
+            Ui.Info($"Shift closed.\nExpected: Rs {Money.Format(r.ExpectedCashCents)}\n" +
+                    $"Counted: Rs {Money.Format(cents)}\nVariance: Rs {Money.Format(r.VarianceCents)}\n" +
+                    $"Card: Rs {Money.Format(r.CardInCents)}" + CardLines(r.Cards));
             await RefreshShift();
         }
 
@@ -454,6 +490,7 @@ namespace Madara.Client.Views
             string no = SlipNo.Text.Trim();
             if (no.Length == 0) return;
             Clear();
+            await LoadCardCompanies();
             var list = await Api.Get<JObject>("slips?slip_no=" + Uri.EscapeDataString(no));
             var found = ((JArray)list["slips"]).FirstOrDefault();
             if (found == null) { Ui.Error($"Slip {no} was not found."); return; }
@@ -528,7 +565,8 @@ namespace Madara.Client.Views
             if (discount > 0) doc.Add(new PrintLine("Discount", "-" + Money.Format(discount)));
             doc.Add(new PrintLine("NET Rs", Money.Format(Gross - discount), bold: true));
             if (cash > 0) doc.Add(new PrintLine("Paid cash", Money.Format(cash)));
-            if (other > 0) doc.Add(new PrintLine("Paid " + Method.SelectedItem, Money.Format(other)));
+            if (other > 0) doc.Add(new PrintLine("Paid " + Printing.Method(new PaymentRequest
+                { Method = (string)Method.SelectedItem, CardCompany = (string)Method.SelectedItem == "card" ? (string)CardCompany.SelectedItem : null }), Money.Format(other)));
             long balance = cash + other - (Gross - discount);
             if (cash + other > 0) doc.Add(new PrintLine(balance >= 0 ? "Change" : "Still due", Money.Format(Math.Abs(balance))));
             doc.Add(new PrintLine(Printing.Pieces(Slip.Lines.Sum(l => l.Qty)), center: true));
@@ -552,6 +590,11 @@ namespace Madara.Client.Views
                 {
                     if (CardLast4.Text.Trim() != "") payment.CardLast4 = CardLast4.Text.Trim();
                     if (Reference.Text.Trim() != "") payment.Reference = Reference.Text.Trim();
+                }
+                if (method == "card")
+                {
+                    payment.CardCompany = (string)CardCompany.SelectedItem;
+                    if (payment.CardCompany == null) { Ui.Error("Choose the card company."); return; }
                 }
                 payments.Add(payment);
             }
@@ -604,6 +647,7 @@ namespace Madara.Client.Views
             Lines.Items.Clear();
             DiscountType.SelectedIndex = 0;
             foreach (var box in new[] { DiscountValue, DiscountReason, Cash, Other, CardLast4, Reference }) box.Clear();
+            CardCompany.SelectedIndex = -1;
             _cash = true;
             _padBox = Cash;
             Mark();

@@ -159,6 +159,8 @@ namespace Madara.Service
                 if (conn.Long("PRAGMA user_version") < 6) UpgradeToVersion6(conn);
                 if (conn.Long("PRAGMA user_version") < 7) UpgradeToVersion7(conn);
                 if (conn.Long("PRAGMA user_version") < 8) UpgradeToVersion8(conn);
+                if (conn.Long("PRAGMA user_version") < 9) UpgradeToVersion9(conn);
+                if (conn.Long("PRAGMA user_version") < 10) UpgradeToVersion10(conn);
                 SeedSettings(conn);
             }
         }
@@ -348,6 +350,46 @@ namespace Madara.Service
             }
         }
 
+        /// <summary>The card company on card payments, and cash refunds recorded against their credit note.</summary>
+        private static void UpgradeToVersion9(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has all of this from schema.sql
+                void Column(string table, string name, string type)
+                {
+                    if (conn.Long($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{name}'") == 0)
+                        conn.Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+                }
+                Column("bill_payments", "card_company", "TEXT");
+                Column("cash_movements", "credit_note_id", "INTEGER REFERENCES credit_notes(id)");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_cash_movements_credit_note ON cash_movements(credit_note_id)");
+                conn.Exec("PRAGMA user_version = 9");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>Supplier credit limits and the damaged stock figure of a batch.</summary>
+        private static void UpgradeToVersion10(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has all of this from schema.sql
+                void Column(string table, string name, string type)
+                {
+                    if (conn.Long("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=@t", ("@t", table)) == 1 &&
+                        conn.Long($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{name}'") == 0)
+                        conn.Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+                }
+                Column("suppliers", "credit_limit_cents", "INTEGER NOT NULL DEFAULT 0");
+                Column("batches", "damaged_qty", "INTEGER NOT NULL DEFAULT 0 CHECK (damaged_qty >= 0)");
+                Column("stock_adjustments", "damaged_change", "INTEGER NOT NULL DEFAULT 0");
+                Column("supplier_return_lines", "from_damaged", "INTEGER NOT NULL DEFAULT 0");
+                conn.Exec("PRAGMA user_version = 10");
+                tx.Commit();
+            }
+        }
+
         private static string ReadSchema()
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("schema.sql"))
@@ -413,6 +455,7 @@ namespace Madara.Service
                 ("shop_email", ""),
                 ("receipt_header", "Madara Pharmacy"),
                 ("receipt_footer", "Thank you for your visit"),
+                ("card_companies", Lines("Visa", "Mastercard", "Amex", "Other")),
                 ("max_discount_pct_bps", "500"),            // used when an item has no own limit
                 ("assistant_can_create_credit_notes", "0"),
                 ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)

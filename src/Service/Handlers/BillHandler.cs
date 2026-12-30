@@ -29,6 +29,13 @@ namespace Madara.Service.Handlers
                     if (!approver.Roles.Contains("owner")) throw new HttpException(403, "only the owner can approve a discount");
                 }
 
+                // a card payment names one of the shop's card companies; no other payment does
+                var companies = SettingsHandler.Companies(conn);
+                foreach (var p in req.Payments)
+                    p.CardCompany = p.Method != "card" ? null
+                        : companies.FirstOrDefault(c => string.Equals(c, p.CardCompany?.Trim(), StringComparison.OrdinalIgnoreCase))
+                          ?? throw new HttpException(422, "choose the card company", "card_company_required");
+
                 BillResponse result = null;
                 Db.WithImmediate(conn, () =>
                 {
@@ -110,8 +117,8 @@ namespace Madara.Service.Handlers
                     }
 
                     foreach (var p in req.Payments)
-                        conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4) VALUES(@b,@m,@a,@r,@c)",
-                            ("@b", billId), ("@m", p.Method), ("@a", p.AmountCents), ("@r", p.Reference), ("@c", p.CardLast4));
+                        conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4,card_company) VALUES(@b,@m,@a,@r,@c,@co)",
+                            ("@b", billId), ("@m", p.Method), ("@a", p.AmountCents), ("@r", p.Reference), ("@c", p.CardLast4), ("@co", p.CardCompany));
 
                     SlipHandler.ReleaseReservations(conn, req.SlipId);
                     conn.Exec("UPDATE slips SET status='paid' WHERE id=@id", ("@id", req.SlipId));
@@ -228,11 +235,25 @@ namespace Madara.Service.Handlers
             rc.Auth("cashier", "pharmacist", "owner");
             using (var conn = Db.Open())
             {
+                if (rc.Request.QueryString["order_no"] != null) return ByOrder(conn, rc);
                 if (rc.Request.QueryString["bill_no"] == null) return List(conn, rc);
                 var id = conn.Scalar("SELECT id FROM bills WHERE bill_no=@n COLLATE NOCASE", ("@n", rc.Q("bill_no").Trim()))
                          ?? throw new HttpException(404, "bill not found");
                 return Load(conn, Convert.ToInt32(id));
             }
+        }
+
+        // ── GET /api/v1/bills?order_no=&date= ────────────────────────────────
+        /// <summary>Order numbers start again each day, so a day goes with them; today if not given.</summary>
+        private static object ByOrder(SQLiteConnection conn, RequestContext rc)
+        {
+            string date = rc.Q("date").Trim();
+            if (date == "") date = Db.Today;
+            if (!GrnHandler.IsDate(date)) throw new HttpException(400, "date must be yyyy-MM-dd");
+            if (!int.TryParse(rc.Q("order_no").Trim(), out int order)) throw new HttpException(400, "order_no must be a number");
+            var id = conn.Scalar("SELECT id FROM bills WHERE order_date=@d AND order_no=@n", ("@d", date), ("@n", order))
+                     ?? throw new HttpException(404, $"no order {order} on {date}");
+            return Load(conn, Convert.ToInt32(id));
         }
 
         // ── GET /api/v1/bills?from=&to=&status=&q= ───────────────────────────
@@ -289,8 +310,8 @@ namespace Madara.Service.Handlers
                     ItemId = r.Int(0), BatchId = r.Int(1), Name = r.Str(2), BatchNo = r.Str(3), ExpiryDate = r.Str(4),
                     Qty = r.Int(5), UnitPriceCents = r.Num(6), LineTotalCents = r.Num(7)
                 }, ("@id", id));
-            bill.Payments = conn.Rows("SELECT method,amount_cents FROM bill_payments WHERE bill_id=@id ORDER BY id",
-                r => new PaymentRequest { Method = r.Str(0), AmountCents = r.Num(1) }, ("@id", id));
+            bill.Payments = conn.Rows("SELECT method,amount_cents,card_company FROM bill_payments WHERE bill_id=@id ORDER BY id",
+                r => new PaymentRequest { Method = r.Str(0), AmountCents = r.Num(1), CardCompany = r.Str(2) }, ("@id", id));
             return bill;
         }
     }

@@ -27,7 +27,7 @@ namespace Madara.Client.Views
         public ItemsView(Api api) : base(api)
         {
             _cost = api.CanManageStock;
-            var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Stock:60:r", "Free:55:r", "Min:55:r", "Expiry:108", "State:85" };
+            var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Sellable:88:r", "Damaged:92:r", "Available:95:r", "Min:50:r", "Expiry:108", "State:85" };
             if (_cost) columns.Insert(4, "Cost:80:r");
             List = Make.Grid(columns.ToArray());
             Theme.StockList(List);
@@ -45,7 +45,7 @@ namespace Madara.Client.Views
                 top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
                 top.Controls.Add(Make.Button("Edit", () => Run(Edit)));
             }
-            top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
+            top.Controls.Add(Theme.KeyHint(Make.Button("Batches", () => Run(Batches)), "Enter"));     // Enter on the list
             top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
 
             var card = Make.Fill(List);
@@ -103,7 +103,7 @@ namespace Madara.Client.Views
             foreach (var i in r.Items)
             {
                 string state = i.ExpiredQty > 0 ? "Expired" : i.OnHandQty == 0 ? "Out" : i.MinStock > 0 && i.OnHandQty <= i.MinStock ? "Low" : i.ExpiringQty > 0 ? "Expiring" : "OK";
-                var cells = new List<object> { i.Code, i.Name, i.RackLocation, Money.Format(i.SellingPriceCents), i.OnHandQty, i.AvailableQty,
+                var cells = new List<object> { i.Code, i.Name, i.RackLocation, Money.Format(i.SellingPriceCents), i.OnHandQty, i.DamagedQty == 0 ? "" : i.DamagedQty.ToString(), i.AvailableQty,
                                                i.MinStock == 0 ? "" : i.MinStock.ToString(), i.NearestExpiry, state };
                 if (_cost) cells.Insert(4, i.CostCents == null ? "" : Money.Format(i.CostCents.Value));
                 var row = List.Add(i, cells.ToArray());
@@ -159,10 +159,13 @@ namespace Madara.Client.Views
         {
             var item = List.Selected<ItemRow>();
             if (item == null) return;
-            var r = await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true");
-            var lines = r.Batches.Select(b => $"Batch {b.BatchNo}   expires {b.ExpiryDate}   {b.RemainingQty} in stock"
-                                              + (Fmt.DaysTo(b.ExpiryDate) < 0 ? "   EXPIRED" : ""));
-            Ui.Info($"{item.Name}\n{item.GenericName}\n\n" + (r.Batches.Count == 0 ? "No stock." : string.Join("\n", lines)));
+            // empty ones are asked for too: a batch may hold only damaged units
+            var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true&include_empty=true")).Batches
+                .Where(b => b.RemainingQty > 0 || b.DamagedQty > 0).ToList();
+            var lines = batches.Select(b => $"Batch {b.BatchNo}   expires {b.ExpiryDate}   {b.RemainingQty} sellable"
+                                            + (b.DamagedQty > 0 ? $", {b.DamagedQty} damaged" : "")
+                                            + (Fmt.DaysTo(b.ExpiryDate) < 0 ? "   EXPIRED" : ""));
+            Ui.Info($"{item.Name}\n{item.GenericName}\n\n" + (batches.Count == 0 ? "No stock." : string.Join("\n", lines)));
         }
     }
 }

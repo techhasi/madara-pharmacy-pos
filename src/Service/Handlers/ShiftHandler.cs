@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Linq;
 using Madara.Shared;
@@ -10,7 +11,7 @@ namespace Madara.Service.Handlers
         /// <summary>
         /// Opening float + cash taken (less change given) + paid in - paid out - petty - expense.
         /// A cancelled bill stays in: the customer holds a credit note, so no cash left the drawer.
-        /// Record a cash refund as a paid_out movement.
+        /// A cash refund is a paid_out movement that names its credit note (CreditNoteHandler.Refund).
         /// </summary>
         private static long ExpectedCash(SQLiteConnection conn, long shiftId) => conn.Long(@"
             SELECT s.opening_cash_cents
@@ -86,7 +87,7 @@ namespace Madara.Service.Handlers
 
             using (var conn = Db.Open())
             {
-                object result = null;
+                ShiftCloseResponse result = null;
                 Db.WithImmediate(conn, () =>
                 {
                     RequireOpenShift(conn, id, info);
@@ -99,17 +100,43 @@ namespace Madara.Service.Handlers
                                 WHERE id=@id",
                         ("@u", info.UserId), ("@c", req.CountedCashCents), ("@e", expected), ("@v", variance), ("@n", note), ("@id", id));
                     Audit.Write(conn, info.UserId, "shift_close", "shift", id, after: new { expected, counted = req.CountedCashCents, variance });
-                    result = new
-                    {
-                        id, expected_cash_cents = expected, counted_cash_cents = req.CountedCashCents, variance_cents = variance,
-                        closed_at = conn.Text("SELECT closed_at FROM shifts WHERE id=@id", ("@id", id))
-                    };
+                    result = conn.Rows(@"SELECT u.display_name, s.opened_at, s.closed_at, s.opening_cash_cents,
+                                                (SELECT COUNT(*) FROM bills WHERE shift_id=s.id),
+                                                COALESCE((SELECT SUM(p.amount_cents) FROM bill_payments p JOIN bills b ON b.id=p.bill_id
+                                                           WHERE b.shift_id=s.id AND p.method='cash'),0)
+                                                  - COALESCE((SELECT SUM(change_cents) FROM bills WHERE shift_id=s.id),0),
+                                                COALESCE((SELECT SUM(amount_cents) FROM cash_movements
+                                                           WHERE shift_id=s.id AND credit_note_id IS NOT NULL),0)
+                                         FROM shifts s JOIN users u ON u.id=s.opened_by WHERE s.id=@id",
+                        r => new ShiftCloseResponse
+                        {
+                            Id = id, Cashier = r.Str(0), OpenedAt = r.Str(1), ClosedAt = r.Str(2), OpeningCashCents = r.Num(3),
+                            Bills = r.Int(4), CashInCents = r.Num(5), RefundsCents = r.Num(6),
+                            ExpectedCashCents = expected, CountedCashCents = req.CountedCashCents, VarianceCents = variance
+                        }, ("@id", id))[0];
+                    result.Cards = CardTotals(conn, "bills b CROSS JOIN bill_payments p ON p.bill_id=b.id WHERE b.shift_id=@id", ("@id", id));
+                    result.CardInCents = result.Cards.Sum(c => c.AmountCents);
+                    // refunds have their own figure, so they are left out of paid out
+                    var moved = conn.Rows(@"SELECT type, SUM(amount_cents) FROM cash_movements
+                                            WHERE shift_id=@id AND credit_note_id IS NULL GROUP BY type",
+                        r => new { Type = r.Str(0), Amount = r.Num(1) }, ("@id", id)).ToDictionary(m => m.Type, m => m.Amount);
+                    long Moved(string type) => moved.TryGetValue(type, out var amount) ? amount : 0;
+                    result.PaidInCents = Moved("paid_in");
+                    result.PaidOutCents = Moved("paid_out");
+                    result.PettyCents = Moved("petty");
+                    result.ExpenseCents = Moved("expense");
                 });
                 // the day's takings are complete once nobody has a shift open
                 if (conn.Long("SELECT COUNT(*) FROM shifts WHERE closed_at IS NULL") == 0) Backup.Current?.RunInBackground();
                 return result;
             }
         }
+
+        /// <summary>Card takings by company. The source joins bills b to bill_payments p and ends in a WHERE clause.</summary>
+        internal static List<CardTotal> CardTotals(SQLiteConnection conn, string source, params (string, object)[] args)
+            => conn.Rows("SELECT COALESCE(p.card_company,'Not recorded'), COUNT(DISTINCT p.bill_id), SUM(p.amount_cents) FROM " + source +
+                         " AND +p.method='card' GROUP BY 1 ORDER BY 3 DESC, 1",
+                r => new CardTotal { Company = r.Str(0), Bills = r.Int(1), AmountCents = r.Num(2) }, args);
 
         // ── GET /api/v1/shifts/current ───────────────────────────────────────
         public static object Current(RequestContext rc)

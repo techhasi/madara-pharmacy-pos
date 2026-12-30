@@ -69,7 +69,7 @@ namespace Madara.Tests
             _t.Sql("DELETE FROM settings WHERE key='expiry_alert_bands'");
             _t.Sql("PRAGMA user_version = 2");
             _t.Restart();
-            Assert.Equal(8, _t.Count("PRAGMA user_version"));
+            Assert.Equal(10, _t.Count("PRAGMA user_version"));
             Assert.Equal(0, _t.Count("SELECT SUM(can_manage_stock) FROM users"));
             var x = _t.Stock();
             Assert.Equal(201, Post(_t.Login("owner"), Adjust(x.Batch, "damaged", change: -1)).Status);

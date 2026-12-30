@@ -108,6 +108,9 @@ namespace Madara.Service
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/dispense", BillHandler.Dispense);
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/cancel", BillHandler.Cancel);
             r.Add("POST", "/api/v1/credit-notes", CreditNoteHandler.Create, 201);
+            r.Add("GET", "/api/v1/credit-notes", CreditNoteHandler.Find);
+            r.Add("POST", @"/api/v1/credit-notes/(?<id>\d+)/refunds", CreditNoteHandler.Refund, 201);
+            r.Add("GET", "/api/v1/card-companies", SettingsHandler.CardCompanies);
 
             r.Add("POST", "/api/v1/shifts/open", ShiftHandler.Open, 201);
             r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/close", ShiftHandler.Close);
@@ -145,6 +148,7 @@ namespace Madara.Service
             r.Add("PATCH", @"/api/v1/suppliers/(?<id>\d+)", SupplierHandler.Update);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/statement", SupplierHandler.Statement);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/batches", SupplierHandler.Batches);
+            r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/credit", SupplierHandler.Credit);
             r.Add("POST", "/api/v1/supplier-payments", SupplierHandler.Pay, 201);
             r.Add("POST", "/api/v1/supplier-returns", SupplierHandler.Return, 201);
             r.Add("GET", @"/api/v1/supplier-returns/(?<id>\d+)", SupplierHandler.GetReturn);

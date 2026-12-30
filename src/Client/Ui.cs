@@ -43,8 +43,8 @@ namespace Madara.Client
             {
                 var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(20) };
                 table.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(360, 0), Margin = new Padding(3, 3, 3, 14) });
-                var ok = new FlatButton { Text = action, DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 130 };
-                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 100 };
+                var ok = new FlatButton { Text = action, DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 170, Key = "Enter" };
+                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 120, Key = "Esc" };
                 var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
                 buttons.Controls.Add(cancel);
                 buttons.Controls.Add(ok);
@@ -88,8 +88,8 @@ namespace Madara.Client
                     inputs[f.Name] = input;
                 }
 
-                var ok = new FlatButton { Text = "OK", DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 100 };
-                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 100 };
+                var ok = new FlatButton { Text = "OK", DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 120, Key = "Enter" };
+                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 120, Key = "Esc" };
                 var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
                 buttons.Controls.Add(cancel);
                 buttons.Controls.Add(ok);

@@ -37,6 +37,8 @@ namespace Madara.Client.Views
         internal readonly CheckBox CashBill, PaidNowBox;
         internal readonly ComboBox PaidMethod;
         internal readonly Label Totals;
+        /// <summary>The chosen supplier's last GRN, what is owed and the credit limit.</summary>
+        internal readonly Label Dealer;
         private int _lineNo;
         private int? _lineSupplier;         // whose codes the lines carry
         private bool _loading;
@@ -67,6 +69,7 @@ namespace Madara.Client.Views
             ChequeDate = Make.Box(90);          // left empty the service takes today, so no old date is carried forward
             Payee = Make.Box(140);
             Totals = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
+            Dealer = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
             InPacks = new CheckBox { Text = "Receive in packs", AutoSize = true, Margin = new Padding(8, 12, 4, 4) };
             foreach (var box in new[] { Gross, Discount, Vat, InvoiceValue, ExtraDiscount })
                 box.TextChanged += (s, e) => { _pendingGrn = null; ShowTotals(); };
@@ -79,6 +82,7 @@ namespace Madara.Client.Views
             {
                 if (!_loading) Payee.Text = (Suppliers.SelectedItem as Supplier)?.ChequePayee ?? "";
                 SupplierChanged();
+                if (!_loading) RefreshDealer();
             };
             Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Bonus:62:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:105:r");
             Theme.DisableSort(Lines);     // the lines are recalculated by position
@@ -89,6 +93,7 @@ namespace Madara.Client.Views
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 100), Make.Field("Discount (Rs)", Discount, 90),
                 Make.Field("VAT (Rs)", Vat, 75), Make.Field("Invoice net (Rs)", InvoiceValue, 100), Make.Field("Discount not on lines", ExtraDiscount, 140),
                 Make.Field("Due (blank = credit days)", DueDate, 160)));
+            Controls.Add(Dealer);
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Supplier", Suppliers), Make.Button("New supplier", () => Run(NewSupplier)),
                 Make.Field("Invoice no", InvoiceNo), Make.Field("Invoice date", InvoiceDate, 120), CashBill));
             Controls.Add(Totals);
@@ -122,6 +127,45 @@ namespace Madara.Client.Views
             // a one-off payee or cheque date belongs to that entry only
             Payee.Text = (Suppliers.SelectedItem as Supplier)?.ChequePayee ?? "";
             ChequeDate.Clear();
+            await ShowDealer();
+        }
+
+        internal async Task ShowDealer()
+        {
+            var supplier = Suppliers.SelectedItem as Supplier;
+            Dealer.Text = "";
+            if (supplier == null) return;
+            var c = await Api.Get<SupplierCreditDto>($"suppliers/{supplier.Id}/credit");
+            if ((Suppliers.SelectedItem as Supplier)?.Id != supplier.Id) return;      // another was chosen meanwhile
+            bool over = c.CreditLimitCents > 0 && c.OutstandingCents > c.CreditLimitCents;
+            Dealer.Text = $"Last GRN: {(c.LastGrnNo == null ? "none" : c.LastGrnNo.ToString())}     Outstanding: Rs {Money.Format(c.OutstandingCents)}     " +
+                          $"Credit limit: {(c.CreditLimitCents == 0 ? "none" : "Rs " + Money.Format(c.CreditLimitCents))}" + (over ? "     OVER THE LIMIT" : "");
+            Dealer.ForeColor = over ? Theme.Danger : Theme.Muted;
+        }
+
+        // not through Run: the choice can change while another action of this screen is still going
+        private async void RefreshDealer()
+        {
+            try { await ShowDealer(); }
+            catch (ApiException ex) { Say(ex.Message); }
+        }
+
+        /// <summary>
+        /// A warning only: staff may carry on (owner, 2026-12-30). Goods paid now add nothing to what is owed.
+        /// False when the user chooses not to go on.
+        /// </summary>
+        private async Task<bool> WithinCreditLimit(Supplier supplier, string invoiceNo, long net, bool paidNow)
+        {
+            var c = await Api.Get<SupplierCreditDto>($"suppliers/{supplier.Id}/credit");
+            long added = paidNow ? 0 : net;
+            if (c.CreditLimitCents == 0 || c.OutstandingCents + added <= c.CreditLimitCents) return true;
+            // a try whose answer was lost may already be part of what is owed
+            if (_pendingGrn != null && (await Api.Get<EarlierGrnsDto>($"grns/check?supplier_id={supplier.Id}&invoice_no={Uri.EscapeDataString(invoiceNo)}"))
+                    .Grns.Any(g => g.Id == _pendingGrn)) return true;
+            return Ui.Confirm($"CREDIT LIMIT PASSED\n\n{supplier.Name}\nCredit limit: Rs {Money.Format(c.CreditLimitCents)}\n" +
+                              $"Owed now: Rs {Money.Format(c.OutstandingCents)}\n" +
+                              (paidNow ? "These goods are paid now." : $"With these goods: Rs {Money.Format(c.OutstandingCents + added)}") +
+                              "\n\nSave the goods received anyway?");
         }
 
         /// <summary>Codes and names typed from one supplier's invoice must not be learnt for another.</summary>
@@ -332,6 +376,7 @@ namespace Madara.Client.Views
             }
 
             string invoiceNo = InvoiceNo.Text.Trim(), invoiceDate = InvoiceDate.Text.Trim();
+            if (!await WithinCreditLimit(supplier, invoiceNo, net.Value, paid != null)) return;
             var shop = await Api.Get<ShopDto>("shop");      // before saving, so the number can always be printed
             string note = "";
             // if confirming failed last time, confirm the same record instead of creating another

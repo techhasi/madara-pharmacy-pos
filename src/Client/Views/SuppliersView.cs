@@ -25,7 +25,7 @@ namespace Madara.Client.Views
         internal readonly ListView Accounts, Entries, Invoices, Stock;
         internal readonly Label Summary;
         private readonly Dictionary<string, Control> _pages = new Dictionary<string, Control>();
-        private readonly Dictionary<int, int> _toReturn = new Dictionary<int, int>();      // batch id to units
+        private readonly Dictionary<int, (int Sellable, int Damaged)> _toReturn = new Dictionary<int, (int, int)>();      // batch id to units
         private SupplierStatementDto _statement;
 
         public SuppliersView(Api api) : base(api)
@@ -35,12 +35,13 @@ namespace Madara.Client.Views
             Tabs = new FilterBar(() => Run(ShowTab), ("", "Suppliers"), ("statement", "Statement"), ("invoices", "Open invoices"), ("return", "Return stock"));
             Summary = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
-            Accounts = Make.Grid("Supplier:170", "Phone:115", "Credit days:105:r", "Outstanding:110:r", "Overdue:90:r", "Due in 7 days:115:r");
+            Accounts = Make.Grid("Supplier:170", "Phone:95", "Credit days:95:r", "Outstanding:105:r", "Overdue:85:r", "Due in 7 days:110:r",
+                                 "Limit:85:r", "Over by:80:r");
             Entries = Make.Grid("Date:108", "Number:90", "Details:200", "Charged Rs:95:r", "Credited Rs:100:r", "Balance Rs:100:r");
             Invoices = Make.Grid("Invoice no:150", "Date:108", "Due:108", "Invoice Rs:100:r", "Paid against:110:r", "Open Rs:100:r");
             Invoices.MultiSelect = true;
-            var stock = new List<string> { "Item:180", "Batch:80", "Expiry:108", "In stock:80:r", "Reserved:85:r", "Return:75:r" };
-            if (api.CanManageStock) stock.Insert(5, "Cost Rs:80:r");      // cost is for the owner and chosen staff
+            var stock = new List<string> { "Item:180", "Batch:80", "Expiry:108", "Sellable:80:r", "Damaged:85:r", "Reserved:85:r", "Return:90:r" };
+            if (api.CanManageStock) stock.Insert(6, "Cost Rs:80:r");      // cost is for the owner and chosen staff
             Stock = Make.Grid(stock.ToArray());
 
             Reason = Make.Combo(120);
@@ -96,8 +97,11 @@ namespace Madara.Client.Views
             {
                 Supplier.Items.Add(a);
                 var row = Accounts.Add(a, a.Name, a.Phone, a.CreditDays, Money.Format(a.OutstandingCents),
-                    Money.Format(a.OverdueCents), Money.Format(a.DueWeekCents));
+                    Money.Format(a.OverdueCents), Money.Format(a.DueWeekCents),
+                    a.CreditLimitCents == 0 ? "" : Money.Format(a.CreditLimitCents),
+                    a.OverLimit ? Money.Format(a.OutstandingCents - a.CreditLimitCents) : "");
                 if (a.OverdueCents > 0) row.ForeColor = Theme.Danger;
+                if (a.OverLimit) row.BackColor = Theme.TintOrange;
             }
             Theme.ApplySort(Accounts);
             Supplier.SelectedItem = Supplier.Items.Cast<SupplierAccount>().FirstOrDefault(a => a.Id == keep);
@@ -114,7 +118,8 @@ namespace Madara.Client.Views
             {
                 var all = Supplier.Items.Cast<SupplierAccount>().ToList();
                 Summary.Text = $"Owed Rs {Money.Format(all.Sum(a => a.OutstandingCents))}, of which overdue Rs {Money.Format(all.Sum(a => a.OverdueCents))}" +
-                               $" and due in 7 days Rs {Money.Format(all.Sum(a => a.DueWeekCents))}";
+                               $" and due in 7 days Rs {Money.Format(all.Sum(a => a.DueWeekCents))}" +
+                               (all.Any(a => a.OverLimit) ? $"\n{all.Count(a => a.OverLimit)} supplier(s) over the credit limit (shaded)." : "");
                 return;
             }
             var chosen = Chosen;
@@ -132,9 +137,9 @@ namespace Madara.Client.Views
                 Stock.Items.Clear();
                 foreach (var b in batches)
                 {
-                    _toReturn.TryGetValue(b.BatchId, out int qty);
-                    var cells = new List<object> { b.Name, b.BatchNo, b.ExpiryDate, b.Remaining, b.Reserved, qty > 0 ? qty.ToString() : "" };
-                    if (Api.CanManageStock) cells.Insert(5, b.CostCents == null ? "" : Money.Format(b.CostCents.Value));
+                    _toReturn.TryGetValue(b.BatchId, out var qty);
+                    var cells = new List<object> { b.Name, b.BatchNo, b.ExpiryDate, b.Remaining, b.Damaged, b.Reserved, ReturnText(qty) };
+                    if (Api.CanManageStock) cells.Insert(6, b.CostCents == null ? "" : Money.Format(b.CostCents.Value));
                     Stock.Add(b, cells.ToArray()).BackColor = Fmt.ExpiryTint(b.ExpiryDate);
                 }
                 Theme.ApplySort(Stock);
@@ -157,7 +162,8 @@ namespace Madara.Client.Views
             Theme.ApplySort(Invoices);
             var account = _statement.Supplier;
             Summary.Text = tab == "statement"
-                ? $"{account.Name}: owed Rs {Money.Format(account.OutstandingCents)}, overdue Rs {Money.Format(account.OverdueCents)}"
+                ? $"{account.Name}: owed Rs {Money.Format(account.OutstandingCents)}, overdue Rs {Money.Format(account.OverdueCents)}" +
+                  (account.CreditLimitCents == 0 ? "" : $", credit limit Rs {Money.Format(account.CreditLimitCents)}" + (account.OverLimit ? " - OVER THE LIMIT" : ""))
                 : "Select invoices (Ctrl+click for several), then Record payment." +
                   (_statement.UnallocatedCents > 0 ? $"\nRs {Money.Format(_statement.UnallocatedCents)} of payments and returns is not set against an invoice." : "");
         }
@@ -169,12 +175,18 @@ namespace Madara.Client.Views
             if (list.ClientSize.Width > 0) list.Columns[stretch].Width = Math.Max(90, list.ClientSize.Width - others - 2);
         }
 
-        private static Field[] SupplierFields(SupplierAccount a) => new[]
+        private Field[] SupplierFields(SupplierAccount a)
         {
-            Field.Text("name", "Name", a?.Name), Field.Text("phone", "Phone", a?.Phone), Field.Text("address", "Address", a?.Address),
-            Field.Text("credit", "Credit days (0 = none)", (a?.CreditDays ?? 0).ToString(CultureInfo.InvariantCulture)),
-            Field.Text("payee", "Cheques payable to", a?.ChequePayee)
-        };
+            var fields = new List<Field>
+            {
+                Field.Text("name", "Name", a?.Name), Field.Text("phone", "Phone", a?.Phone), Field.Text("address", "Address", a?.Address),
+                Field.Text("credit", "Credit days (0 = none)", (a?.CreditDays ?? 0).ToString(CultureInfo.InvariantCulture)),
+                Field.Text("payee", "Cheques payable to", a?.ChequePayee)
+            };
+            if (Api.Role == "owner")
+                fields.Add(Field.Text("limit", "Credit limit Rs (empty = none)", a == null || a.CreditLimitCents == 0 ? "" : Money.Format(a.CreditLimitCents)));
+            return fields.ToArray();
+        }
 
         private static CreateSupplierRequest Request(Dictionary<string, string> v)
         {
@@ -183,7 +195,14 @@ namespace Madara.Client.Views
                 Ui.Error("Enter a name, and credit days from 0 to 365.");
                 return null;
             }
-            return new CreateSupplierRequest { Name = v["name"].Trim(), Phone = v["phone"].Trim(), Address = v["address"].Trim(), CreditDays = days, ChequePayee = v["payee"].Trim() };
+            long? limit = null;     // left out by anyone but the owner: unchanged
+            if (v.TryGetValue("limit", out var typed))
+            {
+                long cents = 0;
+                if (typed.Trim() != "" && !Money.TryParse(typed, out cents)) { Ui.Error("Enter the credit limit in rupees, or leave it empty."); return null; }
+                limit = cents;
+            }
+            return new CreateSupplierRequest { Name = v["name"].Trim(), Phone = v["phone"].Trim(), Address = v["address"].Trim(), CreditDays = days, ChequePayee = v["payee"].Trim(), CreditLimitCents = limit };
         }
 
         internal async Task NewSupplier()
@@ -255,20 +274,32 @@ namespace Madara.Client.Views
             var batch = Stock.Selected<ReturnableBatch>();
             if (batch == null) { Ui.Error("Choose a batch first."); return Task.CompletedTask; }
             int free = batch.Remaining - batch.Reserved;
-            var v = Ui.Ask($"{batch.Name}, batch {batch.BatchNo}", new[] { Field.Text("qty", $"Units to return (up to {free})", free.ToString()) });
+            var fields = new List<Field> { Field.Text("qty", $"Sellable units to return (up to {free})", batch.Damaged > 0 ? "0" : free.ToString()) };
+            if (batch.Damaged > 0) fields.Add(Field.Text("damaged", $"Damaged units to return (up to {batch.Damaged})", batch.Damaged.ToString()));
+            var v = Ui.Ask($"{batch.Name}, batch {batch.BatchNo}", fields.ToArray());
             if (v == null) return Task.CompletedTask;
             if (!int.TryParse(v["qty"], out int qty) || qty < 0 || qty > free) { Ui.Error($"Enter 0 to {free}."); return Task.CompletedTask; }
-            if (qty == 0) _toReturn.Remove(batch.BatchId);
-            else _toReturn[batch.BatchId] = qty;
-            Stock.SelectedItems[0].SubItems[Stock.Columns.Count - 1].Text = qty > 0 ? qty.ToString() : "";
+            int damaged = 0;
+            if (batch.Damaged > 0 && (!int.TryParse(v["damaged"], out damaged) || damaged < 0 || damaged > batch.Damaged))
+            {
+                Ui.Error($"Enter 0 to {batch.Damaged} damaged units.");
+                return Task.CompletedTask;
+            }
+            if (qty == 0 && damaged == 0) _toReturn.Remove(batch.BatchId);
+            else _toReturn[batch.BatchId] = (qty, damaged);
+            Stock.SelectedItems[0].SubItems[Stock.Columns.Count - 1].Text = ReturnText((qty, damaged));
             ShowReturnTotal();
             return Task.CompletedTask;
         }
 
+        private static string ReturnText((int Sellable, int Damaged) q)
+            => q.Damaged == 0 ? q.Sellable == 0 ? "" : q.Sellable.ToString()
+             : q.Sellable == 0 ? $"{q.Damaged} dmg" : $"{q.Sellable} + {q.Damaged} dmg";
+
         private void ShowReturnTotal()
         {
             long total = Stock.Items.Cast<ListViewItem>().Select(r => (ReturnableBatch)r.Tag)
-                .Sum(b => _toReturn.TryGetValue(b.BatchId, out int qty) ? qty * (b.CostCents ?? 0) : 0);
+                .Sum(b => _toReturn.TryGetValue(b.BatchId, out var q) ? (q.Sellable + q.Damaged) * (b.CostCents ?? 0) : 0);
             Summary.Text = "Set the units on each batch to send back." + (Api.CanManageStock ? $" To be credited: Rs {Money.Format(total)}" : "");
         }
 
@@ -283,7 +314,11 @@ namespace Madara.Client.Views
             var note = await Api.Post<SupplierReturnDto>("supplier-returns", new SupplierReturnRequest
             {
                 SupplierId = chosen.Id, Reason = Reasons[Reason.SelectedIndex].Code, Note = Note.Text.Trim(),
-                Lines = _toReturn.Select(p => new SupplierReturnLine { BatchId = p.Key, Qty = p.Value }).ToList()
+                Lines = _toReturn.SelectMany(p => new[]
+                {
+                    new SupplierReturnLine { BatchId = p.Key, Qty = p.Value.Sellable },
+                    new SupplierReturnLine { BatchId = p.Key, Qty = p.Value.Damaged, FromDamaged = true }
+                }).Where(l => l.Qty > 0).ToList()
             });
             _toReturn.Clear();
             Note.Clear();

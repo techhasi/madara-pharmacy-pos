@@ -92,8 +92,8 @@ namespace Madara.Client.Views
             Section("Barcodes", Make.Field("Scan or type a barcode", Barcode, 220), Make.Button("Add barcode", AddBarcode), Barcodes,
                 Make.Button("Remove", RemoveBarcode));
 
-            SaveButton = Make.Button("Save", async () => await Save(), Theme.Accent);
-            var cancel = Make.Button("Cancel", Close);
+            SaveButton = Theme.KeyHint(Make.Button("Save", async () => await Save(), Theme.Accent), "Enter");
+            var cancel = Theme.KeyHint(Make.Button("Cancel", Close), "Esc");
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8, 4, 12, 4) };
             bar.Controls.Add(cancel);
             bar.Controls.Add(SaveButton);

@@ -17,7 +17,7 @@ namespace Madara.Client.Views
         /// <summary>Settings holding one phrase per line.</summary>
         private static bool IsList(string key)
             => key == "label_frequencies" || key == "label_sides" || key == "label_meals" || key == "label_instructions"
-               || key == "label_syrup_instructions" || key == "label_drops_instructions";
+               || key == "label_syrup_instructions" || key == "label_drops_instructions" || key == "card_companies";
 
         private static FieldPanel SettingField(string key, TextBox input)
         {

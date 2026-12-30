@@ -151,7 +151,7 @@ namespace Madara.Tests
 
             sale.Cart.Items[0].Selected = true;
             await sale.Alternatives();
-            Assert.Equal("Medicine 2", sale.Items.Items.Cast<ListViewItem>().Single().SubItems[1].Text);
+            Assert.Equal("Medicine 2", sale.Items.Items.Cast<ListViewItem>().Single().SubItems[0].Text);
             Shot(f, "45-alternatives");
 
             // the smallest window keeps the bill lines and every button in reach

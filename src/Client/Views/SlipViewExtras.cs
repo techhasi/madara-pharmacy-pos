@@ -46,17 +46,18 @@ namespace Madara.Client.Views
         private TableLayoutPanel BuildTools()
         {
             var tools = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 46, RowCount = 1, Padding = new Padding(0, 6, 0, 0) };
-            FlatButton Tool(string text, Action click)
+            FlatButton Tool(string text, Action click, string key = null)
             {
                 var button = new FlatButton { Text = text, Dock = DockStyle.Fill, MinimumSize = Size.Empty, Margin = new Padding(2, 0, 2, 0), Padding = new Padding(0), Font = Theme.Small };
                 button.Click += (s, e) => click();
+                if (key != null) Theme.KeyHint(button, key);
                 tools.Controls.Add(button);
                 return button;
             }
-            Tool("Batch  F8", () => Run(ChangeBatch));
-            Tool("Alternatives  F4", () => Run(Alternatives));
-            Tool("Hold  F6", () => Run(Hold));
-            Tool("Held sales  F7", () => Run(HeldSales));
+            Tool("Batch", () => Run(ChangeBatch), "F8");
+            Tool("Alternatives", () => Run(Alternatives), "F4");
+            Tool("Hold", () => Run(Hold), "F6");
+            Tool("Held sales", () => Run(HeldSales), "F7");
             Tool("Quotation", () => Run(Quotation));
             Tool("Quote list", () => Run(Quotations));
             if (CanSellWholesale)
@@ -89,11 +90,13 @@ namespace Madara.Client.Views
                 int index = i;
                 var button = new FlatButton
                 {
-                    Text = $"{i + 1}  {_favouriteItems[i].Name}", Dock = DockStyle.Fill, MinimumSize = Size.Empty,
+                    Text = _favouriteItems[i].Name, Dock = DockStyle.Fill, MinimumSize = Size.Empty,
                     Margin = new Padding(2), Padding = new Padding(0), Font = Theme.Small, UseMnemonic = false
                 };
                 button.Click += (s, e) => Run(() => AddFavourite(index));
-                _tips.SetToolTip(button, $"{_favouriteItems[i].Name}  ({(i < 9 ? "Alt+" + (i + 1) : "F" + (i + 1))})");
+                string shortcut = i < 9 ? "Alt+" + (i + 1) : "F" + (i + 1);
+                if (i < 12) Theme.KeyHint(button, shortcut);
+                _tips.SetToolTip(button, $"{_favouriteItems[i].Name}  ({shortcut})");
                 FavouriteButtons.Add(button);
                 _favouriteRow.Controls.Add(button, i % FavouritesAcross, i / FavouritesAcross);
             }

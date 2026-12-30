@@ -22,7 +22,7 @@ namespace Madara.Tests
                 slip_id = (int)slip["id"], type = "retail",
                 discount_type = discount > 0 ? "fixed" : null, discount_value = discount, discount_reason = discount > 0 ? "test" : null,
                 override_username = discount > 0 ? "owner" : null, override_pin = discount > 0 ? Pins["owner"] : null,
-                payments = new[] { new { method, amount_cents = method == "cash" ? due + 500 : due } }
+                payments = new[] { new { method, amount_cents = method == "cash" ? due + 500 : due, card_company = method == "card" ? "Visa" : null } }
             });
         }
 

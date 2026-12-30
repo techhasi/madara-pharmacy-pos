@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Linq;
 using Madara.Shared;
+using Newtonsoft.Json.Linq;
 
 namespace Madara.Service.Handlers
 {
@@ -69,6 +70,131 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── GET /api/v1/credit-notes?cn_no=CN000001 ──────────────────────────
+        public static object Find(RequestContext rc)
+        {
+            var info = rc.Auth("assistant", "cashier", "owner");
+            string number = rc.Q("cn_no").Trim();
+            if (number == "") throw new HttpException(400, "cn_no required");
+            using (var conn = Db.Open())
+            {
+                var id = conn.Scalar("SELECT id FROM credit_notes WHERE cn_no=@n COLLATE NOCASE", ("@n", number))
+                         ?? throw new HttpException(404, "credit note not found");
+                return Load(conn, Convert.ToInt64(id), info.HasRole("owner"));
+            }
+        }
+
+        // ── POST /api/v1/credit-notes/{id}/refunds ───────────────────────────
+        /// <summary>
+        /// Cash handed back against a note. It is a paid_out of the caller's open shift that names the note, so
+        /// the drawer's expected cash needs no rule of its own. It never exceeds what the original bill received, and
+        /// a repeat of the same request_id records nothing more.
+        /// </summary>
+        public static object Refund(RequestContext rc)
+        {
+            var info = rc.Auth("cashier", "owner");
+            int id = rc.RouteId();
+            var req = rc.Required<CreditRefundRequest>();
+            if (req.AmountCents <= 0) throw new HttpException(400, "amount must be positive");
+            if (!Guid.TryParse(req.RequestId, out var guid)) throw new HttpException(400, "request_id (a GUID) required");
+            string requestId = guid.ToString("N");
+            bool owner = info.HasRole("owner");
+
+            using (var conn = Db.Open())
+            {
+                CreditNoteDetail result = null;
+                // the balance is read under the write lock, so two counters cannot pay out the same money
+                Db.WithImmediate(conn, () =>
+                {
+                    // checked first: a retry must succeed even if the balance is now used up or the shift closed
+                    var earlier = conn.Rows(@"SELECT entity_id, new_json FROM audit_log
+                                              WHERE action='credit_note_refund' AND instr(new_json,@r)>0",
+                        r => new { Note = r.Num(0), Json = r.Str(1) }, ("@r", $"\"request_id\":\"{requestId}\"")).FirstOrDefault();
+                    if (earlier != null)
+                    {
+                        if (earlier.Note != id || (long)JObject.Parse(earlier.Json)["amount_cents"] != req.AmountCents)
+                            throw new HttpException(409, "request_id was already used for another refund", "request_reused");
+                        result = Load(conn, id, owner);
+                        return;
+                    }
+
+                    var note = Load(conn, id, owner);
+                    if (note.Status == "cancelled") throw new HttpException(409, "credit note was cancelled");
+                    if (note.Warning != null && !owner) throw new HttpException(403, note.Warning);
+                    if (req.AmountCents > note.BalanceCents)
+                        throw new HttpException(409, $"only Rs {Money.Format(note.BalanceCents)} is left on {note.CnNo}", "over_refund");
+                    if (req.AmountCents > note.RefundableCents)
+                        throw new HttpException(409, note.CapReason, "refund_exceeds_received");
+                    var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
+                                ?? throw new HttpException(409, "open a shift before giving a refund", "shift_required");
+                    conn.Exec(@"INSERT INTO cash_movements(shift_id,type,amount_cents,reason,by_user_id,credit_note_id)
+                                VALUES(@s,'paid_out',@a,@r,@u,@c)",
+                        ("@s", shift), ("@a", req.AmountCents), ("@r", "Refund " + note.CnNo), ("@u", info.UserId), ("@c", id));
+                    result = Load(conn, id, owner);
+                    Audit.Write(conn, info.UserId, "credit_note_refund", "credit_note", id,
+                        new { refunded_cents = note.RefundedCents, balance_cents = note.BalanceCents },
+                        new { note.CnNo, amount_cents = req.AmountCents, balance_cents = result.BalanceCents, shift_id = shift, request_id = requestId });
+                });
+                return result;
+            }
+        }
+
+        private static CreditNoteDetail Load(SQLiteConnection conn, long id, bool owner)
+        {
+            long? billId = null;
+            var note = conn.Rows(@"SELECT c.id,c.cn_no,c.total_cents,c.status,c.reason,c.issued_at,b.bill_no,c.original_bill_id
+                                   FROM credit_notes c LEFT JOIN bills b ON b.id=c.original_bill_id WHERE c.id=@id",
+                r =>
+                {
+                    billId = r.IsDBNull(7) ? (long?)null : r.Num(7);
+                    return new CreditNoteDetail
+                    {
+                        Id = r.Int(0), CnNo = r.Str(1), TotalCents = r.Num(2), Status = r.Str(3), Reason = r.Str(4),
+                        IssuedAt = r.Str(5), BillNo = r.Str(6)
+                    };
+                }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "credit note not found");
+            note.Refunds = conn.Rows(@"SELECT m.amount_cents, u.display_name, m.at FROM cash_movements m
+                                       JOIN users u ON u.id=m.by_user_id WHERE m.credit_note_id=@id ORDER BY m.id",
+                r => new CreditRefund { AmountCents = r.Num(0), By = r.Str(1), At = r.Str(2) }, ("@id", id));
+            note.RefundedCents = note.Refunds.Sum(r => r.AmountCents);
+            note.BalanceCents = note.TotalCents - note.RefundedCents;
+            note.RefundableCents = note.BalanceCents;
+            if (billId != null) CapToReceived(conn, note, billId.Value);
+
+            // notes from before refund tracking may have been paid out by hand, so only the owner refunds them
+            if (note.BalanceCents > 0 && conn.Long(@"SELECT COUNT(*) FROM audit_log
+                    WHERE entity_type='credit_note' AND entity_id=@id AND action=@a", ("@id", id), ("@a", Tracked)) == 0)
+            {
+                note.Warning = "This note is from before refund tracking; check it was not already paid.";
+                if (!owner)
+                {
+                    note.Warning += " Only the owner can refund it.";
+                    note.RefundableCents = 0;
+                }
+            }
+            return note;
+        }
+
+        /// <summary>Cash back is limited to the money the bill took (every method but credit), over all its notes together (OQ-99).</summary>
+        private static void CapToReceived(SQLiteConnection conn, CreditNoteDetail note, long billId)
+        {
+            long received = conn.Long(@"SELECT COALESCE((SELECT SUM(amount_cents) FROM bill_payments
+                                                          WHERE bill_id=b.id AND method <> 'credit'),0) - b.change_cents
+                                        FROM bills b WHERE b.id=@b", ("@b", billId));
+            long refunded = conn.Long(@"SELECT COALESCE(SUM(m.amount_cents),0) FROM credit_notes c
+                                        JOIN cash_movements m ON m.credit_note_id=c.id
+                                        WHERE c.original_bill_id=@b", ("@b", billId));
+            long left = Math.Max(0, received - refunded);
+            if (left >= note.BalanceCents) return;
+            note.RefundableCents = left;
+            note.CapReason = $"Cash refund limited to Rs {Money.Format(left)}: bill {note.BillNo} received " +
+                             $"Rs {Money.Format(Math.Max(0, received))} in payments" +
+                             (refunded > 0 ? $", and Rs {Money.Format(refunded)} of it has been refunded." : ".");
+        }
+
+        /// <summary>Audit action that marks a note as issued with refund tracking; needs no column.</summary>
+        private const string Tracked = "credit_note_tracked";
+
         /// <summary>Writes the note and its lines and puts returned stock back. Caller holds the transaction.</summary>
         internal static CreditNoteResponse Issue(SQLiteConnection conn, int userId, int? billId, string reason,
                                                  long total, IEnumerable<CreditLineRequest> lines)
@@ -78,6 +204,7 @@ namespace Madara.Service.Handlers
                 ("@b", billId), ("@r", reason), ("@t", total), ("@u", userId));
             string number = $"CN{id:D6}";
             conn.Exec("UPDATE credit_notes SET cn_no=@n WHERE id=@id", ("@n", number), ("@id", id));
+            Audit.Write(conn, userId, Tracked, "credit_note", id);
 
             foreach (var l in lines)
             {

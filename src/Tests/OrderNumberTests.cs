@@ -130,7 +130,7 @@ namespace Madara.Tests
             OpenShift(c);
             Assert.Equal(1, (int)Pay(c, NewSlip(x))["order_no"]);
             Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM settings WHERE key='require_rx_for_schedule3'"));
-            Assert.Equal(8, _t.Count("PRAGMA user_version"));      // the newest version
+            Assert.Equal(10, _t.Count("PRAGMA user_version"));      // the newest version
         }
 
         [Fact] public void Shop_details_are_readable_by_any_signed_in_user()

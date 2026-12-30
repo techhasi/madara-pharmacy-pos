@@ -25,7 +25,7 @@ namespace Madara.Client.Views
         {
             Users = Make.Grid("Username:160", "Name:200", "Roles:300", "Active:70", "Stock and cost:130");
             Controls.Add(Make.Fill(Users));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Make.Button("Edit / reset PIN", () => Run(Edit))));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Theme.KeyHint(Make.Button("Edit / reset PIN", () => Run(Edit)), "Enter")));
             Users.ItemActivate += (s, e) => Run(Edit);
         }
 
@@ -87,6 +87,7 @@ namespace Madara.Client.Views
             ("Sales rules", "quote_valid_days", "Days a quotation stays valid"),
             ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
             ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
+            ("Sales rules", "card_companies", "Card companies (one per line)"),
             ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
             ("Stock", "expiry_alert_bands", "Expiry screen bands in days (e.g. 30,60,90)"),
             ("Receipt", "shop_name", "Shop name"),

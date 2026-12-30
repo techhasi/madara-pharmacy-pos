@@ -83,8 +83,8 @@ namespace Madara.Client.Views
             current.Margin = new Padding(8, 24, 4, 4);
             Row(_priceWarning = Note(Theme.Danger));
 
-            var ok = Make.Button("Add line", () => Accept(), Theme.Accent);
-            var cancel = Make.Button("Cancel", Close);
+            var ok = Theme.KeyHint(Make.Button("Add line", () => Accept(), Theme.Accent), "Enter");
+            var cancel = Theme.KeyHint(Make.Button("Cancel", Close), "Esc");
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8, 4, 12, 4) };
             bar.Controls.Add(cancel);
             bar.Controls.Add(ok);
@@ -273,7 +273,7 @@ namespace Madara.Client.Views
             var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(24) };
             Heading = new Label { Text = $"Write GRN {grn} on the invoice", AutoSize = true, Font = new Font("Segoe UI", 24f, FontStyle.Bold), Margin = new Padding(3, 3, 3, 12) };
             Details = new Label { Text = details, AutoSize = true, MaximumSize = new Size(520, 0), Margin = new Padding(6, 3, 3, 16) };
-            var close = Make.Button("Close", Close, Theme.Accent);
+            var close = Theme.KeyHint(Make.Button("Close", Close, Theme.Accent), "Esc");
             var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
             buttons.Controls.Add(close);
             buttons.Controls.Add(Make.Button("Print GRN number", print));

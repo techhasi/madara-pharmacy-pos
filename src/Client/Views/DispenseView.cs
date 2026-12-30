@@ -23,7 +23,7 @@ namespace Madara.Client.Views
             BillNo = Make.Box(180, () => Run(LoadBill));
             Info = Make.Label("", bold: true);
             Lines = Make.Grid("Name:320", "Batch:140", "Expiry:120", "Qty:80:r");
-            DispenseButton = Make.Button("Dispense [F5]", () => Run(Dispense), Color.DarkGreen);
+            DispenseButton = Theme.KeyHint(Make.Button("Dispense", () => Run(Dispense), Color.DarkGreen), "F5");
             DispenseButton.Enabled = false;
             LabelButton = Make.Button("Label", () => Run(PrintLabel));
             LabelButton.Enabled = false;
@@ -31,7 +31,7 @@ namespace Madara.Client.Views
 
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Info));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no / barcode", BillNo, 240), Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no / barcode", BillNo, 240), Theme.KeyHint(Make.Button("Load", () => Run(LoadBill), Color.SteelBlue), "Enter")));
             Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton, LabelButton));
         }
 

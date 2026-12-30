@@ -33,6 +33,7 @@ namespace Madara.Client.Views
             var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To), Make.Field("Invoice no", Number),
                 Make.Button("Show", () => Run(LoadData), Theme.Accent), Make.Button("Details", () => Run(Details)));
             if (api.Is("cashier", "owner")) top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
+            if (api.Is("owner")) top.Controls.Add(Make.Button("Cancel bill", () => Run(CancelBill), Color.Firebrick));
 
             Controls.Add(Make.Fill(List));
             Controls.Add(Filters);
@@ -71,12 +72,13 @@ namespace Madara.Client.Views
         internal async Task Details()
         {
             var bill = await Load();
-            if (bill == null) return;
-            var lines = bill.Lines.Select(l => $"{l.Qty} x {l.Name} (batch {l.BatchNo})   {Money.Format(l.LineTotalCents)}");
-            Ui.Info($"Invoice no {bill.BillNo} - {bill.Status}\n" + (bill.Type == "wholesale" ? $"Wholesale - buyer {bill.BuyerName}\n" : "") + (bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") +
-                    $"{Fmt.Time(bill.PaidAt)}, cashier {bill.Cashier}\n\n{string.Join("\n", lines)}\n\n" +
-                    (bill.DiscountCents > 0 ? $"Discount {Money.Format(bill.DiscountCents)} {bill.DiscountReason}\n" : "") +
-                    $"Net Rs {Money.Format(bill.NetCents)}");
+            if (bill != null) Ui.Info(BillActions.Describe(bill));
+        }
+
+        internal async Task CancelBill()
+        {
+            var bill = await Load();
+            if (bill != null && await BillActions.Cancel(Api, bill)) await LoadData();
         }
 
         internal async Task Reprint()

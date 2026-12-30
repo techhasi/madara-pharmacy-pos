@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 
 namespace Madara.Client
 {
-    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels }
+    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels, StockAdjust, Suppliers, MedicineSales }
 
     /// <summary>Simple line icons on a 16x16 grid. Drawn here because Windows 8.1 has no icon font to rely on.</summary>
     public static class NavIcons
@@ -26,7 +26,18 @@ namespace Madara.Client
                     case NavIcon.Dispense: Box(2, 2, 12, 12); L(8, 5, 8, 11); L(5, 8, 11, 8); break;
                     case NavIcon.Returns: g.DrawArc(p, 3, 4, 11, 10, -90, 225); L(8, 4, 3, 4); L(3, 4, 5.5f, 1.5f); L(3, 4, 5.5f, 6.5f); break;
                     case NavIcon.Bills: g.DrawLines(p, new[] { new PointF(3, 15), new PointF(3, 1), new PointF(13, 1), new PointF(13, 15), new PointF(10.5f, 13), new PointF(8, 15), new PointF(5.5f, 13), new PointF(3, 15) }); L(6, 5, 10, 5); L(6, 8.5f, 10, 8.5f); break;
-                    case NavIcon.Items: L(2, 3, 14, 3); L(2, 8, 14, 8); L(2, 13, 14, 13); break;
+                    case NavIcon.Items:      // a carton
+                        g.DrawPolygon(p, new[] { new PointF(8, 1.5f), new PointF(14.5f, 4.5f), new PointF(14.5f, 11.5f), new PointF(8, 14.5f), new PointF(1.5f, 11.5f), new PointF(1.5f, 4.5f) });
+                        L(1.5f, 4.5f, 8, 7.5f); L(8, 7.5f, 14.5f, 4.5f); L(8, 7.5f, 8, 14.5f); break;
+                    case NavIcon.StockAdjust:      // up and down
+                        L(4.5f, 14, 4.5f, 2); L(2, 4.5f, 4.5f, 2); L(7, 4.5f, 4.5f, 2); L(11.5f, 2, 11.5f, 14); L(9, 11.5f, 11.5f, 14); L(14, 11.5f, 11.5f, 14); break;
+                    case NavIcon.Suppliers:      // a delivery lorry
+                        Box(1, 3.5f, 8.5f, 8); g.DrawLines(p, new[] { new PointF(9.5f, 6), new PointF(12.5f, 6), new PointF(15, 9), new PointF(15, 11.5f), new PointF(9.5f, 11.5f) });
+                        Ring(2.5f, 10.5f, 3, 3); Ring(10.5f, 10.5f, 3, 3); break;
+                    case NavIcon.MedicineSales:      // a capsule
+                        g.TranslateTransform(8, 8); g.RotateTransform(-45);
+                        g.DrawArc(p, -7.5f, -3.5f, 7, 7, 90, 180); g.DrawArc(p, 0.5f, -3.5f, 7, 7, -90, 180);
+                        L(-4, -3.5f, 4, -3.5f); L(-4, 3.5f, 4, 3.5f); L(0, -3.5f, 0, 3.5f); break;
                     case NavIcon.Goods: Box(2, 5, 12, 9); L(2, 5, 4, 2); L(4, 2, 12, 2); L(12, 2, 14, 5); L(8, 7, 8, 12); L(5.8f, 10, 8, 12); L(10.2f, 10, 8, 12); break;
                     case NavIcon.Expiring: Ring(1.5f, 1.5f, 13, 13); L(8, 4.5f, 8, 8); L(8, 8, 11, 10); break;
                     case NavIcon.Prescriptions: Box(3, 3, 10, 12); Box(5.5f, 1, 5, 3); L(5.5f, 8, 10.5f, 8); L(5.5f, 11, 10.5f, 11); break;

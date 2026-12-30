@@ -104,7 +104,8 @@ namespace Madara.Service.Handlers
                 var items = conn.Rows(StockQueries.With + @"
                     SELECT i.id, i.code, i.name, i.generic_name, i.rack_location, i.unit_name, i.min_stock,
                            ip.selling_price_cents, ip.cost_cents, COALESCE(st.onhand,0),
-                           COALESCE(st.onhand,0) - COALESCE(rs.reserved,0), st.nearest, COALESCE(st.expired,0), COALESCE(st.expiring,0)"
+                           COALESCE(st.onhand,0) - COALESCE(rs.reserved,0), st.nearest, COALESCE(st.expired,0), COALESCE(st.expiring,0),
+                           COALESCE(st.damaged,0)"
                     + StockQueries.From + "LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) "
                     + $"WHERE {search} AND {where} ORDER BY i.name, i.id LIMIT @lim OFFSET @off",
                     r => new ItemRow
@@ -112,7 +113,8 @@ namespace Madara.Service.Handlers
                         Id = r.Int(0), Code = r.Str(1), Name = r.Str(2), GenericName = r.Str(3), RackLocation = r.Str(4),
                         UnitName = r.Str(5), MinStock = r.Int(6), SellingPriceCents = r.Num(7),
                         CostCents = cost && !r.IsDBNull(8) ? r.Num(8) : (long?)null, OnHandQty = r.Int(9),
-                        AvailableQty = Math.Max(0, r.Int(10)), NearestExpiry = r.Str(11), ExpiredQty = r.Int(12), ExpiringQty = r.Int(13)
+                        AvailableQty = Math.Max(0, r.Int(10)), NearestExpiry = r.Str(11), ExpiredQty = r.Int(12), ExpiringQty = r.Int(13),
+                        DamagedQty = r.Int(14)
                     }, p);
 
                 int total = filter == "low" ? counts.Low : filter == "out" ? counts.Out
@@ -149,14 +151,14 @@ namespace Madara.Service.Handlers
                     SELECT b.id, b.batch_no, b.expiry_date, b.remaining_qty,
                            b.remaining_qty - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr
                                                         WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0),
-                           b.cost_cents
+                           b.cost_cents, b.damaged_qty
                     FROM batches b
                     WHERE b.item_id=@id AND (b.remaining_qty>0 OR @empty=1) AND (@all=1 OR b.expiry_date >= @today)
                     ORDER BY b.expiry_date, b.id",
                     r => new BatchDto
                     {
                         Id = r.Int(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), RemainingQty = r.Int(3),
-                        AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null
+                        AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null, DamagedQty = r.Int(6)
                     },
                     ("@id", id), ("@today", Db.Today), ("@all", rc.QBool("include_expired") ? 1 : 0),
                     ("@empty", rc.QBool("include_empty") ? 1 : 0));
@@ -358,6 +360,7 @@ namespace Madara.Service.Handlers
             string name = req.Name?.Trim();
             if (string.IsNullOrEmpty(name)) throw new HttpException(400, "name required");
             SupplierHandler.CheckCreditDays(req.CreditDays);
+            SupplierHandler.CheckCreditLimit(info, req.CreditLimitCents);
             using (var conn = Db.Open())
             {
                 long id = 0;
@@ -365,9 +368,10 @@ namespace Madara.Service.Handlers
                 {
                     if (conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", name)) != null)
                         throw new HttpException(409, "supplier already exists");
-                    id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days,cheque_payee) VALUES(@n,@p,@a,@c,@y)",
-                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays ?? 0), ("@y", req.ChequePayee?.Trim()));
-                    Audit.Write(conn, info.UserId, "supplier_create", "supplier", id, after: new { name });
+                    id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days,cheque_payee,credit_limit_cents) VALUES(@n,@p,@a,@c,@y,@l)",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays ?? 0), ("@y", req.ChequePayee?.Trim()),
+                        ("@l", req.CreditLimitCents ?? 0));
+                    Audit.Write(conn, info.UserId, "supplier_create", "supplier", id, after: new { name, credit_limit_cents = req.CreditLimitCents });
                 });
                 return new { id, name };
             }

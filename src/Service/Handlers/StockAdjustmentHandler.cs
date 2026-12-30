@@ -5,7 +5,10 @@ using Madara.Shared;
 
 namespace Madara.Service.Handlers
 {
-    /// <summary>Corrections to the quantity of a batch, each with a reason (B-23, B-26).</summary>
+    /// <summary>
+    /// Corrections to the quantity of a batch, each with a reason (B-23, B-26). Sellable units taken off as damaged
+    /// move to the batch's damaged figure; from there they are written off here or returned to the supplier.
+    /// </summary>
     public static class StockAdjustmentHandler
     {
         private static readonly string[] Reasons = { "counted", "damaged", "expired", "recalled", "other" };
@@ -13,7 +16,7 @@ namespace Madara.Service.Handlers
 
         private const string Select = @"
             SELECT a.id, a.item_id, i.code, i.name, a.batch_id, b.batch_no, b.expiry_date, a.qty_before, a.qty_after,
-                   a.qty_change, a.reason, a.note, u.display_name, a.adjusted_at
+                   a.qty_change, a.reason, a.note, u.display_name, a.adjusted_at, a.damaged_change
             FROM stock_adjustments a JOIN items i ON i.id=a.item_id JOIN batches b ON b.id=a.batch_id
             JOIN users u ON u.id=a.adjusted_by ";
 
@@ -21,7 +24,7 @@ namespace Madara.Service.Handlers
         {
             Id = r.Int(0), ItemId = r.Int(1), Code = r.Str(2), Name = r.Str(3), BatchId = r.Int(4), BatchNo = r.Str(5),
             ExpiryDate = r.Str(6), QtyBefore = r.Int(7), QtyAfter = r.Int(8), QtyChange = r.Int(9), Reason = r.Str(10),
-            Note = r.Str(11), User = r.Str(12), AdjustedAt = r.Str(13)
+            Note = r.Str(11), User = r.Str(12), AdjustedAt = r.Str(13), DamagedChange = r.Int(14)
         };
 
         // ── GET /api/v1/stock-adjustments?limit= ─────────────────────────────
@@ -67,32 +70,45 @@ namespace Madara.Service.Handlers
 
         private static StockAdjustmentRow Adjust(SQLiteConnection conn, StockAdjustmentLine line, int userId)
         {
-            var batch = conn.Rows("SELECT item_id, remaining_qty FROM batches WHERE id=@b",
-                    r => new { Item = r.Int(0), Remaining = r.Int(1) }, ("@b", line.BatchId)).FirstOrDefault()
+            var batch = conn.Rows("SELECT item_id, remaining_qty, damaged_qty FROM batches WHERE id=@b",
+                    r => new { Item = r.Int(0), Remaining = r.Int(1), Damaged = r.Int(2) }, ("@b", line.BatchId)).FirstOrDefault()
                 ?? throw new HttpException(404, "batch not found");
-            if (line.ExpectedQty.HasValue && line.ExpectedQty.Value != batch.Remaining)
-                throw new HttpException(409, $"the quantity is now {batch.Remaining}; check it and try again", "stock_changed");
+            int current = line.FromDamaged ? batch.Damaged : batch.Remaining;
+            if (line.ExpectedQty.HasValue && line.ExpectedQty.Value != current)
+                throw new HttpException(409, $"the quantity is now {current}; check it and try again", "stock_changed");
 
-            long after = line.CountedQty ?? (long)batch.Remaining + line.QtyChange.Value;
-            long change = after - batch.Remaining;
+            long after = line.CountedQty ?? (long)current + line.QtyChange.Value;
+            long change = after - current;
             if (change == 0) throw new HttpException(400, "nothing to change");
-            if (change > 0 && WriteOffs.Contains(line.Reason)) throw new HttpException(400, line.Reason + " stock can only be taken off");
+            if (change > 0 && (line.FromDamaged || WriteOffs.Contains(line.Reason)))
+                throw new HttpException(400, (line.FromDamaged ? "damaged" : line.Reason) + " stock can only be taken off");
             if (after < 0 || after > int.MaxValue) throw new HttpException(409, "not enough stock in the batch", "below_reserved");
 
-            long reserved = conn.Long("SELECT COALESCE(SUM(qty),0) FROM stock_reservations WHERE batch_id=@b AND released_at IS NULL",
-                ("@b", line.BatchId));
-            // only taking stock off can break a slip's hold
-            if (change < 0 && after < reserved)
-                throw new HttpException(409, $"{reserved} unit(s) of this batch are held by unpaid slips", "below_reserved");
+            long sellable = batch.Remaining, sellableChange = 0, damagedChange = 0;
+            if (line.FromDamaged)
+                damagedChange = change;         // damaged units are never reserved
+            else
+            {
+                long reserved = conn.Long("SELECT COALESCE(SUM(qty),0) FROM stock_reservations WHERE batch_id=@b AND released_at IS NULL",
+                    ("@b", line.BatchId));
+                // only taking stock off can break a slip's hold
+                if (change < 0 && after < reserved)
+                    throw new HttpException(409, $"{reserved} unit(s) of this batch are held by unpaid slips", "below_reserved");
+                sellable = after;
+                sellableChange = change;
+                if (line.Reason == "damaged") damagedChange = -change;       // set aside, not thrown away
+            }
 
-            conn.Exec("UPDATE batches SET remaining_qty=@q WHERE id=@b", ("@q", after), ("@b", line.BatchId));
+            conn.Exec("UPDATE batches SET remaining_qty=@q, damaged_qty=damaged_qty+@d WHERE id=@b",
+                ("@q", sellable), ("@d", damagedChange), ("@b", line.BatchId));
             string note = string.IsNullOrWhiteSpace(line.Note) ? null : line.Note.Trim();
-            long id = conn.Insert(@"INSERT INTO stock_adjustments(batch_id,item_id,qty_before,qty_after,qty_change,reason,note,adjusted_by)
-                                    VALUES(@b,@i,@o,@q,@c,@r,@n,@u)",
-                ("@b", line.BatchId), ("@i", batch.Item), ("@o", batch.Remaining), ("@q", after), ("@c", change),
-                ("@r", line.Reason), ("@n", note), ("@u", userId));
+            long id = conn.Insert(@"INSERT INTO stock_adjustments(batch_id,item_id,qty_before,qty_after,qty_change,reason,note,adjusted_by,damaged_change)
+                                    VALUES(@b,@i,@o,@q,@c,@r,@n,@u,@d)",
+                ("@b", line.BatchId), ("@i", batch.Item), ("@o", batch.Remaining), ("@q", sellable), ("@c", sellableChange),
+                ("@r", line.Reason), ("@n", note), ("@u", userId), ("@d", damagedChange));
             Audit.Write(conn, userId, "stock_adjust", "batch", line.BatchId,
-                new { remaining_qty = batch.Remaining }, new { remaining_qty = after, reason = line.Reason, note });
+                new { remaining_qty = batch.Remaining, damaged_qty = batch.Damaged },
+                new { remaining_qty = sellable, damaged_qty = batch.Damaged + damagedChange, reason = line.Reason, note });
             return conn.Rows(Select + "WHERE a.id=@id", Map, ("@id", id))[0];
         }
     }

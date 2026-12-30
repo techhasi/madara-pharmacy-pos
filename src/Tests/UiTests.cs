@@ -74,6 +74,9 @@ namespace Madara.Tests
             {
                 try
                 {
+                    // a fault on a screen fails the test; it must not leave a message box open on the desktop
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    Application.ThreadException += (s, e) => failure = e.Exception;
                     SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                     var task = body();
                     while (!task.IsCompleted) { Application.DoEvents(); Thread.Sleep(2); }
@@ -510,7 +513,7 @@ namespace Madara.Tests
                 var slip = await assistant.Post<SlipResponse>("slips", new CreateSlipRequest
                 { Lines = { new SlipLineRequest { ItemId = s.Item, BatchId = s.Batch, Qty = qty, UnitPriceCents = price } } });
                 var bill = await (i % 3 == 0 ? owner : cashier).Post<BillResponse>("bills", new CreateBillRequest
-                { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = methods[i % methods.Length], AmountCents = price * qty } } });
+                { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = methods[i % methods.Length], AmountCents = price * qty, CardCompany = "Visa" } } });
                 _t.Sql($"UPDATE bills SET paid_at=datetime('now','-{13 - i} days') WHERE id={bill.Id}");
             }
 

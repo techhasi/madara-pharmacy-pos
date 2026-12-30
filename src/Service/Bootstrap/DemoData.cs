@@ -102,7 +102,10 @@ namespace Madara.Service
         }
 
         /// <summary>Fills an empty database and returns a printable summary. Throws InvalidOperationException if it is not empty.</summary>
-        public static string Seed(string dataDir, int days)
+        public static string Seed(string dataDir, int days) => Seed(dataDir, days, DateTime.Now);
+
+        /// <summary>For tests: seeds as if the local time were <paramref name="now"/>.</summary>
+        internal static string Seed(string dataDir, int days, DateTime now)
         {
             ServiceHost.OpenData(dataDir);
             using (var conn = Db.Open())
@@ -115,7 +118,7 @@ namespace Madara.Service
                 {
                     RequireEmpty(conn);
                     ownerExisted = conn.Long("SELECT COUNT(*) FROM users WHERE username='owner'") > 0;
-                    new Seeder(conn, days, hashes).Run();
+                    new Seeder(conn, days, hashes, now).Run();
                 });
                 return Summary(conn, ownerExisted);
             }
@@ -191,7 +194,7 @@ namespace Madara.Service
             private readonly Random _rnd = new Random(20261230);   // fixed seed: same shop every run
             private readonly int _days;
             private readonly string[] _hashes;
-            private readonly DateTime _now = DateTime.Now, _today = DateTime.Today;
+            private readonly DateTime _now, _today;
             private readonly Dictionary<string, long> _users = new Dictionary<string, long>();
             private readonly List<Item> _items = new List<Item>();
             private readonly List<long> _suppliers = new List<long>();
@@ -199,8 +202,10 @@ namespace Madara.Service
             private int[] _cumulative;
             private long _grnCount, _batchCount, _billCount;
 
-            public Seeder(SQLiteConnection conn, int days, string[] hashes)
+            public Seeder(SQLiteConnection conn, int days, string[] hashes, DateTime now)
             {
+                _now = now;
+                _today = now.Date;
                 _conn = conn;
                 _days = days;
                 _hashes = hashes;
@@ -228,6 +233,46 @@ namespace Madara.Service
                 SaveItems();
                 Trade(plan, deliveries);
                 OpenSlips();
+                SetDamagedAside();
+                SetCreditLimits();
+            }
+
+            /// <summary>A few units of some batches are damaged, as the stock adjustment screen records it.</summary>
+            private void SetDamagedAside()
+            {
+                long user = _users["preparer"];
+                var batches = _conn.Rows(@"SELECT b.id, b.item_id, b.remaining_qty FROM batches b
+                        WHERE b.expiry_date > @d AND b.remaining_qty - COALESCE((SELECT SUM(qty) FROM stock_reservations r
+                              WHERE r.batch_id=b.id AND r.released_at IS NULL),0) >= 10 ORDER BY b.id LIMIT 6",
+                    r => new { Id = r.Num(0), Item = r.Num(1), Remaining = r.Num(2) }, ("@d", Day(_today)));
+                for (int k = 0; k < batches.Count; k++)
+                {
+                    var b = batches[k];
+                    int qty = 1 + k % 3;
+                    _conn.Exec("UPDATE batches SET remaining_qty=remaining_qty-@q, damaged_qty=damaged_qty+@q WHERE id=@b", ("@q", qty), ("@b", b.Id));
+                    long id = _conn.Insert(@"INSERT INTO stock_adjustments(batch_id,item_id,qty_before,qty_after,qty_change,reason,note,adjusted_by,adjusted_at,damaged_change)
+                                             VALUES(@b,@i,@o,@o-@q,-@q,'damaged','Broken in storage',@u,@at,@q)",
+                        ("@b", b.Id), ("@i", b.Item), ("@o", b.Remaining), ("@q", qty), ("@u", user), ("@at", Iso(_now)));
+                    Audit(user, "stock_adjust", "batch", b.Id, _now, new { damaged_qty = qty, id });
+                }
+            }
+
+            /// <summary>Some suppliers have a credit limit; one of those owed money is already over it.</summary>
+            private void SetCreditLimits()
+            {
+                var owed = _conn.Rows(@"SELECT s.id,
+                          COALESCE((SELECT SUM(invoice_total_cents) FROM grns WHERE supplier_id=s.id AND status='confirmed'),0)
+                        - COALESCE((SELECT SUM(total_cents) FROM supplier_returns WHERE supplier_id=s.id AND status='confirmed'),0)
+                        - COALESCE((SELECT SUM(amount_cents) FROM supplier_payments WHERE supplier_id=s.id),0)
+                        FROM suppliers s WHERE s.credit_days>0 ORDER BY 2 DESC, s.id",
+                    r => new { Id = r.Num(0), Cents = r.Num(1) });
+                for (int k = 0; k < owed.Count && k < 4; k++)
+                {
+                    // the first: four fifths of what is owed; the others: room to spare, in whole thousands of rupees
+                    long limit = k == 0 && owed[k].Cents > 0 ? owed[k].Cents * 4 / 5
+                        : (Math.Max(0, owed[k].Cents) / 100000 + 100) * 100000;
+                    _conn.Exec("UPDATE suppliers SET credit_limit_cents=@l WHERE id=@s", ("@l", limit), ("@s", owed[k].Id));
+                }
             }
 
             // ── master data ──────────────────────────────────────────────────
@@ -696,8 +741,10 @@ namespace Madara.Service
                     l.Batch.Remaining -= l.Qty;
                 }
                 foreach (var p in payments)
-                    _conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4) VALUES(@b,@m,@a,@r,@c)",
-                        ("@b", id), ("@m", p.Method), ("@a", p.Amount), ("@r", p.Reference), ("@c", p.Last4));
+                    _conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4,card_company) VALUES(@b,@m,@a,@r,@c,@co)",
+                        ("@b", id), ("@m", p.Method), ("@a", p.Amount), ("@r", p.Reference), ("@c", p.Last4),
+                        // by bill number, so the random figures of the demo stay as they were
+                        ("@co", p.Method == "card" ? new[] { "Visa", "Mastercard", "Visa", "Amex", "Other" }[id % 5] : null));
                 Audit(cashier, "bill_create", "bill", id, paid,
                     new { bill_no = billNo, net_cents = net, discount_cents = discount, approved_by = approvedBy });
 
@@ -707,8 +754,10 @@ namespace Madara.Service
                     Cash = payments.Where(p => p.Method == "cash").Sum(p => p.Amount) - change
                 };
 
+                // only the waiting ones stay undispensed: a sale made just before "now" is dispensed by now, not in the future
                 var dispensed = paid.AddMinutes(1 + _rnd.Next(10));
-                bool isDispensed = !waiting && dispensed <= _now;
+                if (dispensed > _now) dispensed = _now;
+                bool isDispensed = !waiting;
                 if (isDispensed)
                 {
                     long pharmacist = _users[_rnd.Next(4) == 0 ? "sanduni" : "pharmacist"];

@@ -43,7 +43,7 @@ namespace Madara.Client.Views
             Search = Make.Box(330, () => Run(ScanOrPick));
             Qty = Make.Box(60, () => Run(AddSelected));
             Qty.Text = "1";
-            Items = Make.Grid("Code:70", "Name:200", "Generic:150", "Price:80:r", "Stock:70:r", "Rack:60", "Expiry:115");
+            Items = Make.Grid("Name:200", "Pack:80", "Code:70", "Generic:125", "Price:80:r", "Stock:60:r", "Rack:55", "Expiry:115");
             Cart = Make.Grid("Code:80", "Description:220", "Batch:70", "Expiry:115", "Qty:85", "Price:85:r", "Amount:100:r");
             Theme.DisableSort(Cart);
             Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
@@ -54,7 +54,7 @@ namespace Madara.Client.Views
             _info.Font = Theme.Small;
             Search.Font = Qty.Font = Theme.Input;
             var find = Make.Field("Item code or name  F3", Search, 300);
-            var add = Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen);
+            var add = Theme.KeyHint(Make.Button("Add", () => Run(AddSelected), Color.ForestGreen), "F2");
             add.MinimumSize = new Size(100, 36);
             var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add);
             var entry = new CardPanel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(8, 8, 8, 6) };
@@ -70,6 +70,9 @@ namespace Madara.Client.Views
             _results.Controls.Add(_caption);
 
             _expiry = Make.Label("", bold: true);
+            _expiry.UseMnemonic = false;
+            _expiry.AutoEllipsis = true;
+            _expiry.Margin = new Padding(0);
             _expiry.Dock = DockStyle.Bottom;
             _expiry.AutoSize = false;
             _expiry.Height = 30;
@@ -79,7 +82,7 @@ namespace Madara.Client.Views
             lines.Controls.Add(_expiry);
 
             // bottom: item count and actions on the left, the total and save on the right
-            var confirm = Make.Button("Save slip   F5", () => Run(Confirm), Color.SteelBlue);
+            var confirm = Theme.KeyHint(Make.Button("Save slip", () => Run(Confirm), Color.SteelBlue), "F5");
             confirm.AutoSize = false;
             confirm.Dock = DockStyle.Right;
             confirm.Width = 160;
@@ -99,8 +102,8 @@ namespace Madara.Client.Views
             _count = Make.Label("Number of items: 0");
             _count.ForeColor = Theme.Muted;
             _count.Font = Theme.Small;
-            var actions = Make.Row(DockStyle.Top, Make.Button("Remove  Del", RemoveSelected), Make.Button("New sale  Esc", Clear));
-            if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Make.Button("Return  F9", () => Go("Returns")));
+            var actions = Make.Row(DockStyle.Top, Theme.KeyHint(Make.Button("Remove", RemoveSelected), "Del"), Theme.KeyHint(Make.Button("New sale", Clear), "Esc"));
+            if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Theme.KeyHint(Make.Button("Return", () => Go("Returns")), "F9"));
             var left = new Panel { Dock = DockStyle.Left, Width = 370 };
             var about = Make.Row(DockStyle.Top, _count, _info);
             about.Padding = new Padding(0);
@@ -120,8 +123,16 @@ namespace Madara.Client.Views
             Controls.Add(entry);
             Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8 });
             Controls.Add(bottom);
+            Controls.Add(new Label
+            {
+                Name = "keys", Dock = DockStyle.Bottom, Height = 20, Font = new Font("Segoe UI", 8f), ForeColor = Theme.Muted,
+                TextAlign = ContentAlignment.BottomCenter, AutoEllipsis = true, UseMnemonic = false,
+                Text = "F2 Add · F3 Search · F4 Alternatives · F5 Save · F6 Hold · F7 Held · F8 Batch · " +
+                       (api.Is("assistant", "cashier", "owner") ? "F9 Return · " : "") +
+                       "F10-F12, Alt+1-9 Favourites · +/- Qty · Del Remove · Esc New"
+            });
             // a small window gives the matches less room, so the slip stays readable
-            SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 250) / 2));
+            SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 270) / 2));
 
             Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
             _debounce.Tick += async (s, e) =>
@@ -140,6 +151,7 @@ namespace Madara.Client.Views
         public override void Activated()
         {
             ShowInfo();
+            RefreshBands();
             RefreshFavourites();
             Search.Focus();
         }
@@ -180,28 +192,45 @@ namespace Madara.Client.Views
             ShowFavouriteRow();
             foreach (var item in found)
             {
-                var row = Items.Add(item, item.Code, item.Name, item.GenericName, Money.Format(PriceOf(item)), item.AvailableQty, item.RackLocation, item.NearestExpiry);
+                var row = Items.Add(item, item.Name, $"{item.PackSize} {item.UnitName}".Trim(), item.Code, item.GenericName, Money.Format(PriceOf(item)), item.AvailableQty, item.RackLocation, item.NearestExpiry);
                 if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
             }
             Theme.ResetSort(Items);      // Enter adds the first row, which must be the best match
             if (Items.Items.Count > 0) Items.Items[0].Selected = true;
         }
 
-        /// <summary>"Expires 2027-03-01: in 2 months and 2 days", coloured like the expiry lists.</summary>
+        internal Label ExpiryBar => _expiry;
+        private List<int> _bands;
+
+        /// <summary>The shop's expiry bands, the same as the Expiry notices list uses.</summary>
+        private async Task LoadBands()
+        {
+            var shop = await Api.Get<ShopDto>("shop");
+            _bands = (shop.ExpiryBands ?? "").Split(',')
+                .Select(v => int.TryParse(v.Trim(), out int d) ? d : 0).Where(d => d > 0).Distinct().OrderBy(d => d).ToList();
+        }
+
+        private async void RefreshBands()
+        {
+            try { await LoadBands(); }
+            catch (ApiException ex) { Say(ex.Message); }
+        }
+
+        /// <summary>A bar "Expires 2027-01-04 — 5 days" or "— 7 months", tinted by the shop's expiry band.</summary>
         private void ShowExpiry(CartLine line)
         {
             if (line == null || !DateTime.TryParseExact(line.Expiry, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             {
                 _expiry.Text = "";
+                _expiry.BackColor = Theme.Card;
                 return;
             }
+            int days = (date - DateTime.Today).Days;
             int months = (date.Year - DateTime.Today.Year) * 12 + date.Month - DateTime.Today.Month;
             if (DateTime.Today.AddMonths(months) > date) months--;
-            int days = (date - DateTime.Today.AddMonths(Math.Max(0, months))).Days;
-            string left = date < DateTime.Today ? "expired" : $"in {months} month(s) and {days} day(s)";
-            _expiry.Text = $"{line.Name}  -  expires {line.Expiry}, {left}";
-            var colour = Fmt.ExpiryColor(line.Expiry);
-            _expiry.ForeColor = colour == SystemColors.WindowText ? Theme.Good : colour;
+            string left = days < 0 ? "expired" : months >= 1 ? $"{months} month{(months == 1 ? "" : "s")}" : $"{days} day{(days == 1 ? "" : "s")}";
+            _expiry.Text = $"{line.Name}:  Expires {line.Expiry} \u2014 {left}";
+            _expiry.BackColor = Theme.ExpiryBandTint(days, (IReadOnlyList<int>)_bands ?? new int[0]);
         }
 
         internal async Task<ItemSearchResponse> DoSearch(string q)
@@ -246,6 +275,7 @@ namespace Madara.Client.Views
         private async Task<bool> Add(ItemDto item, int qty, int? batch = null)
         {
             if (Wholesale && item.WholesalePriceCents <= 0) { Ui.Error($"{item.Name} has no wholesale price."); return false; }
+            if (_bands == null) await LoadBands();
             var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches")).Batches
                           .OrderByDescending(b => b.Id == batch).ToList();      // stable: the rest stay by expiry
             var take = new List<CartLine>();
@@ -281,7 +311,7 @@ namespace Madara.Client.Views
             Cart.Items.Clear();
             foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
             _count.Text = "Number of items: " + Lines.Count;
-            if (Lines.Count == 0) _expiry.Text = "";
+            if (Lines.Count == 0) ShowExpiry(null);
             Total.Text = (Wholesale ? "Wholesale Rs " : "Total Rs ") + Money.Format(Lines.Sum(l => l.Price * l.Qty));
         }
 

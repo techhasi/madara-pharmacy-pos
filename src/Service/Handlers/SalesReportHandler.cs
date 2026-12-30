@@ -116,6 +116,8 @@ namespace Madara.Service.Handlers
                                               WHERE @method='' OR p.method=@method GROUP BY p.method",
                     r => new ReportMethod { Method = r.Str(0), AmountCents = r.Num(1) - (r.Str(0) == "cash" ? change : 0), Bills = r.Int(2) }, p)
                     .OrderByDescending(m => m.AmountCents).ToList();
+                if (method == "" || method == "card")
+                    report.Cards = ShiftHandler.CardTotals(conn, "temp.sold s CROSS JOIN bill_payments p ON p.bill_id=s.id WHERE 1", p);
 
                 // cancelled bills are left out, as in the dashboard's top sellers (OQ-31)
                 var itemNames = conn.Rows("SELECT DISTINCT i.id, i.name FROM temp.sold s CROSS JOIN bill_lines l ON l.bill_id=s.id JOIN items i ON i.id=l.item_id",
@@ -193,6 +195,11 @@ namespace Madara.Service.Handlers
                            COALESCE(SUM(CASE WHEN b.expiry_date < @today THEN b.remaining_qty*b.cost_cents END),0)
                     FROM batches b WHERE b.remaining_qty>0",
                     r => new StockReportDto { CostCents = r.Num(0), RetailCents = r.Num(1), ExpiredCostCents = r.Num(2) }, ("@today", today))[0];
+                // damaged units are valued apart, whatever their date; none of the figures above holds them
+                var damaged = conn.Rows("SELECT COALESCE(SUM(damaged_qty),0), COALESCE(SUM(damaged_qty*cost_cents),0) FROM batches WHERE damaged_qty>0",
+                    r => new { Qty = r.Num(0), Cost = r.Num(1) })[0];
+                report.DamagedQty = damaged.Qty;
+                report.DamagedCostCents = damaged.Cost;
 
                 var counts = conn.Rows(StockQueries.With +
                     $"SELECT SUM({StockQueries.Low}), SUM({StockQueries.Out}), SUM({StockQueries.Expiring}), SUM({StockQueries.Expired})" +

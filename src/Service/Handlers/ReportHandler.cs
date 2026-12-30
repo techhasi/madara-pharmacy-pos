@@ -70,6 +70,8 @@ namespace Madara.Service.Handlers
                     cash_in_cents = conn.Long("SELECT COALESCE(SUM(p.amount_cents),0) " + paid + "'cash'", ("@id", shiftId))
                                   - conn.Long("SELECT COALESCE(SUM(change_cents),0) FROM bills WHERE shift_id=@id", ("@id", shiftId)),
                     card_in_cents = conn.Long("SELECT COALESCE(SUM(p.amount_cents),0) " + paid + "'card'", ("@id", shiftId)),
+                    cards = ShiftHandler.CardTotals(conn, "bills b CROSS JOIN bill_payments p ON p.bill_id=b.id WHERE b.shift_id=@id", ("@id", shiftId)),
+                    refunds_cents = conn.Long("SELECT COALESCE(SUM(amount_cents),0) FROM cash_movements WHERE shift_id=@id AND credit_note_id IS NOT NULL", ("@id", shiftId)),
                     variance_cents = shift.Variance
                 };
             }

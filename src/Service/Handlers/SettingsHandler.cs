@@ -17,6 +17,8 @@ namespace Madara.Service.Handlers
             { "expiry_alert_bands", @"^[1-9]\d{0,3}(,[1-9]\d{0,3}){0,7}$" },
             { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },
             { "assistant_can_create_credit_notes", "^[01]$" },
+            // letters only, so a card number can never be put in the list
+            { "card_companies", @"^(?=[\s\S]*[A-Za-z])[A-Za-z .&'\-\r\n]{1,300}$" },
             { "backup_rclone_remote", @"^$|^[A-Za-z0-9_][A-Za-z0-9_-]*:[A-Za-z0-9_./ -]*$" },
             { "backup_drive_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
             { "backup_second_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
@@ -35,8 +37,20 @@ namespace Madara.Service.Handlers
         internal static ShopDto ShopDetails(SQLiteConnection conn) => new ShopDto
         {
             Name = Db.GetSetting(conn, "shop_name"), Address = Db.GetSetting(conn, "shop_address"),
-            Phone = Db.GetSetting(conn, "shop_phone"), Email = Db.GetSetting(conn, "shop_email")
+            Phone = Db.GetSetting(conn, "shop_phone"), Email = Db.GetSetting(conn, "shop_email"),
+            ExpiryBands = Db.GetSetting(conn, "expiry_alert_bands")
         };
+
+        // ── GET /api/v1/card-companies ───────────────────────────────────────
+        public static object CardCompanies(RequestContext rc)
+        {
+            rc.Auth("cashier", "owner");
+            using (var conn = Db.Open()) return new CardCompanyList { Companies = Companies(conn) };
+        }
+
+        internal static List<string> Companies(SQLiteConnection conn)
+            => Db.GetSetting(conn, "card_companies").Split('\n').Select(c => c.Trim()).Where(c => c != "")
+                 .Distinct(System.StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>Only the label phrase lists, for everyone who prints labels.</summary>
         public static object Labels(RequestContext rc)

@@ -86,6 +86,36 @@ namespace Madara.Client
         public static readonly Color TintGrey = Color.FromArgb(227, 230, 234);
         private static readonly Color GridLine = Color.FromArgb(198, 207, 216), Stripe = Color.FromArgb(244, 249, 250);
 
+        // one per expiry band, nearest first; further bands stay grey
+        private static readonly Color[] BandTints = { TintOrange, TintYellow, TintGreen, TintTeal, TintGrey };
+
+        /// <summary>The tint of the n-th expiry band (0 is the nearest); grey for none or beyond the last tint.</summary>
+        public static Color BandTint(int at) => at < 0 ? TintGrey : BandTints[Math.Min(at, BandTints.Length - 1)];
+
+        /// <summary>How many bands have a tint of their own.</summary>
+        public static int TintedBands => BandTints.Length;
+
+        /// <summary>Red when expired or under 7 days, otherwise the tint of the shop's band (ascending days).</summary>
+        public static Color ExpiryBandTint(int days, IReadOnlyList<int> bands)
+        {
+            if (days < 7) return TintRed;
+            for (int i = 0; i < bands.Count; i++)
+                if (days <= bands[i]) return BandTint(i);
+            return TintGrey;
+        }
+
+        /// <summary>
+        /// Shows a button's keyboard shortcut as a small badge at its right side and returns the button, so it can wrap
+        /// Make.Button: <c>Theme.KeyHint(Make.Button("Save", ...), "F5")</c>, or <c>Theme.KeyHint(existing, "Esc")</c>.
+        /// The button's Text stays the plain words. It only draws the hint: the screen's HandleKey still does the work,
+        /// so give only keys that really act on that screen. The button must be a FlatButton (all Make.Button ones are).
+        /// </summary>
+        public static T KeyHint<T>(T button, string key) where T : Button
+        {
+            ((FlatButton)(Button)button).Key = key;
+            return button;
+        }
+
         /// <summary>What a list looks like and how it is sorted.</summary>
         private class ListState
         {
@@ -225,9 +255,13 @@ namespace Madara.Client
 
             // the widest column takes up whatever width is left
             int[] designed = null;
+            int seen = -1;
             list.SizeChanged += (s, e) =>
             {
-                if (list.Columns.Count == 0) return;
+                // also raised when a scrollbar comes or goes: a horizontal one changes only the height, and
+                // answering that by resizing a column brings and takes it away again for ever
+                if (list.Columns.Count == 0 || list.ClientSize.Width == seen) return;
+                seen = list.ClientSize.Width;
                 designed = designed ?? list.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
                 int widest = Array.IndexOf(designed, designed.Max());
                 int others = designed.Where((w, i) => i != widest).Sum();
@@ -239,8 +273,22 @@ namespace Madara.Client
         /// Refits after a resize, once the list has settled: a resize also happens while Windows is still creating
         /// the list, when its rows cannot be read.
         /// </summary>
-        public static void KeepColumnsFitted(ListView list)
-            => list.SizeChanged += (s, e) => { if (list.IsHandleCreated) list.BeginInvoke((Action)(() => FitColumns(list))); };
+        public static void KeepColumnsFitted(ListView list) => OnResize(list, () => FitColumns(list));
+
+        /// <summary>
+        /// Runs a column fit when the list itself is resized. Not when only its scrollbars come or go, which the
+        /// fit can cause: answering that would never end.
+        /// </summary>
+        public static void OnResize(ListView list, Action fit)
+        {
+            var seen = Size.Empty;
+            list.SizeChanged += (s, e) =>
+            {
+                if (!list.IsHandleCreated || list.Size == seen) return;
+                seen = list.Size;
+                list.BeginInvoke(fit);
+            };
+        }
 
         /// <summary>
         /// Every column after the first is at least as wide as its widest text, or as designed when there is room;
@@ -380,6 +428,33 @@ namespace Madara.Client
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public NavIcon Icon { get; set; }
 
+        private static readonly Font KeyFont = new Font("Segoe UI", 8f);
+        private string _key;
+
+        /// <summary>The keyboard shortcut shown in a badge; set it with <see cref="Theme.KeyHint"/>.</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public string Key
+        {
+            get => _key;
+            set
+            {
+                _key = value;
+                // a grow-only button counts its present width as preferred, so the badge would widen it at every layout
+                if (!string.IsNullOrEmpty(value)) AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                Parent?.PerformLayout(this, "Text");
+                Invalidate();
+            }
+        }
+
+        private int BadgeWidth => string.IsNullOrEmpty(_key) ? 0 : TextRenderer.MeasureText(_key, KeyFont).Width + 2;
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            var size = base.GetPreferredSize(proposedSize);
+            if (BadgeWidth > 0) size.Width += BadgeWidth + 6;
+            return size;
+        }
+
         public FlatButton()
         {
             Font = Theme.Strong;
@@ -443,9 +518,27 @@ namespace Madara.Client
                 NavIcons.Draw(g, Icon, (Width - 16) / 2, (Height - 16) / 2, text);
                 return;
             }
+            // the key badge sits at the right; the words and icon take what is left of it
+            int room = Width;
+            if (BadgeWidth > 0)
+            {
+                bool solid = Enabled && (Kind == ButtonKind.Primary || Kind == ButtonKind.Danger);
+                var badge = new Rectangle(Width - BadgeWidth - 5, (Height - 18) / 2, BadgeWidth, 18);
+                using (var path = Theme.Round(badge, 4))
+                using (var brush = new SolidBrush(solid ? Color.FromArgb(55, 255, 255, 255) : !Enabled || back == Theme.Page || back == Theme.AccentSoft ? Theme.Card : Theme.Page))
+                    g.FillPath(brush, path);
+                TextRenderer.DrawText(g, _key, KeyFont, badge, solid ? Color.White : Theme.Muted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                room = badge.Left - 2;
+            }
             var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
                         (Kind == ButtonKind.Navigation ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
             var words = Rectangle.Inflate(area, Kind == ButtonKind.Navigation ? -12 : -4, 0);
+            if (room < Width)
+            {
+                words = new Rectangle(words.Left, words.Top, Math.Max(1, room - words.Left), words.Height);
+                flags |= TextFormatFlags.EndEllipsis;
+            }
             if (Kind == ButtonKind.Navigation && Icon != NavIcon.None)
             {
                 NavIcons.Draw(g, Icon, 12, (Height - 16) / 2, text);
@@ -455,13 +548,13 @@ namespace Madara.Client
             else if (Icon != NavIcon.None)
             {
                 // the icon and the words sit together in the middle
-                int wide = TextRenderer.MeasureText(g, Text, Font).Width, left = Math.Max(6, (Width - wide - 32) / 2);
+                int wide = TextRenderer.MeasureText(g, Text, Font).Width, left = Math.Max(6, (room - wide - 32) / 2);
                 var state = g.Save();
                 g.TranslateTransform(left, (Height - 24) / 2);
                 g.ScaleTransform(1.5f, 1.5f);
                 NavIcons.Draw(g, Icon, 0, 0, text);
                 g.Restore(state);
-                words = new Rectangle(left + 32, 0, Width - left - 32, Height - 1);
+                words = new Rectangle(left + 32, 0, room - left - 32, Height - 1);
                 flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
             }
             TextRenderer.DrawText(g, Text, Font, words, text, flags);

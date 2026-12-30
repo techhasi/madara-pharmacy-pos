@@ -88,7 +88,7 @@ namespace Madara.Client
             doc.Add(new PrintLine("Gross", Money.Format(bill.GrossCents)));
             if (bill.DiscountCents > 0) doc.Add(new PrintLine("Discount", "-" + Money.Format(bill.DiscountCents)));
             doc.Add(new PrintLine("NET Rs", Money.Format(bill.NetCents), bold: true));
-            foreach (var p in bill.Payments) doc.Add(new PrintLine("Paid " + p.Method, Money.Format(p.AmountCents)));
+            foreach (var p in bill.Payments) doc.Add(new PrintLine("Paid " + Method(p), Money.Format(p.AmountCents)));
             if (bill.ChangeCents > 0) doc.Add(new PrintLine("Change", Money.Format(bill.ChangeCents)));
             doc.Add(new PrintLine(Pieces(bill.Lines.Sum(l => l.Qty)), center: true));
             if (bill.DiscountCents > 0)
@@ -96,6 +96,40 @@ namespace Madara.Client
             if (!string.IsNullOrEmpty(bill.ReceiptFooter)) doc.Add(new PrintLine(bill.ReceiptFooter, center: true));
             doc.Add(new PrintLine { Barcode = bill.BillNo });
             doc.Add(new PrintLine("*" + bill.BillNo + "*", center: true));
+            return doc;
+        }
+
+        /// <summary>A card payment names its company.</summary>
+        public static string Method(PaymentRequest p)
+            => string.IsNullOrEmpty(p.CardCompany) ? p.Method : $"{p.Method} ({p.CardCompany})";
+
+        /// <summary>The drawer at the end of a shift, with the card takings of each card company.</summary>
+        public static List<PrintLine> ShiftClose(ShiftCloseResponse s)
+        {
+            var doc = new List<PrintLine>
+            {
+                LogoLine(),
+                new PrintLine("SHIFT CLOSE", bold: true, center: true),
+                new PrintLine("Cashier: " + s.Cashier),
+                new PrintLine("Opened", Fmt.Time(s.OpenedAt)),
+                new PrintLine("Closed", Fmt.Time(s.ClosedAt)),
+                new PrintLine("Bills", s.Bills.ToString()),
+                new PrintLine { Rule = true },
+                new PrintLine("Opening cash", Money.Format(s.OpeningCashCents)),
+                new PrintLine("Cash sales", Money.Format(s.CashInCents)),
+                // signed, so the lines from opening cash down add up to the expected figure
+                new PrintLine("Refunds paid", Money.Format(-s.RefundsCents)),
+                new PrintLine("Paid in", Money.Format(s.PaidInCents)),
+                new PrintLine("Paid out", Money.Format(-s.PaidOutCents)),
+                new PrintLine("Petty cash", Money.Format(-s.PettyCents)),
+                new PrintLine("Expenses", Money.Format(-s.ExpenseCents)),
+                new PrintLine("Expected in drawer", Money.Format(s.ExpectedCashCents), bold: true),
+                new PrintLine("Counted", Money.Format(s.CountedCashCents)),
+                new PrintLine("Variance", Money.Format(s.VarianceCents), bold: true),
+                new PrintLine { Rule = true },
+                new PrintLine("CARD Rs", Money.Format(s.CardInCents), bold: true)
+            };
+            foreach (var c in s.Cards) doc.Add(new PrintLine($"  {c.Company} ({c.Bills})", Money.Format(c.AmountCents)));
             return doc;
         }
 

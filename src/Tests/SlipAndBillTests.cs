@@ -152,7 +152,7 @@ namespace Madara.Tests
             int slip = NewSlip(x);
             var c = _t.Till();
             object Card(long cents, string reference, string last4)
-                => new { slip_id = slip, payments = new[] { new { method = "card", amount_cents = cents, reference, card_last4 = last4 } } };
+                => new { slip_id = slip, payments = new[] { new { method = "card", amount_cents = cents, reference, card_last4 = last4, card_company = "Visa" } } };
             Assert.Equal(422, c.Post("bills", Card(3000, "A1", "1234")).Status);
             Assert.Equal(400, c.Post("bills", Card(2500, "4111 1111 1111 1111", "1111")).Status);
             Assert.Equal(400, c.Post("bills", Card(2500, "A1", "4111111111111111")).Status);
@@ -165,7 +165,7 @@ namespace Madara.Tests
             var bill = _t.Till().Ok("bills", new
             {
                 slip_id = NewSlip(x),
-                payments = new[] { new { method = "card", amount_cents = 2000 }, new { method = "cash", amount_cents = 1000 } }
+                payments = new object[] { new { method = "card", amount_cents = 2000, card_company = "Visa" }, new { method = "cash", amount_cents = 1000 } }
             });
             Assert.Equal(500, (long)bill["change_cents"]);
         }

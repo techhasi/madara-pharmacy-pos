@@ -28,7 +28,8 @@ namespace Madara.Client
         /// <summary>The logo at a given size with rounded corners, so it sits well on a white card or bar.</summary>
         public static Bitmap Rounded(int size)
         {
-            using (var part = Crop(new Rectangle(72, 48, 360, 360)))        // less of the black margin
+            // less of the black margin, centred on the drawing (x 75 to 411) with a tenth of the width free each side
+            using (var part = Crop(new Rectangle(33, 38, 420, 420)))
                 return Round(part, size);
         }
 

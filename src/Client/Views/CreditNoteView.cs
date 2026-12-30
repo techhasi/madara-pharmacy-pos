@@ -20,7 +20,12 @@ namespace Madara.Client.Views
         public override string Title => "Returns";
         public override string MenuText => "Customer return";
 
-        internal readonly TextBox BillNo, Item, Reason;
+        internal readonly TextBox BillNo, Item, Reason, CnNo;
+        internal readonly Label Balance;
+        /// <summary>The credit note whose figures are shown, for a cash refund.</summary>
+        internal CreditNoteDetail Note;
+        /// <summary>The last refund sent and not yet answered; pressing again repeats it under the same id.</summary>
+        private (int Note, long Cents, string Id) _attempt;
         internal readonly ListView BillLines, Returns;
         internal readonly Label Total;
         internal readonly List<ReturnLine> Chosen = new List<ReturnLine>();
@@ -34,6 +39,11 @@ namespace Madara.Client.Views
             BillLines = Make.Grid("Sold item:300", "Batch:120", "Qty:60:r", "Price:100:r");
             Returns = Make.Grid("Returning:300", "Qty:60:r", "Price:100:r", "Back to stock:110");
             Total = Make.Label("Credit Rs 0.00", bold: true);
+            CnNo = Make.Box(120, () => Run(LoadNote));
+            Balance = Make.Label("");
+            Balance.MaximumSize = new Size(720, 0);         // the reason for a cap wraps
+            // figures belong to the number they were loaded for
+            CnNo.TextChanged += (s, e) => { Note = null; Balance.Text = ""; };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 10 };
             split.Panel1.Controls.Add(Make.Fill(BillLines));
@@ -44,7 +54,50 @@ namespace Madara.Client.Views
                 Make.Field("No bill? Code / barcode", Item, 190), Make.Button("Add", () => Run(AddWithoutBill))));
             Controls.Add(Make.Row(DockStyle.Bottom, Make.Field("Reason", Reason), 
                 Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear), Total));
+            var money = Make.Row(DockStyle.Bottom, Make.Field("Credit note no", CnNo), Make.Button("Find", () => Run(LoadNote)));
+            if (api.Is("cashier", "owner")) money.Controls.Add(Make.Button("Refund cash", () => Run(Refund), Color.DarkGreen));
+            money.Controls.Add(Balance);
+            Controls.Add(money);
             BillLines.ItemActivate += (s, e) => Run(AddFromBill);
+        }
+
+        internal async Task LoadNote()
+        {
+            string no = CnNo.Text.Trim();
+            if (no.Length == 0) return;
+            var note = await Api.Get<CreditNoteDetail>("credit-notes?cn_no=" + Uri.EscapeDataString(no));
+            _attempt = default;         // the refunds recorded so far are now on the screen
+            Show(note);
+        }
+
+        private void Show(CreditNoteDetail note)
+        {
+            CnNo.Text = note.CnNo;          // clears the old figures
+            Note = note;
+            Balance.Text = $"Amount Rs {Money.Format(note.TotalCents)}    Already refunded Rs {Money.Format(note.RefundedCents)}    " +
+                           $"Balance Rs {Money.Format(note.BalanceCents)}" +
+                           (note.CapReason == null ? "" : "\n" + note.CapReason) + (note.Warning == null ? "" : "\n" + note.Warning);
+            Balance.ForeColor = note.CapReason == null && note.Warning == null ? Theme.Muted : Theme.Danger;
+        }
+
+        internal async Task Refund()
+        {
+            if (Note == null) await LoadNote();
+            if (Note == null) { Ui.Error("Enter the credit note number."); return; }
+            if (Note.BalanceCents > 0 && Note.RefundableCents == 0) { Ui.Error(Note.CapReason ?? Note.Warning); return; }
+            if (Note.Warning != null && !Ui.Confirm(Note.Warning + "\nRefund it?")) return;
+            var v = Ui.Ask($"Refund cash on {Note.CnNo} - up to Rs {Money.Format(Note.RefundableCents)}",
+                new[] { Field.Text("amount", "Cash given back (Rs)", Money.Format(Note.RefundableCents).Replace(",", "")) });
+            if (v == null) return;
+            if (!Money.TryParse(v["amount"], out long cents) || cents <= 0) { Ui.Error("Enter an amount above zero."); return; }
+            if (_attempt.Id == null || _attempt.Note != Note.Id || _attempt.Cents != cents)
+                _attempt = (Note.Id, cents, Guid.NewGuid().ToString());
+            var after = await Api.Post<CreditNoteDetail>($"credit-notes/{Note.Id}/refunds",
+                new CreditRefundRequest { AmountCents = cents, RequestId = _attempt.Id });
+            _attempt = default;
+            Show(after);
+            Say($"Refunded Rs {Money.Format(cents)} on {Note.CnNo}");
+            Ui.Info($"Give Rs {Money.Format(cents)} from the drawer.\nBalance left on {Note.CnNo}: Rs {Money.Format(Note.BalanceCents)}");
         }
 
         internal async Task LoadBill()
@@ -123,6 +176,8 @@ namespace Madara.Client.Views
             Clear();
             BillNo.Clear();
             Say($"Credit note {note.CnNo} issued for Rs {Money.Format(note.TotalCents)}");
+            CnNo.Text = note.CnNo;
+            await LoadNote();
             Ui.Info($"Credit note {note.CnNo}\nValue: Rs {Money.Format(note.TotalCents)}");
         }
 

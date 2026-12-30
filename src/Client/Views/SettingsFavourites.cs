@@ -28,7 +28,7 @@ namespace Madara.Client.Views
             FavouriteChosen = Make.Grid("Key:70", "Name:300", "Price:90:r");
             Theme.DisableSort(FavouriteChosen);      // its order is what Move up changes
             var top = Make.Row(DockStyle.Top, Make.Field("Item code or name, then Enter", FavouriteSearch, 280),
-                Make.Button("Search", () => Run(FindFavourite)), Make.Button("Add", () => Run(AddFavouriteChoice), Color.ForestGreen));
+                Theme.KeyHint(Make.Button("Search", () => Run(FindFavourite)), "Enter"), Make.Button("Add", () => Run(AddFavouriteChoice), Color.ForestGreen));
             var matches = new Panel { Dock = DockStyle.Top, Height = 120 };
             matches.Controls.Add(FavouriteMatches);
             FavouriteMatches.ItemActivate += (s, e) => Run(AddFavouriteChoice);

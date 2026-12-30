@@ -127,7 +127,7 @@ namespace Madara.Client.Views
             // name and main figures first; returns, code and generic name can be scrolled to in a small window
             Table = Make.Grid("Medicine:200", "Units:60:r", "Net, Rs:100:r", "Bills:52:r", "Avg/day:74:r",
                 "In stock:80:r", "Last sold:96", "Profit, Rs:100:r", "Margin %:80:r", "Cost, Rs:100:r", "Returned:80:r", "Code:70", "Generic name:160");
-            Table.SizeChanged += (s, e) => { if (Table.IsHandleCreated) Table.BeginInvoke((Action)FitTable); };
+            Theme.OnResize(Table, FitTable);
             Table.SelectedIndexChanged += (s, e) =>
             {
                 if (!_filling && Table.SelectedItems.Count == 1) Pick((int)Table.SelectedItems[0].Tag);

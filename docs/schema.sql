@@ -80,6 +80,7 @@ CREATE TABLE suppliers (
     payment_terms   TEXT,
     credit_days     INTEGER NOT NULL DEFAULT 0,
     cheque_payee    TEXT,
+    credit_limit_cents INTEGER NOT NULL DEFAULT 0,  -- 0 = no limit; goods received only warns (user_version 10)
     active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -214,7 +215,8 @@ CREATE TABLE batches (
     batch_no        TEXT    NOT NULL,
     expiry_date     TEXT    NOT NULL,
     received_qty    INTEGER NOT NULL CHECK (received_qty >= 0),
-    remaining_qty   INTEGER NOT NULL CHECK (remaining_qty >= 0),
+    remaining_qty   INTEGER NOT NULL CHECK (remaining_qty >= 0),            -- sellable units
+    damaged_qty     INTEGER NOT NULL DEFAULT 0 CHECK (damaged_qty >= 0),    -- set aside, never sold (user_version 10)
     cost_cents      INTEGER NOT NULL CHECK (cost_cents >= 0),
     supplier_id     INTEGER REFERENCES suppliers(id),
     grn_id          INTEGER REFERENCES grns(id),
@@ -330,8 +332,11 @@ CREATE TABLE cash_movements (
     amount_cents    INTEGER NOT NULL CHECK (amount_cents >= 0),
     reason          TEXT    NOT NULL,
     by_user_id      INTEGER NOT NULL REFERENCES users(id),
-    at              TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    at              TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    -- v9: set on the paid_out of a cash refund; a note's "already refunded" is the sum of these rows.
+    credit_note_id  INTEGER REFERENCES credit_notes(id)
 );
+CREATE INDEX idx_cash_movements_credit_note ON cash_movements(credit_note_id);
 CREATE INDEX idx_cash_movements_shift ON cash_movements(shift_id);
 CREATE INDEX idx_cash_movements_user ON cash_movements(by_user_id);
 
@@ -376,7 +381,8 @@ CREATE TABLE bill_payments (
     method          TEXT    NOT NULL CHECK (method IN ('cash','card','lankaQR','transfer','wallet','voucher','cheque','credit')),
     amount_cents    INTEGER NOT NULL CHECK (amount_cents >= 0),
     reference       TEXT,
-    card_last4      TEXT CHECK (card_last4 IS NULL OR length(card_last4) = 4)
+    card_last4      TEXT CHECK (card_last4 IS NULL OR length(card_last4) = 4),
+    card_company    TEXT                 -- v9: card payments only, from the card_companies setting
 );
 CREATE INDEX idx_bill_payments_bill ON bill_payments(bill_id);
 CREATE INDEX idx_bill_payments_method ON bill_payments(method);
@@ -453,7 +459,8 @@ CREATE TABLE supplier_return_lines (
     item_id                  INTEGER NOT NULL REFERENCES items(id),
     batch_id                 INTEGER NOT NULL REFERENCES batches(id),
     qty                      INTEGER NOT NULL CHECK (qty > 0),
-    unit_cost_cents          INTEGER NOT NULL CHECK (unit_cost_cents >= 0)
+    unit_cost_cents          INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+    from_damaged             INTEGER NOT NULL DEFAULT 0   -- taken from the damaged figure (user_version 10)
 );
 CREATE INDEX idx_supplier_return_lines_sr ON supplier_return_lines(supplier_return_id);
 CREATE INDEX idx_supplier_return_lines_item ON supplier_return_lines(item_id);
@@ -590,6 +597,7 @@ CREATE TABLE stock_adjustments (
     reason      TEXT    NOT NULL CHECK (reason IN ('counted','damaged','expired','recalled','other')),
     note        TEXT,
     adjusted_by INTEGER NOT NULL REFERENCES users(id),
-    adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    damaged_change INTEGER NOT NULL DEFAULT 0   -- change to batches.damaged_qty (user_version 10)
 );
 CREATE INDEX idx_stock_adjustments_batch ON stock_adjustments(batch_id);
