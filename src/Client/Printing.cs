@@ -36,7 +36,6 @@ namespace Madara.Client
             var doc = new List<PrintLine>
             {
                 LogoLine(),
-                new PrintLine("Madara Pharmacy", bold: true, center: true),
                 new PrintLine("PAYMENT SLIP " + slip.SlipNo, bold: true, center: true),
                 new PrintLine { Barcode = slip.SlipNo }
             };
@@ -65,11 +64,12 @@ namespace Madara.Client
         /// <summary>A reprint says so, so it cannot pass for a second sale.</summary>
         public static List<PrintLine> Receipt(BillDetail bill, bool copy = false)
         {
-            var doc = new List<PrintLine>
-            {
-                LogoLine(),
-                new PrintLine(string.IsNullOrEmpty(bill.ReceiptHeader) ? "Madara Pharmacy" : bill.ReceiptHeader, bold: true, center: true)
-            };
+            var doc = new List<PrintLine> { LogoLine() };
+            // the logo already carries the shop's name; only a heading that says something else is printed
+            string heading = bill.ReceiptHeader?.Trim() ?? "";
+            bool Same(string name) => string.Equals(heading, name?.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (heading != "" && !Same("Madara Pharmacy") && !Same(bill.Shop?.Name))
+                doc.Add(new PrintLine(heading, bold: true, center: true));
             doc.AddRange(ShopLines(bill.Shop));
             if (bill.Status == "cancelled") doc.Add(new PrintLine("*** CANCELLED ***", bold: true, center: true));
             if (copy) doc.Add(new PrintLine("*** COPY ***", bold: true, center: true));
@@ -100,7 +100,6 @@ namespace Madara.Client
         public static List<PrintLine> CreditVoucher(CreditNoteResponse note, string reason, string issuedBy) => new List<PrintLine>
         {
             LogoLine(),
-            new PrintLine("Madara Pharmacy", bold: true, center: true),
             new PrintLine("CREDIT NOTE " + note.CnNo, bold: true, center: true),
             new PrintLine { Barcode = note.CnNo },
             new PrintLine("Date", DateTime.Now.ToString("yyyy-MM-dd HH:mm")),

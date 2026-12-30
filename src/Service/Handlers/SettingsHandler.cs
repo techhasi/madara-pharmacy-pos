@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Data.SQLite;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Madara.Shared;
 
@@ -30,6 +31,18 @@ namespace Madara.Service.Handlers
             Name = Db.GetSetting(conn, "shop_name"), Address = Db.GetSetting(conn, "shop_address"),
             Phone = Db.GetSetting(conn, "shop_phone"), Email = Db.GetSetting(conn, "shop_email")
         };
+
+        /// <summary>Only the label phrase lists, for everyone who prints labels.</summary>
+        public static object Labels(RequestContext rc)
+        {
+            rc.Auth("assistant", "preparer", "pharmacist", "owner");
+            using (var conn = Db.Open())
+                return new
+                {
+                    settings = conn.Rows(@"SELECT key,value FROM settings WHERE key LIKE 'label!_%' ESCAPE '!'",
+                        r => new { Key = r.Str(0), Value = r.Str(1) }).ToDictionary(s => s.Key, s => s.Value)
+                };
+        }
 
         public static object GetAll(RequestContext rc)
         {

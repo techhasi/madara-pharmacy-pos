@@ -40,6 +40,7 @@ namespace Madara.Client.Views
             if (api.Role == "owner" || api.Role == "preparer")
                 top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
             top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
+            top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
 
             Controls.Add(Make.Fill(List));
             Controls.Add(Filters);
@@ -111,6 +112,13 @@ namespace Madara.Client.Views
             Filters.Current = "";
             _offset = 0;
             await LoadData();
+        }
+
+        internal async Task PrintLabel()
+        {
+            var item = List.Selected<ItemRow>();
+            if (item == null) { Ui.Info("Select a product first."); return; }
+            await LabelDialog.Open(Api, item.Name);
         }
 
         internal async Task Batches()

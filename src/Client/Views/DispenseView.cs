@@ -15,7 +15,7 @@ namespace Madara.Client.Views
         internal readonly TextBox BillNo;
         internal readonly ListView Lines;
         internal readonly Label Info;
-        internal readonly Button DispenseButton;
+        internal readonly Button DispenseButton, LabelButton;
         internal BillDetail Bill;
 
         public DispenseView(Api api) : base(api)
@@ -25,11 +25,14 @@ namespace Madara.Client.Views
             Lines = Make.Grid("Name:320", "Batch:140", "Expiry:120", "Qty:80:r");
             DispenseButton = Make.Button("Dispense [F5]", () => Run(Dispense), Color.DarkGreen);
             DispenseButton.Enabled = false;
+            LabelButton = Make.Button("Label", () => Run(PrintLabel));
+            LabelButton.Enabled = false;
+            Lines.SelectedIndexChanged += (s, e) => LabelButton.Enabled = Lines.SelectedItems.Count > 0;
 
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Info));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no / barcode", BillNo, 240), Make.Button("Load", () => Run(LoadBill), Color.SteelBlue)));
-            Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton));
+            Controls.Add(Make.Row(DockStyle.Bottom, DispenseButton, LabelButton));
         }
 
         public override void Activated() => BillNo.Focus();
@@ -54,6 +57,7 @@ namespace Madara.Client.Views
         {
             Bill = bill;
             Lines.Items.Clear();
+            LabelButton.Enabled = false;
             Info.Text = "";
             DispenseButton.Enabled = bill?.Status == "paid";
             if (bill == null) return;
@@ -62,6 +66,13 @@ namespace Madara.Client.Views
             Info.ForeColor = bill.Status == "paid" ? Theme.Good : Theme.Danger;
             foreach (var l in bill.Lines)
                 Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty).ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
+        }
+
+        /// <summary>A dosage label for the selected medicine on the bill.</summary>
+        internal async Task PrintLabel()
+        {
+            var line = Lines.Selected<BillLineDto>();
+            if (line != null) await LabelDialog.Open(Api, line.Name, Bill.BillNo);
         }
 
         internal async Task Dispense()

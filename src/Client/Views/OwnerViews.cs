@@ -69,7 +69,7 @@ namespace Madara.Client.Views
     }
 
     /// <summary>Shop settings as a form under a section menu, plus this counter's receipt printer.</summary>
-    public class SettingsView : View
+    public partial class SettingsView : View
     {
         public override string Title => "Settings";
 
@@ -85,6 +85,12 @@ namespace Madara.Client.Views
             ("Receipt", "shop_email", "Shop email"),
             ("Receipt", "receipt_header", "Heading on the receipt"),
             ("Receipt", "receipt_footer", "Last line on the receipt"),
+            ("Labels", "label_frequencies", "How often (one per line)"),
+            ("Labels", "label_sides", "Eye / ear sides (one per line)"),
+            ("Labels", "label_meals", "Meal times (one per line)"),
+            ("Labels", "label_instructions", "Quick-pick phrases (one per line)"),
+            ("Labels", "label_syrup_instructions", "Syrup / liquid template phrases"),
+            ("Labels", "label_drops_instructions", "Eye / ear drops template phrases"),
             ("Backup", "backup_rclone_remote", "Online backup folder (blank = this PC only)"),
         };
         private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
@@ -153,7 +159,7 @@ namespace Madara.Client.Views
             foreach (var old in Inputs.Values) old.Parent?.Parent?.Dispose();
             Inputs.Clear();
             foreach (var s in _all)
-                Inputs[(string)s["key"]] = new TextBox { Text = (string)s["value"], Font = Theme.Input };
+                Inputs[(string)s["key"]] = new TextBox { Multiline = IsList((string)s["key"]), Text = (string)s["value"], Font = Theme.Input };
             ShowSection();
         }
 
@@ -166,7 +172,7 @@ namespace Madara.Client.Views
         {
             foreach (var button in Sections) button.Current = button.Text == _section;
             bool printer = _section == PrinterSection;
-            _title.Text = printer ? "Receipt printer for this counter" : _section;
+            _title.Text = printer ? "Receipt printer for this counter" : _section == "Labels" ? "Dosage labels" : _section;
             _printers.Visible = printer;
             _form.Visible = !printer;
             if (printer) ShowPrinters();
@@ -181,7 +187,7 @@ namespace Madara.Client.Views
                 Settings.Add(s, LabelOf(key), s["value"]);
                 var input = Inputs[key];
                 if (!_fields.TryGetValue(key, out var field) || !field.Contains(input))
-                    _fields[key] = field = Make.Field(LabelOf(key), input, 320);
+                    _fields[key] = field = SettingField(key, input);
                 _form.Controls.Add(field);
             }
             if (!printer && _all != null && _form.Controls.Count == 0)
@@ -219,6 +225,7 @@ namespace Madara.Client.Views
             var test = Make.Button("Print test page", TestPrint);
             test.Margin = new Padding(4, 12, 4, 4);
             _printers.Controls.Add(test);
+            AddLabelPrinter(installed);
         }
 
         /// <summary>False when the choice could not be written; the user has been told.</summary>
@@ -249,6 +256,7 @@ namespace Madara.Client.Views
         /// <summary>Writes every changed setting, and the printer choice for this PC.</summary>
         internal async Task Save()
         {
+            if (LabelPrinters != null && LabelShown != _shownLabel) SaveLabelPrinter();
             // a saved printer that is unplugged today shows as the default: leave it unless another is picked
             var picked = Printers.FirstOrDefault(p => p.Checked);
             if (picked != null && ((string)picked.Tag != _shownPrinter || !File.Exists(PrinterChoice.FilePath))) SavePrinter();

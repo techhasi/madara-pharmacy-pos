@@ -189,3 +189,18 @@ opening stock), with all its sales, even units that came from another supplier. 
 "Not selling" is any active item with nothing sold in the chosen dates (and by the chosen staff or method),
 including items with no stock and items added during the period. Every item counts as a medicine, baby and
 cosmetic products too. Average per day divides by all days in the range, days the shop was closed included.
+
+**OQ-42 — Label stock and printer**
+Sizes offered are 50x25, 50x30 (default), 60x40, 70x40 mm and the 80 mm receipt roll. Which stock and
+printer model will each counter use? Real printing has not been tried on a label printer.
+
+**OQ-43 — Label wording (pharmacist to confirm)**
+The default phrases are English. The syrup template adds "Shake well before use" and "Keep out of reach of
+children"; the drops template adds "Discard 4 weeks after opening" and "Keep out of reach of children".
+Are these right? Sinhala wording must be supplied by the pharmacy. The owner can translate the phrase
+lists in Settings > Labels, but "Patient:", "Invoice", "for N days", the dose units and the side rule
+(offered when the unit is drops) are fixed in English. Should those be translatable too?
+
+**OQ-44 — Shop details on labels**
+Labels print the shop name and telephone from Settings > Receipt. The telephone is blank until the owner
+enters it (the old system's invoice shows 037-2281340).

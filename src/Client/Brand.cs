@@ -1,13 +1,71 @@
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace Madara.Client
 {
-    /// <summary>The pharmacy logo: as drawn for the screen, and in black on white for the thermal roll.</summary>
+    /// <summary>The pharmacy logo: as drawn for the screen, in black on white for printers, and as the window icon.</summary>
     public static class Brand
     {
         public static Image Screen = Load();
         public static Image Print = Monochrome((Bitmap)Screen);
+
+        /// <summary>The heartbeat line alone, black on white, for dosage labels: the name would be unreadably small.</summary>
+        public static Image Mark => _mark ?? (_mark = Monochrome(Crop(new Rectangle(85, 60, 335, 245))));
+
+        public static Icon AppIcon
+        {
+            get
+            {
+                if (_icon != null) return _icon;
+                using (var part = Crop(new Rectangle(83, 12, 340, 340)))        // the heartbeat, squared
+                using (var square = Round(part, 32))
+                    return _icon = Icon.FromHandle(square.GetHicon());      // one handle for the life of the program
+            }
+        }
+
+        /// <summary>The logo at a given size with rounded corners, so it sits well on a white card or bar.</summary>
+        public static Bitmap Rounded(int size)
+        {
+            using (var part = Crop(new Rectangle(72, 48, 360, 360)))        // less of the black margin
+                return Round(part, size);
+        }
+
+        private static Bitmap _mark;
+        private static Icon _icon;
+
+        /// <summary>A part of the 504 x 504 original.</summary>
+        private static Bitmap Crop(Rectangle part)
+        {
+            var crop = new Bitmap(part.Width, part.Height);
+            using (var g = Graphics.FromImage(crop))
+                g.DrawImage(Screen, new Rectangle(0, 0, part.Width, part.Height), part, GraphicsUnit.Pixel);
+            return crop;
+        }
+
+        private static Bitmap Round(Image image, int size)
+        {
+            var result = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var scaled = new Bitmap(size, size))
+            {
+                using (var g = Graphics.FromImage(scaled))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(image, 0, 0, size, size);
+                }
+                using (var g = Graphics.FromImage(result))
+                using (var brush = new TextureBrush(scaled, WrapMode.Clamp))
+                using (var path = Theme.Round(new Rectangle(0, 0, size, size), Math.Max(2, size / 6)))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.FillPath(brush, path);
+                }
+            }
+            return result;
+        }
 
         private static Bitmap Load()
         {

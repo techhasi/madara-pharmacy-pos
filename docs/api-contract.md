@@ -253,6 +253,8 @@ Where this section differs from the text above, this section is what the service
 - `POST /bills`, `GET /bills/{id}` and each row of `GET /bills` return `order_no` (int; null only on bills made before shifts
   were required). `POST /bills` answers 409 `shift_required` when the caller has no open shift.
   A single bill also returns `shop` with the four fields above.
+- `GET /labels/settings` (assistant, preparer, pharmacist, owner): `{ settings: { label_frequencies, ... } }`, only the
+  `label_*` phrase lists, one phrase per line. Label contents, including the patient name, are never sent to the service.
 - `GET /backup/status` (any signed-in user), `POST /backup/run` (owner).
   `GET /reports/daily-summary` also returns `backup_status`.
 - `GET /items?filter=all|low|out|expiring|expired&q=&limit=50&offset=` (preparer, pharmacist, owner):

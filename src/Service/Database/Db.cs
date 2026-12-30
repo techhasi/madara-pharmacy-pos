@@ -208,6 +208,8 @@ namespace Madara.Service
             if (last.Length > 0) yield return last;
         }
 
+        private static string Lines(params string[] phrases) => string.Join("\r\n", phrases);
+
         private static void SeedSettings(SQLiteConnection conn)
         {
             var defaults = new[]
@@ -223,6 +225,15 @@ namespace Madara.Service
                 ("max_discount_pct_bps", "500"),            // used when an item has no own limit
                 ("assistant_can_create_credit_notes", "0"),
                 ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)
+                // dosage labels; lists hold one phrase per line and the owner may change or translate them
+                ("label_frequencies", Lines("once daily", "twice daily", "3 times daily", "4 times daily", "every 4 hours",
+                    "every 6 hours", "every 8 hours", "every 12 hours", "at night", "when needed")),
+                ("label_sides", Lines("Left eye", "Right eye", "Both eyes", "Left ear", "Right ear", "Both ears")),
+                ("label_meals", Lines("before meals", "after meals")),
+                ("label_instructions", Lines("Shake well before use", "Keep in a cool place", "Store in fridge",
+                    "Discard 4 weeks after opening", "For external use only", "Keep out of reach of children")),
+                ("label_syrup_instructions", Lines("Shake well before use", "Keep out of reach of children")),
+                ("label_drops_instructions", Lines("Discard 4 weeks after opening", "Keep out of reach of children")),
             };
             foreach (var (k, v) in defaults)
                 conn.Exec("INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,NULL)", ("@k", k), ("@v", v));

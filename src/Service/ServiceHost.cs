@@ -96,6 +96,7 @@ namespace Madara.Service
             r.Add("GET", "/api/v1/shifts/current", ShiftHandler.Current);
 
             r.Add("GET", "/api/v1/shop", SettingsHandler.Shop);
+            r.Add("GET", "/api/v1/labels/settings", SettingsHandler.Labels);
             r.Add("GET", "/api/v1/settings", SettingsHandler.GetAll);
             r.Add("PUT", @"/api/v1/settings/(?<key>[^/]+)", SettingsHandler.Put);
 

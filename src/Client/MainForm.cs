@@ -40,6 +40,7 @@ namespace Madara.Client
             if (Is("pharmacist", "owner")) yield return new DispenseView(api);
             if (Is("assistant", "cashier", "owner")) yield return new CreditNoteView(api);
             if (Is("cashier", "pharmacist", "owner")) yield return new BillsView(api);
+            if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new LabelView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ItemsView(api);
             if (Is("preparer", "owner")) yield return new GrnView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
@@ -64,6 +65,7 @@ namespace Madara.Client
                 case "Dispense": return ("SALES", NavIcon.Dispense);
                 case "Returns": return ("SALES", NavIcon.Returns);
                 case "Bills": return ("SALES", NavIcon.Bills);
+                case "Labels": return ("SALES", NavIcon.Labels);
                 case "Items": return ("STOCK", NavIcon.Items);
                 case "Goods received": return ("STOCK", NavIcon.Goods);
                 case "Expiring": return ("STOCK", NavIcon.Expiring);
@@ -79,6 +81,7 @@ namespace Madara.Client
         {
             _api = api;
             Text = $"Madara POS - {api.DisplayName} ({api.Role}) - {api.Station}";
+            Icon = Brand.AppIcon;
             Font = Theme.Body;
             BackColor = Theme.Page;
             ClientSize = new Size(1180, 660);
@@ -153,8 +156,7 @@ namespace Madara.Client
                 using (var pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1);
             };
 
-            var mark = new Panel { Size = new Size(30, 30), Margin = new Padding(0, 3, 10, 0) };
-            mark.Paint += (s, e) => DrawBrand(e.Graphics, 30);
+            var mark = new PictureBox { Size = new Size(42, 42), Image = Brand.Rounded(42), Margin = new Padding(0, -3, 10, 0), AccessibleName = "Madara Pharmacy logo" };
             var menuButton = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.Menu, Size = new Size(36, 36), Margin = new Padding(14, 0, 0, 0), AccessibleName = "Show or fold the menu" };
             menuButton.Click += (s, e) => ToggleMenu();
             tips.SetToolTip(menuButton, menuButton.AccessibleName);
@@ -178,17 +180,6 @@ namespace Madara.Client
             bar.Controls.Add(left);
             bar.Controls.Add(right);
             return bar;
-        }
-
-        /// <summary>A teal rounded square with a white cross.</summary>
-        internal static void DrawBrand(Graphics g, int size)
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Theme.Round(new Rectangle(0, 0, size - 1, size - 1), size / 4))
-            using (var brush = new SolidBrush(Theme.Accent)) g.FillPath(brush, path);
-            float arm = size / 5f, long_ = size * 0.6f, from = (size - long_) / 2, mid = (size - arm) / 2;
-            g.FillRectangle(Brushes.White, from, mid, long_, arm);
-            g.FillRectangle(Brushes.White, mid, from, arm, long_);
         }
 
         /// <summary>Rows are 38 px, shorter when the window is too low to show them all.</summary>

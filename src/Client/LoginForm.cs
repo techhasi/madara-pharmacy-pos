@@ -21,14 +21,13 @@ namespace Madara.Client
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(460, 530);
+            ClientSize = new Size(460, 590);
+            Icon = Brand.AppIcon;
 
-            var card = new CardPanel { Location = new Point(40, 24), Size = new Size(380, 482) };
+            var logo = new PictureBox { Location = new Point(170, 14), Size = new Size(120, 120), Image = Brand.Rounded(120), AccessibleName = "Madara Pharmacy logo" };
+            var card = new CardPanel { Location = new Point(40, 144), Size = new Size(380, 432) };
             var form = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(20, 10, 0, 0) };
 
-            var mark = new Panel { Size = new Size(40, 40), Margin = new Padding(4, 0, 0, 6) };
-            mark.Paint += (s, e) => MainForm.DrawBrand(e.Graphics, 40);
-            form.Controls.Add(mark);
             form.Controls.Add(new Label { Text = "Madara Pharmacy", AutoSize = true, Font = Theme.PageTitle, Margin = new Padding(0) });
             form.Controls.Add(new Label { Text = "Sign in to the point of sale", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 0, 0, 10) });
 
@@ -53,6 +52,7 @@ namespace Madara.Client
             _station = Add("Station", config.Station);
             card.Controls.Add(form);
             Controls.Add(card);
+            Controls.Add(logo);
             AcceptButton = _ok;
             Shown += (s, e) => _user.Focus();
         }
