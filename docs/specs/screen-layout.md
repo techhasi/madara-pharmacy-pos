@@ -12,7 +12,7 @@ The old Glenzsoft counter screens set the order of work; the look is our own.
 ## Cashier menu
 - Slips waiting for payment are listed; picking one (or scanning it, F2) loads it. F3 refreshes.
 - Payment tiles for the method, quick cash buttons (Exact, +500, +1000, +5000), F5 saves the bill.
-- Bottom row: opening, paid in/out, summary, count cash, close, customer return, bill reprint.
+- Bottom row: opening, paid in/out, summary, count cash, close shift, return, reprint.
 - Count cash adds up notes and coins and fills the closing figure; the cashier still confirms it.
 
 ## Menu names

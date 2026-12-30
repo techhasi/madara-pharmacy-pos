@@ -26,7 +26,7 @@ namespace Madara.Client.Views
 
         public CashierView(Api api) : base(api)
         {
-            SlipNo = Make.Box(160, () => Run(LoadSlip));
+            SlipNo = Make.Box(130, () => Run(LoadSlip));
             Lines = Make.Grid("Name:200", "Batch:70", "Expiry:115", "Qty:45:r", "Unit:70:r", "Amount:90:r");
             DiscountType = Make.Combo(90);
             DiscountType.Items.AddRange(new object[] { "none", "percent", "rupees" });
@@ -125,8 +125,10 @@ namespace Madara.Client.Views
             main.Controls.Add(chosen);
             main.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
             main.Controls.Add(waiting);
-            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill / slip no  F2"), SlipNo,
+            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill no  F2"), SlipNo,
                 Make.Button("Payment", () => Run(LoadSlip), Color.SteelBlue), Make.Button("Refresh  F3", () => Run(RefreshWaiting))));
+            // a small window gives the waiting list less room, so the bill lines stay readable
+            main.SizeChanged += (s, e) => waiting.Height = Math.Max(90, Math.Min(180, (main.Height - 50) * 2 / 5));
             Waiting.SelectedIndexChanged += (s, e) =>
             {
                 var no = Waiting.Selected<string>();
@@ -138,10 +140,10 @@ namespace Madara.Client.Views
             Controls.Add(main);
             Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
             Controls.Add(side);
-            var actions = Make.Row(DockStyle.Bottom, Make.Button("Cashier opening", () => Run(OpenShift)),
-                Make.Button("Paid in / out", () => Run(CashMovement)), Make.Button("Shift summary", () => Run(Summary)),
-                Make.Button("Count cash", () => Run(CountCash)), Make.Button("Cashier close", () => Run(() => CloseShift())),
-                Make.Button("Customer return", () => Go("Returns")), Make.Button("Bill reprint", () => Go("Bills")));
+            var actions = Make.Row(DockStyle.Bottom, Make.Button("Opening", () => Run(OpenShift)),
+                Make.Button("Paid in / out", () => Run(CashMovement)), Make.Button("Summary", () => Run(Summary)),
+                Make.Button("Count cash", () => Run(CountCash)), Make.Button("Close shift", () => Run(() => CloseShift())),
+                Make.Button("Return", () => Go("Returns")), Make.Button("Reprint", () => Go("Bills")));
             Controls.Add(actions);
             Controls.Add(Make.Row(DockStyle.Top, Shift));
 

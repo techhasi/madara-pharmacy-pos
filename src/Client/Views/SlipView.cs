@@ -73,12 +73,13 @@ namespace Madara.Client.Views
             var confirm = Make.Button("Save slip   F5", () => Run(Confirm), Color.SteelBlue);
             confirm.AutoSize = false;
             confirm.Dock = DockStyle.Right;
-            confirm.Width = 190;
+            confirm.Width = 160;
             Total = Make.Label("Total Rs 0.00", bold: true);
             Total.Dock = DockStyle.Fill;
             Total.AutoSize = false;
             Total.Font = Theme.Figure;
             Total.TextAlign = ContentAlignment.MiddleRight;
+            Total.SizeChanged += (s, e) => Total.Font = Total.Width < 330 ? Theme.Heading : Theme.Figure;
             _count = Make.Label("Number of items: 0");
             _count.ForeColor = Theme.Muted;
             var actions = Make.Row(DockStyle.Top, Make.Button("Remove  Del", RemoveSelected), Make.Button("New sale  Esc", Clear));
