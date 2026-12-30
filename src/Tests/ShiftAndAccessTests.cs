@@ -75,8 +75,8 @@ namespace Madara.Tests
 
         [Theory]
         [InlineData("assistant", false)] [InlineData("pharmacist", false)] [InlineData("preparer", false)]
-        [InlineData("cashier", true)] [InlineData("owner", true)]
-        public void Only_cashier_and_owner_see_cost(string role, bool sees)
+        [InlineData("cashier", false)] [InlineData("owner", true)]
+        public void Only_the_owner_sees_cost_without_being_chosen(string role, bool sees)
         {
             var x = _t.Stock();
             var s = _t.Login(role);

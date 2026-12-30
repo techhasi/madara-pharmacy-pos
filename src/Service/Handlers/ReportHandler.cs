@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 
 namespace Madara.Service.Handlers
@@ -74,14 +75,25 @@ namespace Madara.Service.Handlers
             }
         }
 
-        // ── GET /api/v1/reports/expiring-batches ─────────────────────────────
+        // ── GET /api/v1/reports/expiring-batches?within_days=|band= ──────────
+        /// <summary>
+        /// A band is one of the expiry_alert_bands figures and holds the batches after the band below it, so with
+        /// 30,60,90 band 60 is 31 to 60 days. Without band or within_days the shop's expiry_alert_days applies.
+        /// </summary>
         public static object ExpiringBatches(RequestContext rc)
         {
             rc.Auth("preparer", "pharmacist", "owner");
             using (var conn = Db.Open())
             {
-                int within = rc.QInt("within_days", Db.GetIntSetting(conn, "expiry_alert_days", 30));
-                var batches = conn.Rows(@"
+                var limits = Db.GetSetting(conn, "expiry_alert_bands").Split(',')
+                    .Select(v => int.TryParse(v.Trim(), out int d) ? d : 0).Where(d => d > 0).Distinct().OrderBy(d => d).ToList();
+                int BandOf(int days) => limits.FirstOrDefault(l => days <= l);        // 0 = beyond the last band
+
+                int band = rc.QInt("band", 0);
+                if (rc.Q("band") != "" && !limits.Contains(band)) throw new HttpException(400, "unknown band");
+                int within = band > 0 ? band : rc.QInt("within_days", Db.GetIntSetting(conn, "expiry_alert_days", 30));
+
+                var all = conn.Rows(@"
                     SELECT b.item_id, i.name, b.batch_no, b.expiry_date, b.remaining_qty,
                            CAST(julianday(b.expiry_date) - julianday(@today) AS INTEGER)
                     FROM batches b JOIN items i ON i.id=b.item_id
@@ -90,9 +102,14 @@ namespace Madara.Service.Handlers
                     r => new
                     {
                         item_id = r.Int(0), item_name = r.Str(1), batch_no = r.Str(2), expiry_date = r.Str(3),
-                        remaining_qty = r.Int(4), days_to_expiry = r.Int(5)
-                    }, ("@today", Db.Today), ("@w", $"+{within} days"));
-                return new { batches };
+                        remaining_qty = r.Int(4), days_to_expiry = r.Int(5), band = BandOf(r.Int(5))
+                    }, ("@today", Db.Today), ("@w", $"+{Math.Max(within, limits.LastOrDefault())} days"));
+
+                return new
+                {
+                    batches = all.Where(b => b.days_to_expiry <= within && (band == 0 || b.band == band)).ToList(),
+                    bands = limits.Select((days, n) => new { days, from = n == 0 ? 0 : limits[n - 1] + 1, count = all.Count(b => b.band == days) }).ToList()
+                };
             }
         }
     }

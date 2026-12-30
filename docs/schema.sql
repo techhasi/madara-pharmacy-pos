@@ -20,6 +20,7 @@ CREATE TABLE users (
     active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     locked_until    TEXT,
+    can_manage_stock INTEGER NOT NULL DEFAULT 0 CHECK (can_manage_stock IN (0,1)),  -- owner's chosen staff (v3)
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX idx_users_role ON users(role);
@@ -480,3 +481,21 @@ CREATE TABLE loyalty_rules (
 );
 CREATE INDEX idx_loyalty_rules_active ON loyalty_rules(active);
 CREATE INDEX idx_loyalty_rules_type ON loyalty_rules(type);
+
+-- =========================================================================
+-- R1: Stock adjustments (user_version 3)
+-- =========================================================================
+
+CREATE TABLE stock_adjustments (
+    id          INTEGER PRIMARY KEY,
+    batch_id    INTEGER NOT NULL REFERENCES batches(id),
+    item_id     INTEGER NOT NULL REFERENCES items(id),
+    qty_before  INTEGER NOT NULL,
+    qty_after   INTEGER NOT NULL CHECK (qty_after >= 0),
+    qty_change  INTEGER NOT NULL,
+    reason      TEXT    NOT NULL CHECK (reason IN ('counted','damaged','expired','recalled','other')),
+    note        TEXT,
+    adjusted_by INTEGER NOT NULL REFERENCES users(id),
+    adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX idx_stock_adjustments_batch ON stock_adjustments(batch_id);

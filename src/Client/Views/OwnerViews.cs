@@ -19,10 +19,11 @@ namespace Madara.Client.Views
         private static readonly string[] Roles = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
 
         internal readonly ListView Users;
+        private const string StockFlag = "Edits products, adjusts stock, sees cost";
 
         public UserView(Api api) : base(api)
         {
-            Users = Make.Grid("Username:160", "Name:240", "Role:120", "Active:60");
+            Users = Make.Grid("Username:160", "Name:240", "Role:120", "Active:70", "Stock and cost:130");
             Controls.Add(Make.Fill(Users));
             Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Make.Button("Edit / reset PIN", () => Run(Edit))));
             Users.ItemActivate += (s, e) => Run(Edit);
@@ -35,7 +36,7 @@ namespace Madara.Client.Views
             var r = await Api.Get<JObject>("users");
             Users.Items.Clear();
             foreach (var u in r["users"].Select(t => t.ToObject<UserDto>()))
-                Users.Add(u, u.Username, u.DisplayName, u.Role, u.Active ? "yes" : "no");
+                Users.Add(u, u.Username, u.DisplayName, u.Role, u.Active ? "yes" : "no", u.Role == "owner" || u.CanManageStock ? "yes" : "no");
         }
 
         internal async Task New()
@@ -43,10 +44,11 @@ namespace Madara.Client.Views
             var v = Ui.Ask("New user", new[]
             {
                 Field.Text("username", "Username"), Field.Text("name", "Full name"),
-                Field.Choice("role", "Role", Roles), Field.Password("pin", "PIN (4-6 digits)")
+                Field.Choice("role", "Role", Roles), Field.Password("pin", "PIN (4-6 digits)"),
+                Field.Flag("stock", StockFlag)
             });
             if (v == null) return;
-            await Api.Post<UserDto>("users", new UserRequest { Username = v["username"], DisplayName = v["name"], Role = v["role"], Pin = v["pin"] });
+            await Api.Post<UserDto>("users", new UserRequest { Username = v["username"], DisplayName = v["name"], Role = v["role"], Pin = v["pin"], CanManageStock = v["stock"] == "1" });
             await LoadData();
         }
 
@@ -57,12 +59,13 @@ namespace Madara.Client.Views
             var v = Ui.Ask("Edit " + user.Username, new[]
             {
                 Field.Text("name", "Full name", user.DisplayName), Field.Choice("role", "Role", Roles, user.Role),
-                Field.Password("pin", "New PIN (blank = keep)"), Field.Flag("active", "Active", user.Active)
+                Field.Password("pin", "New PIN (blank = keep)"), Field.Flag("active", "Active", user.Active),
+                Field.Flag("stock", StockFlag, user.CanManageStock)
             });
             if (v == null) return;
             await Api.Patch<UserDto>("users/" + user.Id, new UserRequest
             {
-                DisplayName = v["name"], Role = v["role"], Pin = v["pin"] == "" ? null : v["pin"], Active = v["active"] == "1"
+                DisplayName = v["name"], Role = v["role"], Pin = v["pin"] == "" ? null : v["pin"], Active = v["active"] == "1", CanManageStock = v["stock"] == "1"
             });
             await LoadData();
         }
@@ -79,6 +82,7 @@ namespace Madara.Client.Views
             ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
             ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
             ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
+            ("Stock", "expiry_alert_bands", "Expiry screen bands in days (e.g. 30,60,90)"),
             ("Receipt", "shop_name", "Shop name"),
             ("Receipt", "shop_address", "Shop address"),
             ("Receipt", "shop_phone", "Shop telephone"),

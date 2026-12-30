@@ -857,7 +857,7 @@ namespace Madara.Tests
         [InlineData("preparer", "Slip,Labels,Items,Goods received,Expiring")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
         [InlineData("pharmacist", "Dispense,Bills,Labels,Items,Expiring,Prescriptions")]
-        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Labels,Items,Goods received,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
+        [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Labels,Items,Stock adjustment,Goods received,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
         public void Each_role_gets_its_own_tabs(string role, string tabs) => Sta(async () =>
         {
             var api = await SignIn(role);

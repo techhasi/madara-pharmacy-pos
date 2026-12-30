@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Data.SQLite;
 using System.Linq;
 using Madara.Shared;
 
@@ -9,8 +11,8 @@ namespace Madara.Service.Handlers
     {
         private static readonly string[] AnyRole = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
 
-        // Pharmacist and counter staff never see cost (US-11, OQ-08).
-        private static bool SeesCost(string role) => role == "cashier" || role == "owner";
+        // Cost prices are for the owner and the chosen staff only (the brief, B-32).
+        private static bool SeesCost(SQLiteConnection conn, TokenInfo user) => StockAccess.Allowed(conn, user.UserId, user.Role);
 
         private const string Select = @"
             SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer, i.rack_location, i.pack_size, i.unit_name,
@@ -50,11 +52,11 @@ namespace Madara.Service.Handlers
             if (q.Length == 0) throw new HttpException(400, "q required");
             int limit = Math.Max(1, Math.Min(rc.QInt("limit", 25), 200));
             int offset = Math.Max(0, rc.QInt("offset", 0));
-            bool cost = rc.QBool("include_cost") && SeesCost(info.Role);
             string like = Like(q);
 
             using (var conn = Db.Open())
             {
+                bool cost = rc.QBool("include_cost") && SeesCost(conn, info);
                 var items = conn.Rows(Select + " WHERE " + Match + " ORDER BY i.name LIMIT @lim OFFSET @off",
                     r => Map(r, cost), ("@today", Db.Today), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset));
                 int total = (int)conn.Long("SELECT COUNT(*) FROM items i WHERE " + Match, ("@q", q), ("@like", like));
@@ -67,20 +69,24 @@ namespace Madara.Service.Handlers
         // ── GET /api/v1/items?filter=&q=&limit=&offset= ──────────────────────
         public static object List(RequestContext rc)
         {
-            var info = rc.Auth("preparer", "pharmacist", "owner");
+            var info = rc.Auth();
             string q = rc.Q("q").Trim(), filter = rc.Q("filter");
             string where = filter == "" || filter == "all" ? "1=1"
                          : filter == "low" ? StockQueries.Low : filter == "out" ? StockQueries.Out
                          : filter == "expiring" ? StockQueries.Expiring : filter == "expired" ? StockQueries.Expired
+                         : filter == "inactive" ? "1=1"
                          : throw new HttpException(400, "unknown filter");
             int limit = Math.Max(1, Math.Min(rc.QInt("limit", 50), 200));
             int offset = Math.Max(0, rc.QInt("offset", 0));
-            bool cost = SeesCost(info.Role);
-            string search = q.Length == 0 ? "i.active=1" : Match;
+            string active = q.Length == 0 ? "i.active=1" : Match;
+            string inactive = q.Length == 0 ? "i.active=0" : "i.active=0 AND " + TextMatch;
+            string search = filter == "inactive" ? inactive : active;
             string like = Like(q);
 
             using (var conn = Db.Open())
             {
+                bool cost = SeesCost(conn, info);
+                if (!cost && info.Role != "preparer" && info.Role != "pharmacist") throw new HttpException(403, "forbidden");
                 var p = new (string, object)[]
                 {
                     ("@today", Db.Today), ("@soon", StockQueries.SoonDate(conn)), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset)
@@ -88,8 +94,10 @@ namespace Madara.Service.Handlers
                 // counts for every filter button, under the same search text
                 var counts = conn.Rows(StockQueries.With +
                     $@"SELECT COUNT(*), SUM({StockQueries.Low}), SUM({StockQueries.Out}), SUM({StockQueries.Expiring}), SUM({StockQueries.Expired})"
-                    + StockQueries.From + "WHERE " + search,
+                    + StockQueries.From + "WHERE " + active,
                     r => new ItemCounts { All = r.Int(0), Low = r.Int(1), Out = r.Int(2), Expiring = r.Int(3), Expired = r.Int(4) }, p)[0];
+
+                counts.Inactive = (int)conn.Long("SELECT COUNT(*) FROM items i WHERE " + inactive, p);
 
                 var items = conn.Rows(StockQueries.With + @"
                     SELECT i.id, i.code, i.name, i.generic_name, i.rack_location, i.unit_name, i.min_stock,
@@ -106,7 +114,8 @@ namespace Madara.Service.Handlers
                     }, p);
 
                 int total = filter == "low" ? counts.Low : filter == "out" ? counts.Out
-                          : filter == "expiring" ? counts.Expiring : filter == "expired" ? counts.Expired : counts.All;
+                          : filter == "expiring" ? counts.Expiring : filter == "expired" ? counts.Expired
+                          : filter == "inactive" ? counts.Inactive : counts.All;
                 return new ItemListResponse { Total = total, Counts = counts, Items = items };
             }
         }
@@ -117,8 +126,11 @@ namespace Madara.Service.Handlers
             var info = rc.Auth(AnyRole);
             int id = rc.RouteId();
             using (var conn = Db.Open())
-                return conn.Rows(Select + " WHERE i.id=@id", r => Map(r, SeesCost(info.Role)), ("@today", Db.Today), ("@id", id))
+            {
+                bool cost = SeesCost(conn, info);
+                return conn.Rows(Select + " WHERE i.id=@id", r => Map(r, cost), ("@today", Db.Today), ("@id", id))
                            .FirstOrDefault() ?? throw new HttpException(404, "item not found");
+            }
         }
 
         // ── GET /api/v1/items/{id}/batches ───────────────────────────────────
@@ -126,9 +138,9 @@ namespace Madara.Service.Handlers
         {
             var info = rc.Auth(AnyRole);
             int id = rc.RouteId();
-            bool cost = SeesCost(info.Role);
             using (var conn = Db.Open())
             {
+                bool cost = SeesCost(conn, info);
                 if (conn.Scalar("SELECT id FROM items WHERE id=@id", ("@id", id)) == null)
                     throw new HttpException(404, "item not found");
                 var batches = conn.Rows(@"
@@ -137,14 +149,15 @@ namespace Madara.Service.Handlers
                                                         WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0),
                            b.cost_cents
                     FROM batches b
-                    WHERE b.item_id=@id AND b.remaining_qty>0 AND (@all=1 OR b.expiry_date >= @today)
+                    WHERE b.item_id=@id AND (b.remaining_qty>0 OR @empty=1) AND (@all=1 OR b.expiry_date >= @today)
                     ORDER BY b.expiry_date, b.id",
                     r => new BatchDto
                     {
                         Id = r.Int(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), RemainingQty = r.Int(3),
                         AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null
                     },
-                    ("@id", id), ("@today", Db.Today), ("@all", rc.QBool("include_expired") ? 1 : 0));
+                    ("@id", id), ("@today", Db.Today), ("@all", rc.QBool("include_expired") ? 1 : 0),
+                    ("@empty", rc.QBool("include_empty") ? 1 : 0));
                 return new { batches };
             }
         }
@@ -152,7 +165,7 @@ namespace Madara.Service.Handlers
         // ── POST /api/v1/items ───────────────────────────────────────────────
         public static object Create(RequestContext rc)
         {
-            var info = rc.Auth("preparer", "owner");
+            var info = rc.Auth();
             var req = rc.Required<CreateItemRequest>();
             string code = req.Code?.Trim(), name = req.Name?.Trim();
             if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(name)) throw new HttpException(400, "code and name required");
@@ -161,6 +174,9 @@ namespace Madara.Service.Handlers
 
             using (var conn = Db.Open())
             {
+                bool chosen = StockAccess.Allowed(conn, info.UserId, info.Role);
+                if (!chosen && (info.Role != "preparer" || req.Details != null)) throw new HttpException(403, "forbidden");
+                if (req.Details != null) Validate(req.Details);
                 long id = 0;
                 Db.WithImmediate(conn, () =>
                 {
@@ -180,10 +196,119 @@ namespace Madara.Service.Handlers
                     if (req.AllowedDiscountBps > 0)
                         conn.Exec(@"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,allowed_discount_pct,created_by)
                                     VALUES(@i,0,0,0,@d,@u)", ("@i", id), ("@d", req.AllowedDiscountBps), ("@u", info.UserId));
-                    Audit.Write(conn, info.UserId, "item_create", "item", id, after: new { code, name });
+                    if (req.Details != null) Apply(conn, (int)id, req.Details, info.UserId);
+                    Audit.Write(conn, info.UserId, "item_create", "item", id, after: req.Details == null ? (object)new { code, name } : Load(conn, (int)id));
                 });
                 return new { id, code, name };
             }
+        }
+
+        // ── GET /api/v1/items/{id}/details ───────────────────────────────────
+        /// <summary>Everything the edit form shows. Owner and chosen staff, as it holds the cost.</summary>
+        public static object Details(RequestContext rc)
+        {
+            var info = rc.Auth();
+            using (var conn = Db.Open())
+            {
+                StockAccess.Demand(conn, info);
+                return Load(conn, rc.RouteId());
+            }
+        }
+
+        // ── PUT /api/v1/items/{id} ───────────────────────────────────────────
+        public static object Update(RequestContext rc)
+        {
+            var info = rc.Auth();
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                StockAccess.Demand(conn, info);
+                var req = rc.Required<UpdateItemRequest>();
+                Validate(req);
+                ItemDetailDto after = null;
+                Db.WithImmediate(conn, () =>
+                {
+                    var before = Load(conn, id);
+                    Apply(conn, id, req, info.UserId);
+                    after = Load(conn, id);
+                    Audit.Write(conn, info.UserId, "item_update", "item", id, before, after);
+                });
+                return after;
+            }
+        }
+
+        private static ItemDetailDto Load(SQLiteConnection conn, int id)
+        {
+            var item = conn.Rows(@"
+                SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer, i.rack_location, i.unit_name, i.pack_size,
+                       i.min_stock, i.max_stock, i.expiry_notice_days, i.is_non_returnable, i.active,
+                       ip.allowed_discount_pct, ip.selling_price_cents, ip.wholesale_price_cents, ip.cost_cents
+                FROM items i LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id)
+                WHERE i.id=@id",
+                r => new ItemDetailDto
+                {
+                    Id = r.Int(0), Code = r.Str(1), Name = r.Str(2), GenericName = r.Str(3), Manufacturer = r.Str(4),
+                    RackLocation = r.Str(5), UnitName = r.Str(6), PackSize = r.Int(7), MinStock = r.Int(8), MaxStock = r.Int(9),
+                    ExpiryNoticeDays = r.Int(10), IsNonReturnable = r.Int(11) == 1, Active = r.Int(12) == 1,
+                    AllowedDiscountBps = r.Int(13), SellingPriceCents = r.Num(14), WholesalePriceCents = r.Num(15), CostCents = r.Num(16)
+                }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "item not found");
+            item.Barcodes = conn.Rows("SELECT barcode FROM item_barcodes WHERE item_id=@id ORDER BY id", r => r.Str(0), ("@id", id));
+            return item;
+        }
+
+        private static void Validate(UpdateItemRequest req)
+        {
+            if (req.Name != null && req.Name.Trim().Length == 0) throw new HttpException(400, "name required");
+            if (req.PackSize < 1) throw new HttpException(400, "pack size must be 1 or more");
+            if (req.MinStock < 0 || req.MaxStock < 0 || req.ExpiryNoticeDays < 0 || req.ExpiryNoticeDays > 3650)
+                throw new HttpException(400, "stock levels and notice days cannot be negative");
+            if (req.AllowedDiscountBps < 0 || req.AllowedDiscountBps > 10000) throw new HttpException(400, "discount must be 0 to 100%");
+            if (req.SellingPriceCents < 0 || req.WholesalePriceCents < 0 || req.CostCents < 0)
+                throw new HttpException(400, "prices cannot be negative");
+        }
+
+        /// <summary>Saves the given fields. Runs inside the caller's BEGIN IMMEDIATE.</summary>
+        private static void Apply(SQLiteConnection conn, int id, UpdateItemRequest req, int userId)
+        {
+            string Text(string value) => value?.Trim();
+            int? Flag(bool? value) => value.HasValue ? (value.Value ? 1 : 0) : (int?)null;
+
+            // for the optional text fields an empty string clears; a null leaves them alone
+            conn.Exec(@"UPDATE items SET name=COALESCE(@n,name), generic_name=COALESCE(@g,generic_name),
+                          manufacturer=COALESCE(@m,manufacturer), rack_location=COALESCE(@r,rack_location),
+                          unit_name=COALESCE(NULLIF(@u,''),unit_name), pack_size=COALESCE(@p,pack_size),
+                          min_stock=COALESCE(@min,min_stock), max_stock=COALESCE(@max,max_stock),
+                          expiry_notice_days=COALESCE(@e,expiry_notice_days), is_non_returnable=COALESCE(@nr,is_non_returnable),
+                          active=COALESCE(@a,active), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                        WHERE id=@id",
+                ("@n", Text(req.Name)), ("@g", Text(req.GenericName)), ("@m", Text(req.Manufacturer)), ("@r", Text(req.RackLocation)),
+                ("@u", Text(req.UnitName)), ("@p", req.PackSize), ("@min", req.MinStock), ("@max", req.MaxStock),
+                ("@e", req.ExpiryNoticeDays), ("@nr", Flag(req.IsNonReturnable)), ("@a", Flag(req.Active)), ("@id", id));
+
+            if (req.Barcodes != null)
+            {
+                var barcodes = req.Barcodes.Select(Text).Where(b => !string.IsNullOrEmpty(b)).Distinct().ToList();
+                conn.Exec("DELETE FROM item_barcodes WHERE item_id=@i", ("@i", id));
+                foreach (var barcode in barcodes)
+                {
+                    if (conn.Scalar("SELECT item_id FROM item_barcodes WHERE barcode=@b", ("@b", barcode)) != null)
+                        throw new HttpException(409, $"barcode {barcode} is already used by another item", "barcode_used");
+                    conn.Exec("INSERT INTO item_barcodes(item_id,barcode) VALUES(@i,@b)", ("@i", id), ("@b", barcode));
+                }
+            }
+
+            var now = Load(conn, id);
+            long selling = req.SellingPriceCents ?? now.SellingPriceCents, wholesale = req.WholesalePriceCents ?? now.WholesalePriceCents;
+            long cost = req.CostCents ?? now.CostCents;
+            int discount = req.AllowedDiscountBps ?? now.AllowedDiscountBps;
+            if (selling == now.SellingPriceCents && wholesale == now.WholesalePriceCents && cost == now.CostCents
+                && discount == now.AllowedDiscountBps) return;
+            if (selling == 0 && now.SellingPriceCents != 0) throw new HttpException(400, "selling price must be above zero");
+
+            // prices are never overwritten: the latest row is the current one and the older rows are the history
+            conn.Exec(@"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,margin_pct,allowed_discount_pct,created_by)
+                        VALUES(@i,@c,@s,@w,COALESCE((SELECT margin_pct FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1),0),@d,@u)",
+                ("@i", id), ("@c", cost), ("@s", selling), ("@w", wholesale), ("@d", discount), ("@u", userId));
         }
 
         // ── suppliers ────────────────────────────────────────────────────────

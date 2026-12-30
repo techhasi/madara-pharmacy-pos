@@ -19,26 +19,30 @@ namespace Madara.Client.Views
         internal readonly ListView List;
         internal readonly Label Range;
         internal readonly FilterBar Filters;
-        private readonly Button _previous, _next;
+        private readonly Button _previous, _next, _inactive;
         private readonly bool _cost;
         private readonly Timer _debounce = new Timer { Interval = 250 };
         private int _offset, _total, _loadNo;
 
         public ItemsView(Api api) : base(api)
         {
-            _cost = api.Role == "owner";
+            _cost = api.CanManageStock;
             var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Stock:60:r", "Free:55:r", "Min:55:r", "Expiry:108", "State:85" };
             if (_cost) columns.Insert(4, "Cost:80:r");
             List = Make.Grid(columns.ToArray());
             Search = Make.Box(200, () => Reload());
             Range = Make.Label("");
             Filters = new FilterBar(Reload, ("", "All"), ("low", "Low stock"), ("out", "Out of stock"), ("expiring", "Expiring"), ("expired", "Expired"));
+            if (api.CanManageStock) Filters.Controls.Add(_inactive = Make.Button("Inactive", () => { Filters.Current = "inactive"; _inactive.Invalidate(); Reload(); }));
+            if (_inactive != null) _inactive.Margin = new System.Windows.Forms.Padding(4, 2, 2, 2);      // as the other filter buttons
             _previous = Make.Button("Previous", () => { _offset = Math.Max(0, _offset - PageSize); Run(LoadData); });
             _next = Make.Button("Next", () => { _offset += PageSize; Run(LoadData); });
 
             var top = Make.Row(DockStyle.Top, Make.Field("Search", Search, 260));
-            if (api.Role == "owner" || api.Role == "preparer")
+            if (api.CanManageStock || api.Role == "preparer")
                 top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
+            if (api.CanManageStock)
+                top.Controls.Add(Make.Button("Edit", () => Run(Edit)));
             top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
             top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
 
@@ -84,6 +88,12 @@ namespace Madara.Client.Views
             if (no != _loadNo) return;          // a newer search has overtaken this one
 
             _total = r.Total;
+            if (_inactive != null)
+            {
+                _inactive.Text = $"Inactive  {r.Counts.Inactive}";
+                ((FlatButton)_inactive).Kind = Filters.Current == "inactive" ? ButtonKind.Primary : ButtonKind.Secondary;
+                _inactive.Invalidate();
+            }
             Filters.Counts(r.Counts.All, r.Counts.Low, r.Counts.Out, r.Counts.Expiring, r.Counts.Expired);
             List.Items.Clear();
             foreach (var i in r.Items)
@@ -104,13 +114,36 @@ namespace Madara.Client.Views
 
         internal async Task Add()
         {
-            var code = await GrnView.CreateItem(Api);
+            string code;
+            if (Api.CanManageStock)
+            {
+                using (var form = new ProductForm(Api, null))
+                {
+                    await ProductForm.Open(form);
+                    code = form.Saved ? form.SavedCode : null;
+                }
+            }
+            else code = await GrnView.CreateItem(Api);
             if (code == null) return;
             Say($"Item {code} created.");
             Search.Text = code;
             _debounce.Stop();
             Filters.Current = "";
             _offset = 0;
+            await LoadData();
+        }
+
+        internal async Task Edit()
+        {
+            var item = List.Selected<ItemRow>();
+            if (item == null) { Ui.Info("Select a product first."); return; }
+            var detail = await Api.Get<ItemDetailDto>($"items/{item.Id}/details");
+            using (var form = new ProductForm(Api, detail))
+            {
+                await ProductForm.Open(form);
+                if (!form.Saved) return;
+            }
+            Say($"{item.Code} saved.");
             await LoadData();
         }
 

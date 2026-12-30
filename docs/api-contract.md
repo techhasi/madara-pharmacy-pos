@@ -32,7 +32,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Role: assistant | preparer | cashier | pharmacist | owner
 - Query: `q: string (code|barcode|name|generic), limit: int=25, offset: int=0, include_cost: bool=false`
 - Response 200: `{ total: int, items: [{ id, code, name, generic_name, manufacturer, rack_location, pack_size, unit_name, is_schedule3, selling_price_cents, wholesale_price_cents, on_hand_qty, nearest_expiry: string|null, cost_cents?: int }] }`
-- `cost_cents` is included only when `include_cost=true` AND role in (cashier, pharmacist, owner). Assistants always get it stripped (role enforcement).
+- `cost_cents` is included only when `include_cost=true` AND the caller is the owner or chosen staff.
 - Errors: 400, 401, 403.
 
 ### GET /items/{id}
@@ -44,7 +44,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Role: assistant | preparer | cashier | pharmacist | owner
 - Query: `include_expired: bool=false`
 - Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, cost_cents?: int }] }`
-- `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` hidden for assistant.
+- `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` only for the owner and chosen staff. `include_empty=true` also lists batches with nothing left.
 - Errors: 401, 403, 404.
 
 ---
@@ -237,7 +237,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 Where this section differs from the text above, this section is what the service does.
 
 - `GET /items/search` also returns `barcode_item_id` (set when `q` is a barcode) and `available_qty` per item.
-  `cost_cents` is only ever sent to cashier and owner.
+  `cost_cents` is only ever sent to the owner and chosen staff (users with `can_manage_stock`).
 - `POST /items` (preparer, owner): `{ code, name, generic_name?, unit_name?, pack_size?, barcode?, is_schedule3?, is_non_returnable?, allowed_discount_bps? }`
 - `GET /suppliers`, `POST /suppliers` (preparer, owner): `{ name, phone?, address? }`
 - `GET /slips?slip_no=SL000001` (cashier, owner). Slip lines include `name`, `batch_no`, `expiry_date`.
@@ -342,3 +342,23 @@ With `format=pivot`: `{ "from", "to", "group", "total", "columns": [start], "row
 ### GET /reports/medicines/filters
 
 Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks": [..] }`, inactive suppliers included.
+
+### Product edit, stock adjustment, chosen staff, expiry bands
+
+"Chosen" means the owner or a user with `can_manage_stock`; anyone else gets 403.
+
+- `POST /users`, `PATCH /users/{id}` (owner) accept `can_manage_stock` (bool). Users and the login response return it.
+- `GET /items/{id}/details` (chosen): `{ id, code, name, generic_name, manufacturer, rack_location, unit_name, pack_size, min_stock,
+  max_stock, expiry_notice_days, is_non_returnable, active, allowed_discount_bps, selling_price_cents, wholesale_price_cents,
+  cost_cents, barcodes: [] }`
+- `PUT /items/{id}` (chosen): any of the fields above except `id` and `code`; a field left out is unchanged, `barcodes` replaces the
+  list. A price or discount change adds an `item_prices` row. 409 `barcode_used`. Returns the details; audited before and after.
+- `POST /items` is also open to chosen staff, and takes `details` (the PUT body, chosen only) to save everything at once.
+- `GET /items` is also open to chosen staff; `filter=inactive` lists inactive items and `counts.inactive` counts them.
+- `POST /stock-adjustments` (chosen): `{ lines: [{ batch_id, counted_qty | qty_change, expected_qty?, reason, note? }] }`,
+  reason `counted|damaged|expired|recalled|other`. All lines or none. 409 `below_reserved`, 409 `stock_changed` (the batch no
+  longer holds `expected_qty`). 201 `{ adjustments: [...] }`.
+- `GET /stock-adjustments?limit=50` (chosen): newest first, `{ adjustments: [{ id, item_id, code, name, batch_id, batch_no,
+  expiry_date, qty_before, qty_after, qty_change, reason, note, user, adjusted_at }] }`
+- `GET /reports/expiring-batches?band=N`: N is one of the `expiry_alert_bands` setting figures and selects the batches after the
+  band below it. The response adds `band` to each batch and `bands: [{ days, from, count }]`.

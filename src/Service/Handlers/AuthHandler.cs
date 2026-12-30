@@ -24,7 +24,7 @@ namespace Madara.Service.Handlers
                 return new LoginResponse
                 {
                     Token = token,
-                    User = new UserDto { Id = user.Id, Username = user.Username, DisplayName = user.DisplayName, Role = user.Role, Active = true },
+                    User = new UserDto { Id = user.Id, Username = user.Username, DisplayName = user.DisplayName, Role = user.Role, Active = true, CanManageStock = StockAccess.Allowed(conn, user.Id, user.Role) },
                     ShiftId = shiftId,
                     ExpiresAt = DateTime.UtcNow.AddHours(12).ToString("o")
                 };

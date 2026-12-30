@@ -140,6 +140,7 @@ namespace Madara.Service
                     }
                 }
                 if (conn.Long("PRAGMA user_version") < 2) UpgradeToVersion2(conn);
+                if (conn.Long("PRAGMA user_version") < 3) UpgradeToVersion3(conn);
                 SeedSettings(conn);
             }
         }
@@ -155,6 +156,30 @@ namespace Madara.Service
                 conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_shift_order ON bills(shift_id, order_no)");
                 conn.Exec("DELETE FROM settings WHERE key='require_rx_for_schedule3'");
                 conn.Exec("PRAGMA user_version = 2");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>The "chosen staff" flag on users and the stock adjustment record.</summary>
+        private static void UpgradeToVersion3(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                if (conn.Long("SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='can_manage_stock'") == 0)
+                    conn.Exec("ALTER TABLE users ADD COLUMN can_manage_stock INTEGER NOT NULL DEFAULT 0 CHECK (can_manage_stock IN (0,1))");
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS stock_adjustments (
+                    id          INTEGER PRIMARY KEY,
+                    batch_id    INTEGER NOT NULL REFERENCES batches(id),
+                    item_id     INTEGER NOT NULL REFERENCES items(id),
+                    qty_before  INTEGER NOT NULL,
+                    qty_after   INTEGER NOT NULL CHECK (qty_after >= 0),
+                    qty_change  INTEGER NOT NULL,
+                    reason      TEXT    NOT NULL CHECK (reason IN ('counted','damaged','expired','recalled','other')),
+                    note        TEXT,
+                    adjusted_by INTEGER NOT NULL REFERENCES users(id),
+                    adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))");
+                conn.Exec("CREATE INDEX IF NOT EXISTS idx_stock_adjustments_batch ON stock_adjustments(batch_id)");
+                conn.Exec("PRAGMA user_version = 3");
                 tx.Commit();
             }
         }
@@ -216,6 +241,7 @@ namespace Madara.Service
             {
                 ("slip_expiry_minutes", "30"),
                 ("expiry_alert_days", "30"),
+                ("expiry_alert_bands", "30,60,90,185,365"),
                 ("shop_name", "Madara Pharmacy"),
                 ("shop_address", ""),
                 ("shop_phone", ""),

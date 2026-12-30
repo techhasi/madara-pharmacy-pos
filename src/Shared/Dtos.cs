@@ -6,7 +6,7 @@ namespace Madara.Shared
     // ── Auth ──────────────────────────────────────────────────────────────────
     public class LoginRequest  { public string Username; public string Pin; public string Station; }
     public class LoginResponse { public string Token; public UserDto User; [JsonProperty("shift_id")] public int? ShiftId; [JsonProperty("expires_at")] public string ExpiresAt; }
-    public class UserDto       { public int Id; public string Username; [JsonProperty("display_name")] public string DisplayName; public string Role; public bool Active; [JsonProperty("created_at")] public string CreatedAt; }
+    public class UserDto       { public int Id; public string Username; [JsonProperty("display_name")] public string DisplayName; public string Role; public bool Active; [JsonProperty("created_at")] public string CreatedAt; [JsonProperty("can_manage_stock")] public bool CanManageStock; }
 
     // ── Items ────────────────────────────────────────────────────────────────
     public class ItemSearchResponse { public int Total; public List<ItemDto> Items = new List<ItemDto>(); [JsonProperty("barcode_item_id")] public int? BarcodeItemId; }
@@ -38,7 +38,7 @@ namespace Madara.Shared
         [JsonProperty("expired_qty")] public int ExpiredQty;
         [JsonProperty("expiring_qty")] public int ExpiringQty;
     }
-    public class ItemCounts { public int All; public int Low; public int Out; public int Expiring; public int Expired; }
+    public class ItemCounts { public int All; public int Low; public int Out; public int Expiring; public int Expired; public int Inactive; }
     public class ItemListResponse { public int Total; public ItemCounts Counts = new ItemCounts(); public List<ItemRow> Items = new List<ItemRow>(); }
 
     // ── Bill list and dashboard ──────────────────────────────────────────────
@@ -136,9 +136,11 @@ namespace Madara.Shared
         [JsonProperty("unit_name")] public string UnitName; [JsonProperty("pack_size")] public int PackSize; public string Barcode;
         [JsonProperty("is_schedule3")] public bool IsSchedule3; [JsonProperty("is_non_returnable")] public bool IsNonReturnable;
         [JsonProperty("allowed_discount_bps")] public int AllowedDiscountBps;
+        /// <summary>The rest of the edit form, saved with the new item. Owner and chosen staff only.</summary>
+        public UpdateItemRequest Details;
     }
     public class CreateSupplierRequest { public string Name; public string Phone; public string Address; }
-    public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; }
+    public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; [JsonProperty("can_manage_stock")] public bool? CanManageStock; }
     public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; }
 
     // ── Prescriptions ────────────────────────────────────────────────────────
@@ -248,4 +250,58 @@ namespace Madara.Shared
         public List<string> Racks = new List<string>();
     }
     public class SupplierChoice { public int Id; public string Name; }
+
+    // ── Product edit ─────────────────────────────────────────────────────────
+    public class ItemDetailDto
+    {
+        public int Id; public string Code; public string Name; [JsonProperty("generic_name")] public string GenericName;
+        public string Manufacturer; [JsonProperty("rack_location")] public string RackLocation;
+        [JsonProperty("unit_name")] public string UnitName; [JsonProperty("pack_size")] public int PackSize;
+        [JsonProperty("min_stock")] public int MinStock; [JsonProperty("max_stock")] public int MaxStock;
+        [JsonProperty("expiry_notice_days")] public int ExpiryNoticeDays;
+        [JsonProperty("is_non_returnable")] public bool IsNonReturnable; public bool Active;
+        [JsonProperty("allowed_discount_bps")] public int AllowedDiscountBps;
+        [JsonProperty("selling_price_cents")] public long SellingPriceCents;
+        [JsonProperty("wholesale_price_cents")] public long WholesalePriceCents;
+        [JsonProperty("cost_cents")] public long CostCents;
+        public List<string> Barcodes = new List<string>();
+    }
+    /// <summary>A field left null is not changed. An empty barcode list removes them all.</summary>
+    public class UpdateItemRequest
+    {
+        public string Name; [JsonProperty("generic_name")] public string GenericName;
+        public string Manufacturer; [JsonProperty("rack_location")] public string RackLocation;
+        [JsonProperty("unit_name")] public string UnitName; [JsonProperty("pack_size")] public int? PackSize;
+        [JsonProperty("min_stock")] public int? MinStock; [JsonProperty("max_stock")] public int? MaxStock;
+        [JsonProperty("expiry_notice_days")] public int? ExpiryNoticeDays;
+        [JsonProperty("is_non_returnable")] public bool? IsNonReturnable; public bool? Active;
+        [JsonProperty("allowed_discount_bps")] public int? AllowedDiscountBps;
+        [JsonProperty("selling_price_cents")] public long? SellingPriceCents;
+        [JsonProperty("wholesale_price_cents")] public long? WholesalePriceCents;
+        [JsonProperty("cost_cents")] public long? CostCents;
+        public List<string> Barcodes;
+    }
+
+    // ── Stock adjustment ─────────────────────────────────────────────────────
+    public class StockAdjustmentRequest { public List<StockAdjustmentLine> Lines = new List<StockAdjustmentLine>(); }
+    /// <summary>Give the counted quantity or the change, not both.</summary>
+    public class StockAdjustmentLine
+    {
+        [JsonProperty("batch_id")] public int BatchId;
+        [JsonProperty("counted_qty")] public int? CountedQty;
+        [JsonProperty("qty_change")] public int? QtyChange;
+        /// <summary>What the screen showed; the line is refused if the batch has changed since.</summary>
+        [JsonProperty("expected_qty")] public int? ExpectedQty;
+        public string Reason; public string Note;
+    }
+    public class StockAdjustmentRow
+    {
+        public int Id; [JsonProperty("item_id")] public int ItemId; public string Code; public string Name;
+        [JsonProperty("batch_id")] public int BatchId; [JsonProperty("batch_no")] public string BatchNo;
+        [JsonProperty("expiry_date")] public string ExpiryDate;
+        [JsonProperty("qty_before")] public int QtyBefore; [JsonProperty("qty_after")] public int QtyAfter;
+        [JsonProperty("qty_change")] public int QtyChange; public string Reason; public string Note;
+        public string User; [JsonProperty("adjusted_at")] public string AdjustedAt;
+    }
+    public class StockAdjustmentList { public List<StockAdjustmentRow> Adjustments = new List<StockAdjustmentRow>(); }
 }

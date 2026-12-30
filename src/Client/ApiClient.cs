@@ -50,6 +50,8 @@ namespace Madara.Client
         public Uri BaseAddress => _http.BaseAddress;
         public string Role { get; private set; }
         public string DisplayName { get; private set; }
+        /// <summary>Owner or chosen staff: may edit products, adjust stock and see cost. The service checks it again.</summary>
+        public bool CanManageStock { get; private set; }
 
         public Api(string serverUrl, string station)
         {
@@ -65,6 +67,7 @@ namespace Madara.Client
             _http.DefaultRequestHeaders.Add("Authorization", "Bearer " + login.Token);
             Role = login.User.Role;
             DisplayName = login.User.DisplayName;
+            CanManageStock = login.User.CanManageStock;
         }
 
         public async Task Logout()

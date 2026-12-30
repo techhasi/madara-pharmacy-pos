@@ -143,7 +143,7 @@ PowerShell scripts instead of an MSI, and updates are copied by hand. Is an MSI 
 **OQ-30 — What counts as low or out of stock**
 Out = no unexpired units. Low = the item has a minimum level and unexpired units are at or below it.
 Items with no minimum level are never "low", so the levels must be imported or entered. Is this right?
-There is no screen yet to change an item's minimum level.
+The owner and chosen staff change an item's minimum level in Products > Edit.
 
 **OQ-31 — Dashboard figures and reprints**
 "Sales today" matches the daily report (cancelled bills included, returns shown separately); top sellers
@@ -204,3 +204,18 @@ lists in Settings > Labels, but "Patient:", "Invoice", "for N days", the dose un
 **OQ-44 — Shop details on labels**
 Labels print the shop name and telephone from Settings > Receipt. The telephone is blank until the owner
 enters it (the old system's invoice shows 037-2281340).
+
+**OQ-45 - Chosen staff (built 2026-12-30)**
+The owner ticks "Edits products, adjusts stock, sees cost" in Users. The brief says two people; no limit is enforced,
+and any role may be chosen. Cost is now hidden from cashiers who are not chosen (and from unchosen preparers and
+pharmacists, as before). Preparers may still add items and receive goods, so they type costs from supplier invoices.
+Should adding items and receiving goods also be limited to chosen staff?
+
+**OQ-46 - Stock adjustment rules (to confirm)**
+Reasons are counted, damaged, expired, recalled and other (note required). Damaged, expired and recalled can only
+take stock off. Units held by unpaid slips cannot be taken off. There is no approval step and no value limit.
+Items that are inactive must be made active again before their stock can be adjusted.
+
+**OQ-47 - Item fields not yet used elsewhere**
+Each item's "expiry notice days" and maximum stock are saved but not used: the expiry alerts use the shop setting
+and bands. Should a per-item notice period override them? Selling below cost is not blocked. Should it be?

@@ -13,6 +13,7 @@ namespace Madara.Service.Handlers
         {
             { "slip_expiry_minutes", @"^([1-9]\d{0,3})$" },
             { "expiry_alert_days", @"^([1-9]\d{0,3})$" },
+            { "expiry_alert_bands", @"^[1-9]\d{0,3}(,[1-9]\d{0,3}){0,7}$" },
             { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },
             { "assistant_can_create_credit_notes", "^[01]$" },
             { "backup_rclone_remote", @"^$|^[A-Za-z0-9_][A-Za-z0-9_-]*:[A-Za-z0-9_./ -]*$" },
