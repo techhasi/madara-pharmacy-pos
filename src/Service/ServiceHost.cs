@@ -10,6 +10,8 @@ namespace Madara.Service
     {
         private HttpServer _server;
         private Timer _expiry, _purge, _backup;
+        private FileStream _lock;
+        private Backup _backups;
 
         public static string DefaultDataDir => Environment.GetEnvironmentVariable("MADARA_DATA") ?? ProgramDataDir;
 
@@ -25,11 +27,20 @@ namespace Madara.Service
             Db.Init(Path.Combine(dataDir, "madara.db"));
         }
 
+        /// <summary>Held while the service runs, so --restore and --migrate cannot work underneath it.</summary>
+        public static FileStream LockData(string dataDir)
+        {
+            Directory.CreateDirectory(dataDir);
+            try { return new FileStream(Path.Combine(dataDir, "service.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) { throw new InvalidOperationException("The Madara service is running on this data folder. Stop it first."); }
+        }
+
         public void Start(string dataDir, string prefix, bool workers = true)
         {
+            _lock = LockData(dataDir);
             OpenData(dataDir);
             Logger.ToFile(Path.Combine(dataDir, "service.log"));
-            Backup.Current = new Backup(dataDir);
+            Backup.Current = _backups = new Backup(dataDir);
 
             _server = new HttpServer(prefix, BuildRoutes());
             _server.Start();
@@ -58,6 +69,9 @@ namespace Madara.Service
             _purge?.Dispose();
             _backup?.Dispose();
             _server?.Stop();
+            _server = null;
+            _backups?.Pending.Wait(TimeSpan.FromSeconds(20));    // a backup started by the last shift close
+            _lock?.Dispose();
         }
 
         private static Router BuildRoutes()

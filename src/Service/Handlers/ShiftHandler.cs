@@ -105,6 +105,8 @@ namespace Madara.Service.Handlers
                         closed_at = conn.Text("SELECT closed_at FROM shifts WHERE id=@id", ("@id", id))
                     };
                 });
+                // the day's takings are complete once nobody has a shift open
+                if (conn.Long("SELECT COUNT(*) FROM shifts WHERE closed_at IS NULL") == 0) Backup.Current?.RunInBackground();
                 return result;
             }
         }

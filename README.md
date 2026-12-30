@@ -1,7 +1,7 @@
 # Madara Pharmacy POS
 
 Counter-to-dispense point of sale: slip, payment, dispensing, stock, shifts, prescriptions,
-returns, expiry alerts, backup. Release 1 acceptance criteria are in `docs/specs/release1.md`.
+returns, expiry alerts, reports, dosage labels, encrypted backup. Release 1 acceptance criteria are in `docs/specs/release1.md`.
 
 | Part | What it is |
 |---|---|
@@ -9,7 +9,8 @@ returns, expiry alerts, backup. Release 1 acceptance criteria are in `docs/specs
 | `src/Client` | WinForms program on every PC; screens depend on the signed-in role (the owner starts on a dashboard) |
 | `src/Shared` | Messages, money and barcode code used by both |
 | `src/Tests` | Service, screen and speed tests |
-| `infra/installer` | Install scripts (not yet run) |
+| `infra/installer`, `infra/backup` | Install, update and restore scripts (not yet run) |
+| `docs/staff-guide.md`, `docs/runbooks` | Staff guide; backup/restore and update steps |
 
 ## Build and test
 
@@ -53,16 +54,17 @@ nimal 6666, kumari 7777, sanduni 8888. The six unpaid slips stay open for 12 hou
 3. Every PC: copy the Client build folder. At first login enter `http://<main-pc>:5100` and a station name.
 4. Set the default Windows printer to the 80 mm receipt printer. Barcode scanners must send Enter.
 
-## Backup and the data key
+## Backup, restore and updates
 
-- The service backs up at 01:30 to `%ProgramData%\MadaraPOS\backups` and keeps 14.
-- Off-site upload needs [rclone](https://rclone.org): configure a remote, put `rclone.exe` on the PATH
-  (or set `MADARA_RCLONE`), set `RCLONE_CONFIG` so the service account can read it, and set
-  `backup_rclone_remote` in Settings.
+- Encrypted backups go to `%ProgramData%\MadaraPOS\backups` nightly at 01:30 (or at the next start), hourly
+  during opening hours and when the last shift closes; the last 14 days are kept.
+- Set the Google Drive and second-PC folders in Settings > Backup.
 - **Run `MadaraService.exe --export-key <file>` once and keep the file and passphrase away from the PC.**
-  Patient names in a backup cannot be read on a new PC without it (`--import-key`).
+  Without it no backup can be opened on another PC.
+- Restore: `infra\backup\restore.ps1`, see `docs/runbooks/restore.md`.
+- Update: `infra\installer\update.ps1` then `update-client.ps1`, see `docs/runbooks/update.md`.
 
 ## Not verified
 
 Windows 8.1, 32-bit PCs, a real receipt printer and barcode scanner, installing as a Windows service,
-use across a LAN, and the Google Drive upload. LAN traffic is plain HTTP (OQ-22).
+use across a LAN, the update and restore scripts, the Google Drive upload and the second-PC copy. LAN traffic is plain HTTP (OQ-22).

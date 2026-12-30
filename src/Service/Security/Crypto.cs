@@ -63,6 +63,10 @@ namespace Madara.Service
         public static string Decrypt(byte[] blob)
             => blob == null ? null : Encoding.UTF8.GetString(Open(blob, _encKey, _macKey));
 
+        /// <summary>Same key and format as the _enc columns, for backup files.</summary>
+        public static byte[] EncryptBytes(byte[] plain) => Seal(plain, _encKey, _macKey);
+        public static byte[] DecryptBytes(byte[] blob) => Open(blob, _encKey, _macKey);
+
         // ── key backup: the DPAPI file is useless on a reinstalled PC, so export under a passphrase ──
         public static void ExportKey(string file, string passphrase)
         {

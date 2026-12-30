@@ -255,7 +255,9 @@ Where this section differs from the text above, this section is what the service
   A single bill also returns `shop` with the four fields above.
 - `GET /labels/settings` (assistant, preparer, pharmacist, owner): `{ settings: { label_frequencies, ... } }`, only the
   `label_*` phrase lists, one phrase per line. Label contents, including the patient name, are never sent to the service.
-- `GET /backup/status` (any signed-in user), `POST /backup/run` (owner).
+- `GET /backup/status` (any signed-in user): `{ state, last_run, uploaded, targets }`, where `targets` has
+  `local`, and `drive`, `second`, `rclone` when configured, each `{ state, last_success }`.
+- `POST /backup/run` (owner): the full status, with the file path and error texts.
   `GET /reports/daily-summary` also returns `backup_status`.
 - `GET /items?filter=all|low|out|expiring|expired&q=&limit=50&offset=` (preparer, pharmacist, owner):
   `{ total, counts: { all, low, out, expiring, expired }, items: [ item + min_stock, expired_qty, expiring_qty ] }`

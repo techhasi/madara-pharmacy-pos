@@ -251,6 +251,10 @@ namespace Madara.Service
                 ("max_discount_pct_bps", "500"),            // used when an item has no own limit
                 ("assistant_can_create_credit_notes", "0"),
                 ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)
+                ("backup_drive_folder", ""),                // a folder the Google Drive program syncs
+                ("backup_second_folder", ""),               // e.g. \\\\PC2\\MadaraBackup
+                ("backup_keep_days", "14"),
+                ("backup_hours", Backup.DefaultHours),      // hourly backups between these times (OQ-48)
                 // dosage labels; lists hold one phrase per line and the owner may change or translate them
                 ("label_frequencies", Lines("once daily", "twice daily", "3 times daily", "4 times daily", "every 4 hours",
                     "every 6 hours", "every 8 hours", "every 12 hours", "at night", "when needed")),

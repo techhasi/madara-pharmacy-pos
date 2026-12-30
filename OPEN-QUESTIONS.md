@@ -36,9 +36,8 @@ Prompt: 5% for best customers. Exact eligibility criteria unknown.
 Not confirmed. Some pharmacies use cheque + bank transfer per batch.
 *Assumed: record payment method per bill as free text; full AP (accounts payable) reconciliation in Release 2.*
 
-**OQ-07 — Prescription register: Schedule III scope**
-Which drugs are Schedule III in this shop? NMRA maintains the list.
-*Assumed: pharmacist marks items as "Schedule III requires register" in item master.*
+**OQ-07 — Prescription register: Schedule III scope (replaced by OQ-36, 2026-12-30)**
+The system no longer asks for prescriptions, so no list of Schedule III drugs is needed for selling.
 
 **OQ-08 — Pharmacist counter access**
 Prompt: "ask whether the pharmacist sees purchase history at the counter".
@@ -98,10 +97,14 @@ Owner may upgrade to i3 8th gen, 8 GB, SSD. Current unknown.
 LAN layout (switch, IP range) unknown.
 *Assumed: single switch, all PCs on 192.168.1.x/24. Service address is configurable via client config file.*
 
-**OQ-20 — Google Drive backup credentials**
-Whose Google account? Automated or manual upload?
-*Assumed: service account with rclone; OAuth token stored securely on main PC. Confirm account ownership.*
-Built: nightly local backup plus optional rclone upload. No account is configured yet.
+**OQ-20 — Google Drive backup**
+Whose Google account? Which program syncs it on the main PC?
+Built: the encrypted backup is copied into a folder that the owner sets (a `yyyy-MM` subfolder each month);
+the Google Drive program must sync that folder. rclone stays as an optional route. No account is set up and
+nothing has been uploaded. **Risk to check first:** current Google Drive for desktop, and current rclone builds,
+may no longer support Windows 8.1. The service runs as Local System, so it cannot use a `G:` or mapped drive.
+
+---
 
 ---
 
@@ -121,8 +124,8 @@ private network, or should HTTPS with a local certificate be set up?
 Cancelling gives the customer a credit note; the shift still expects the cash. A cash refund is
 recorded by the cashier as `paid_out`. Both paid and dispensed bills can be cancelled within 24 h.
 
-**OQ-24 — Selling without an open shift**
-The software warns and allows it. Such cash is in no shift count. Should it be blocked?
+**OQ-24 — Selling without an open shift (answered 2026-12-30)**
+A bill cannot be saved without an open shift. The Cashier menu warns and offers a **Start shift** button.
 
 **OQ-25 — Wholesale bills**
 Not built: only retail bills are accepted, although OQ-11 assumed a wholesale option.
@@ -219,3 +222,13 @@ Items that are inactive must be made active again before their stock can be adju
 **OQ-47 - Item fields not yet used elsewhere**
 Each item's "expiry notice days" and maximum stock are saved but not used: the expiry alerts use the shop setting
 and bands. Should a per-item notice period override them? Selling below cost is not blocked. Should it be?
+
+**OQ-48 — Backup times and how long to keep them**
+Hourly backups run between 07:00 and 22:00 (Settings > Backup); the real opening hours are not known.
+The main PC keeps 14 days with a backup: every copy of the newest two days, the last one of older days.
+Drive and second-PC folders are tidied the same way but no day is ever deleted there, so they grow by about
+one file a day. Is that right?
+
+**OQ-49 — Data key**
+Backups are now wholly encrypted: without the data key (on the main PC, or its exported copy and passphrase)
+none of them can be opened. Who keeps the export and the passphrase, and where?

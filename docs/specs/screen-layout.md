@@ -12,11 +12,12 @@ The old Glenzsoft counter screens set the order of work; the look is our own.
 ## Cashier menu
 - Slips waiting for payment are listed; picking one (or scanning it, F2) loads it. F3 refreshes.
 - Payment tiles for the method, quick cash buttons (Exact, +500, +1000, +5000), F5 saves the bill.
-- Bottom row: opening, paid in/out, summary, count cash, close shift, return, reprint.
+- **Shift actions**: opening, paid in/out, summary, count cash, close shift. Below it: return, reprint.
 - Count cash adds up notes and coins and fills the closing figure; the cashier still confirms it.
 
 ## Menu names
-Sale, Cashier menu, Customer return, Bills / reprint, Products, Purchase / GRN, Expiry notices.
+Sale, Cashier menu, Dispense, Customer return, Bills / reprint, Labels, Products, Purchase / GRN,
+Expiry notices, Prescriptions, Reports, Medicine sales, Users, Settings. The owner also has Dashboard.
 
 ## Not copied
 The tile launcher (the side menu is always visible instead) and anything the new system cannot

@@ -116,6 +116,13 @@ namespace Madara.Tests
             return port;
         }
 
+        /// <summary>Stops the service; <see cref="Restart"/> starts it again.</summary>
+        public void Stop()
+        {
+            _host.Dispose();
+            SQLiteConnection.ClearAllPools();
+        }
+
         /// <summary>Stops the service and starts it again on the same data.</summary>
         public void Restart()
         {

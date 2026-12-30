@@ -95,7 +95,11 @@ namespace Madara.Client.Views
             ("Labels", "label_instructions", "Quick-pick phrases (one per line)"),
             ("Labels", "label_syrup_instructions", "Syrup / liquid template phrases"),
             ("Labels", "label_drops_instructions", "Eye / ear drops template phrases"),
-            ("Backup", "backup_rclone_remote", "Online backup folder (blank = this PC only)"),
+            ("Backup", "backup_drive_folder", "Google Drive folder on the main PC (blank = none)"),
+            ("Backup", "backup_second_folder", "Second PC or disk folder (blank = none)"),
+            ("Backup", "backup_keep_days", "Days of backups kept on the main PC"),
+            ("Backup", "backup_hours", "Hourly backups between (07:00-22:00)"),
+            ("Backup", "backup_rclone_remote", "rclone remote (advanced, blank = none)"),
         };
         private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
 

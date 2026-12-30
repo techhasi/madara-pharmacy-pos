@@ -14,6 +14,8 @@ MadaraService --bootstrap <username> <pin>        create the first owner
 MadaraService --seed-demo [--days 90]             sample data, empty database only
 MadaraService --import [--suppliers f.csv] [--items f.csv] [--batches f.csv]
 MadaraService --backup                            back up the database now
+MadaraService --restore <backupfile>              replace the database from a backup (service stopped)
+MadaraService --migrate                           upgrade the database to this build (service stopped)
 MadaraService --export-key <file>                 save the data key under a passphrase
 MadaraService --import-key <file>                 restore it on a new PC";
 
@@ -30,6 +32,19 @@ MadaraService --import-key <file>                 restore it on a new PC";
                     var status = new Backup(ServiceHost.DefaultDataDir).Run();
                     Console.WriteLine(JsonConvert.SerializeObject(status, Formatting.Indented));
                     return status.State == "ok" ? 0 : 1;
+                case "--restore" when args.Length == 2:
+                    return Offline(() =>
+                    {
+                        string kept = Backup.Restore(ServiceHost.DefaultDataDir, args[1]);
+                        Console.WriteLine("Restored from " + args[1]);
+                        if (kept != null) Console.WriteLine("The previous database is kept as " + kept);
+                    });
+                case "--migrate":
+                    return Offline(() =>
+                    {
+                        using (ServiceHost.LockData(ServiceHost.DefaultDataDir)) ServiceHost.OpenData(ServiceHost.DefaultDataDir);
+                        using (var conn = Db.Open()) Console.WriteLine("Database version " + conn.Long("PRAGMA user_version"));
+                    });
                 case "--export-key" when args.Length == 2:
                     ServiceHost.OpenData(ServiceHost.DefaultDataDir);
                     Crypto.ExportKey(args[1], ReadSecret("Passphrase (8+ characters): "));
@@ -60,6 +75,17 @@ MadaraService --import-key <file>                 restore it on a new PC";
                 Logger.Info("Shutting down");
             }
             return 0;
+        }
+
+        /// <summary>A maintenance command: the reason for a failure and exit code 1, for the scripts.</summary>
+        private static int Offline(Action work)
+        {
+            try { work(); return 0; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Failed: " + ex.Message);
+                return 1;
+            }
         }
 
         private static string Option(string[] args, string name)
