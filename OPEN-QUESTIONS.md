@@ -309,7 +309,7 @@ invoice discount, or bonus units, lower the unit cost?
 Owner answer (2026-12-30), partly: some invoices give a discount on the whole invoice, others bonus units per line. Both
 are recorded. Whether either lowers the unit cost is still open; the rule above stays.
 
-**OQ-71 - Printed retail** Should an item always be sold at the price worked out from the printed retail, or may it
+**OQ-71 - Printed retail (answered, owner 2026-12-30: staff may set a price other than the printed retail; the warning stays)** Should an item always be sold at the price worked out from the printed retail, or may it
 differ (it can be changed, with a warning)? Still open.
 Owner answer (2026-12-30), how it is printed: some medicines carry the retail price per unit and some per pack. Each line
 says which; the item remembers it. Per pack: retail / units in the pack, cut down to the cent. Per unit: as printed.
