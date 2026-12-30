@@ -30,6 +30,7 @@ namespace Madara.Client.Views
             var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Stock:60:r", "Free:55:r", "Min:55:r", "Expiry:108", "State:85" };
             if (_cost) columns.Insert(4, "Cost:80:r");
             List = Make.Grid(columns.ToArray());
+            Theme.StockList(List);
             Search = Make.Box(200, () => Reload());
             Range = Make.Label("");
             Filters = new FilterBar(Reload, ("", "All"), ("low", "Low stock"), ("out", "Out of stock"), ("expiring", "Expiring"), ("expired", "Expired"));
@@ -47,7 +48,9 @@ namespace Madara.Client.Views
             top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
             top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
 
-            Controls.Add(Make.Fill(List));
+            var card = Make.Fill(List);
+            card.Controls.Add(new Legend((Theme.TintRed, "Expired"), (Theme.TintOrange, "Expiring soon"), (Theme.TintViolet, "Low stock"), (Theme.TintGrey, "Out of stock")));
+            Controls.Add(card);
             Controls.Add(Filters);
             Controls.Add(top);
             Controls.Add(Make.Row(DockStyle.Bottom, _previous, _next, Range));
@@ -104,10 +107,10 @@ namespace Madara.Client.Views
                                                i.MinStock == 0 ? "" : i.MinStock.ToString(), i.NearestExpiry, state };
                 if (_cost) cells.Insert(4, i.CostCents == null ? "" : Money.Format(i.CostCents.Value));
                 var row = List.Add(i, cells.ToArray());
-                if (state == "Expired") row.ForeColor = Theme.Danger;
-                else if (state == "Low" || state == "Expiring") row.ForeColor = Theme.Warning;
-                else if (state == "Out") row.ForeColor = Theme.Muted;
+                row.BackColor = state == "Expired" ? Theme.TintRed : state == "Expiring" ? Theme.TintOrange
+                    : state == "Low" ? Theme.TintViolet : state == "Out" ? Theme.TintGrey : Color.Empty;
             }
+            Theme.ApplySort(List);
             Range.Text = _total == 0 ? "No items" : $"{_offset + 1}-{_offset + r.Items.Count} of {_total}";
             _previous.Enabled = _offset > 0;
             _next.Enabled = _offset + r.Items.Count < _total;

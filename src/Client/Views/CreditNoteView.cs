@@ -53,6 +53,7 @@ namespace Madara.Client.Views
             Clear();
             Bill = await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(BillNo.Text.Trim()));
             foreach (var l in Bill.Lines) BillLines.Add(l, l.Name, l.BatchNo, l.Qty, Money.Format(l.UnitPriceCents));
+            Theme.ApplySort(BillLines);
         }
 
         internal Task AddFromBill()
@@ -105,6 +106,7 @@ namespace Madara.Client.Views
         {
             Chosen.Add(new ReturnLine { Name = name, Request = line });
             Returns.Add(line, name, line.Qty, Money.Format(line.UnitPriceCents), line.ReturnStock ? "yes" : "no");
+            Theme.ApplySort(Returns);
             Total.Text = "Credit Rs " + Money.Format(Chosen.Sum(c => c.Request.Qty * c.Request.UnitPriceCents));
         }
 

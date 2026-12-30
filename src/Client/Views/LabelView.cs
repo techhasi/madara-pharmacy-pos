@@ -41,6 +41,7 @@ namespace Madara.Client.Views
             };
             Items.SelectedIndexChanged += (s, e) =>
             {
+                if (Theme.Sorting(Items)) return;
                 var item = Items.Selected<ItemDto>();
                 if (item != null) Editor.Start(item.Name);
             };
@@ -66,6 +67,7 @@ namespace Madara.Client.Views
             if (no != _searchNo) return;        // a newer search has overtaken this one
             Items.Items.Clear();
             foreach (var item in found.Items) Items.Add(item, item.Name);
+            Theme.ApplySort(Items);
         }
     }
 }

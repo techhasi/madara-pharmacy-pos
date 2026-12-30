@@ -319,6 +319,7 @@ namespace Madara.Client.Views
                 row.ForeColor = ReportView.MarginColour(r.MarginBps, r.ProfitCents, Table.ForeColor);
                 if (r.ItemId == _picked) row.Selected = true;
             }
+            Theme.ApplySort(Table);
             Table.EndUpdate();
             _filling = false;
             FitTable();

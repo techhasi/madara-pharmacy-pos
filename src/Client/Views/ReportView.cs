@@ -518,6 +518,7 @@ namespace Madara.Client.Views
             foreach (var row in _rows[tab] = rows.ToList()) table.Add(null, row.Select(v => (object)ReportExport.Text(v)).ToArray());
             for (int i = 0; marks != null && i < marks.Count; i++)
                 table.Items[i].ForeColor = MarginColour(marks[i].MarginBps, marks[i].ProfitCents, table.ForeColor);
+            Theme.ApplySort(table);       // after the marks, which go by the loaded position
             table.EndUpdate();
             Theme.FitColumns(table);
         }

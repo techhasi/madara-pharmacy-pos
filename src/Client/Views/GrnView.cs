@@ -81,6 +81,7 @@ namespace Madara.Client.Views
                 SupplierChanged();
             };
             Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Bonus:62:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:105:r");
+            Theme.DisableSort(Lines);     // the lines are recalculated by position
 
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item / supplier's code / barcode", Item, 210), InPacks, Make.Button("Add line", () => Run(AddLine)),

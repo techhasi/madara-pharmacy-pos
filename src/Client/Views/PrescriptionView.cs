@@ -95,6 +95,7 @@ namespace Madara.Client.Views
             Entries.Items.Clear();
             foreach (var p in r["prescriptions"])
                 Entries.Add(p, p["id"], p["doctor_name"], p["slmc_no"], Fmt.Time((string)p["created_at"]));
+            Theme.ApplySort(Entries);
         }
 
         internal async Task Open()

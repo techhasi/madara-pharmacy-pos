@@ -17,8 +17,8 @@ Not yet tried on an installed PC or on Windows 8.1. Only the automated tests hav
 - **A 4-digit owner PIN is very weak here.** Anyone who gets a backup file (the Drive account, the second PC, a
   USB stick) can try PINs on their own computer, with no lock-out. With one consumer graphics card all 10,000
   4-digit PINs take seconds, and all 6-digit PINs a few minutes. The PIN found is also the owner's sign-in PIN.
-- **Give owners the longest PIN the program takes, 6 digits**, and do not rely on it: keep backup files as private
-  as the shop's records. A longer backup secret needs a program change (OQ-66).
+- The owner chose (2026-12-30) to keep the 4-digit sign-in PIN for backups and accepts this risk. Do not rely on the
+  PIN: keep backup files as private as the shop's records. A longer backup secret needs a program change (OQ-66).
 - A backup keeps the PINs of the day it was made. After a PIN change, older backups still open with the old PIN only.
 - **The data key never changes.** Someone who was an owner (or learned an owner's PIN) and has any old backup can
   get the key out of it, and that key opens newer backups too, even after they are removed or demoted and PINs are
@@ -36,7 +36,7 @@ Not yet tried on an installed PC or on Windows 8.1. Only the automated tests hav
   passphrase. Keep it apart from the main PC and from the backups.
 
 ## Do this once, before go-live
-1. Give each owner a 6-digit PIN and have each sign in once.
+1. Have each owner sign in once, so their PIN can open backups.
 2. Set the folders in Settings > Backup. The folder must already exist.
    - The service runs as Local System. It cannot see a drive letter that only a signed-in user has
      (Google Drive's `G:`, mapped network drives). Use a real folder on disk that the Drive program keeps

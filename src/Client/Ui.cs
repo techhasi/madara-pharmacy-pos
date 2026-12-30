@@ -183,6 +183,7 @@ namespace Madara.Client
                     .Tag = int.Parse(parts[1]);         // the designed width, for Theme.FitColumns
             }
             Theme.Style(list);
+            Theme.EnableSort(list);
             return list;
         }
 
@@ -218,6 +219,13 @@ namespace Madara.Client
         {
             int days = DaysTo(date);
             return days < 7 ? Theme.Danger : days < 30 ? Theme.Warning : SystemColors.WindowText;
+        }
+
+        /// <summary>The same two thresholds as a whole-row tint; empty when the date needs no mark.</summary>
+        public static Color ExpiryTint(string date)
+        {
+            int days = DaysTo(date);
+            return days < 7 ? Theme.TintRed : days < 30 ? Theme.TintOrange : Color.Empty;
         }
     }
 }

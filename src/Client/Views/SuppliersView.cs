@@ -99,6 +99,7 @@ namespace Madara.Client.Views
                     Money.Format(a.OverdueCents), Money.Format(a.DueWeekCents));
                 if (a.OverdueCents > 0) row.ForeColor = Theme.Danger;
             }
+            Theme.ApplySort(Accounts);
             Supplier.SelectedItem = Supplier.Items.Cast<SupplierAccount>().FirstOrDefault(a => a.Id == keep);
             await ShowTab();
         }
@@ -134,8 +135,9 @@ namespace Madara.Client.Views
                     _toReturn.TryGetValue(b.BatchId, out int qty);
                     var cells = new List<object> { b.Name, b.BatchNo, b.ExpiryDate, b.Remaining, b.Reserved, qty > 0 ? qty.ToString() : "" };
                     if (Api.CanManageStock) cells.Insert(5, b.CostCents == null ? "" : Money.Format(b.CostCents.Value));
-                    Stock.Add(b, cells.ToArray()).ForeColor = Fmt.ExpiryColor(b.ExpiryDate);
+                    Stock.Add(b, cells.ToArray()).BackColor = Fmt.ExpiryTint(b.ExpiryDate);
                 }
+                Theme.ApplySort(Stock);
                 ShowReturnTotal();
                 return;
             }
@@ -151,6 +153,8 @@ namespace Madara.Client.Views
                 var row = Invoices.Add(i, i.InvoiceNo, i.InvoiceDate, i.DueDate, Money.Format(i.TotalCents), Money.Format(i.PaidCents), Money.Format(i.OpenCents));
                 if (i.DueDate != null && Fmt.DaysTo(i.DueDate) < 0) row.ForeColor = Theme.Danger;
             }
+            Theme.ApplySort(Entries);
+            Theme.ApplySort(Invoices);
             var account = _statement.Supplier;
             Summary.Text = tab == "statement"
                 ? $"{account.Name}: owed Rs {Money.Format(account.OutstandingCents)}, overdue Rs {Money.Format(account.OverdueCents)}"
@@ -210,7 +214,8 @@ namespace Madara.Client.Views
             var chosen = Chosen;
             if (chosen == null) { Ui.Error("Choose a supplier first."); return; }
             var picked = Tabs.Current == "invoices"
-                ? Invoices.SelectedItems.Cast<ListViewItem>().Select(r => (SupplierInvoice)r.Tag).ToList()
+                ? Invoices.SelectedItems.Cast<ListViewItem>().Select(r => (SupplierInvoice)r.Tag)
+                    .OrderBy(i => _statement.Invoices.IndexOf(i)).ToList()       // earliest due first, however the list is sorted
                 : new List<SupplierInvoice>();
             long suggested = picked.Count > 0 ? picked.Sum(i => i.OpenCents) : Math.Max(0, chosen.OutstandingCents);
 

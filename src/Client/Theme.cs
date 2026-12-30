@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace Madara.Client
@@ -72,6 +76,100 @@ namespace Madara.Client
             Apply();
         }
 
+        // row tints for states; all light enough for dark text
+        public static readonly Color TintRed = Color.FromArgb(250, 204, 204);
+        public static readonly Color TintOrange = Color.FromArgb(253, 221, 178);
+        public static readonly Color TintYellow = Color.FromArgb(252, 240, 168);
+        public static readonly Color TintGreen = Color.FromArgb(214, 238, 188);
+        public static readonly Color TintTeal = Color.FromArgb(198, 235, 238);
+        public static readonly Color TintViolet = Color.FromArgb(226, 217, 247);
+        public static readonly Color TintGrey = Color.FromArgb(227, 230, 234);
+        private static readonly Color GridLine = Color.FromArgb(198, 207, 216), Stripe = Color.FromArgb(244, 249, 250);
+
+        /// <summary>What a list looks like and how it is sorted.</summary>
+        private class ListState
+        {
+            public bool Sortable, Stock, Sorting;
+            public int Column = -1, Direction;
+            public ListViewItem[] Loaded = new ListViewItem[0];
+        }
+
+        private static readonly ConditionalWeakTable<ListView, ListState> States = new ConditionalWeakTable<ListView, ListState>();
+        private static ListState State(ListView list) => States.GetOrCreateValue(list);
+
+        /// <summary>For lists of stock by state: a strong header, gridlines, compact rows and alternate shading.</summary>
+        public static void StockList(ListView list)
+        {
+            State(list).Stock = true;
+            list.SmallImageList = new ImageList { ImageSize = new Size(1, 24) };
+        }
+
+        /// <summary>
+        /// A click on a column header sorts ascending, the next descending, the third goes back to the order loaded.
+        /// A screen calls <see cref="ApplySort"/> after filling the list.
+        /// </summary>
+        public static void EnableSort(ListView list)
+        {
+            var state = State(list);
+            if (state.Sortable) return;
+            state.Sortable = true;
+            list.HeaderStyle = ColumnHeaderStyle.Clickable;
+            list.ColumnClick += OnColumnClick;
+        }
+
+        /// <summary>For lists whose rows are edited by position, such as the sale cart.</summary>
+        public static void DisableSort(ListView list)
+        {
+            State(list).Sortable = false;
+            list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            list.ColumnClick -= OnColumnClick;
+        }
+
+        private static void OnColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            var list = (ListView)sender;
+            var state = State(list);
+            (state.Column, state.Direction) = GridSort.Next(state.Column, state.Direction, e.Column);
+            ApplySort(list);
+            list.Invalidate(true);
+        }
+
+        /// <summary>True while rows are being moved, when selection events are not the user's doing.</summary>
+        public static bool Sorting(ListView list) => State(list).Sorting;
+
+        /// <summary>Back to the loaded order, for a new search whose first row must be the best match.</summary>
+        public static void ResetSort(ListView list)
+        {
+            var state = State(list);
+            state.Column = -1;
+            state.Direction = 0;
+            state.Loaded = new ListViewItem[0];
+            list.Invalidate(true);
+        }
+
+        /// <summary>Puts the rows in the chosen order. Rows added since the last call are taken as the loaded order.</summary>
+        public static void ApplySort(ListView list)
+        {
+            var state = State(list);
+            if (!state.Sortable) return;
+            if (state.Loaded.Length != list.Items.Count || state.Loaded.Any(i => i.ListView != list))
+                state.Loaded = list.Items.Cast<ListViewItem>().ToArray();
+            var wanted = state.Loaded;
+            if (state.Direction != 0)
+                wanted = GridSort.Order(state.Loaded.Select(i => i.SubItems.Count > state.Column ? i.SubItems[state.Column].Text : "").ToList(), state.Direction)
+                    .Select(n => state.Loaded[n]).ToArray();
+            if (wanted.SequenceEqual(list.Items.Cast<ListViewItem>())) return;
+
+            var selected = list.SelectedItems.Cast<ListViewItem>().ToArray();
+            state.Sorting = true;
+            list.BeginUpdate();
+            list.Items.Clear();
+            list.Items.AddRange(wanted);
+            foreach (var row in selected) row.Selected = true;
+            list.EndUpdate();
+            state.Sorting = false;
+        }
+
         /// <summary>Flat table: tall rows, soft header, tinted selection. A row's own ForeColor is kept.</summary>
         public static void Style(ListView list)
         {
@@ -86,15 +184,41 @@ namespace Madara.Client
 
             list.DrawColumnHeader += (s, e) =>
             {
-                using (var back = new SolidBrush(Page)) e.Graphics.FillRectangle(back, e.Bounds);
-                Text(e.Graphics, e.Header.Text.ToUpperInvariant(), Small, e.Bounds, Muted, e.Header.TextAlign);
+                var state = State(list);
+                using (var back = new SolidBrush(state.Stock ? AccentDark : Page)) e.Graphics.FillRectangle(back, e.Bounds);
+                if (state.Stock)
+                    using (var pen = new Pen(GridLine)) e.Graphics.DrawLine(pen, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom);
+                var colour = state.Stock ? Color.White : Muted;
+                var words = e.Bounds;
+                if (state.Sortable && state.Direction != 0 && state.Column == e.ColumnIndex)
+                {
+                    // the arrow sits on the side away from the text
+                    bool right = e.Header.TextAlign == HorizontalAlignment.Right;
+                    int x = right ? e.Bounds.Left + 4 : e.Bounds.Right - 12, y = e.Bounds.Top + e.Bounds.Height / 2;
+                    int tip = state.Direction > 0 ? -3 : 3;
+                    using (var brush = new SolidBrush(colour))
+                        e.Graphics.FillPolygon(brush, new[] { new Point(x, y - tip), new Point(x + 8, y - tip), new Point(x + 4, y + tip) });
+                    words = new Rectangle(e.Bounds.Left + (right ? 10 : 0), e.Bounds.Top, e.Bounds.Width - 10, e.Bounds.Height);
+                }
+                Text(e.Graphics, e.Header.Text.ToUpperInvariant(), Small, words, colour, e.Header.TextAlign);
             };
             list.DrawItem += (s, e) => { };         // every cell is drawn below
             list.DrawSubItem += (s, e) =>
             {
+                var state = State(list);
                 bool selected = e.Item.Selected;
-                using (var back = new SolidBrush(selected ? AccentSoft : Card)) e.Graphics.FillRectangle(back, e.Bounds);
-                using (var pen = new Pen(Line)) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                bool tinted = e.Item.BackColor.ToArgb() != list.BackColor.ToArgb();
+                var fill = tinted ? (selected ? ControlPaint.Dark(e.Item.BackColor, 0.02f) : e.Item.BackColor)
+                    : selected ? AccentSoft : state.Stock && e.ItemIndex % 2 == 1 ? Stripe : Card;
+                using (var back = new SolidBrush(fill)) e.Graphics.FillRectangle(back, e.Bounds);
+                using (var pen = new Pen(state.Stock ? GridLine : Line))
+                {
+                    e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                    if (state.Stock) e.Graphics.DrawLine(pen, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom);
+                }
+                // the selected row on a tint is marked at its left edge, so its state colour stays
+                if (selected && tinted && e.ColumnIndex == 0)
+                    using (var mark = new SolidBrush(AccentDark)) e.Graphics.FillRectangle(mark, e.Bounds.Left, e.Bounds.Top, 5, e.Bounds.Height);
                 var colour = e.Item.ForeColor == SystemColors.WindowText ? Ink : e.Item.ForeColor;
                 Text(e.Graphics, e.SubItem.Text, Body, e.Bounds, colour, e.Header.TextAlign);
             };
@@ -130,7 +254,7 @@ namespace Madara.Client
             var columns = list.Columns.Cast<ColumnHeader>().ToArray();
             var need = columns.Select((column, i) => list.Items.Cast<ListViewItem>()
                 .Select(row => TextRenderer.MeasureText(row.SubItems[i].Text, Body).Width)
-                .Concat(new[] { TextRenderer.MeasureText(column.Text.ToUpperInvariant(), Small).Width })
+                .Concat(new[] { TextRenderer.MeasureText(column.Text.ToUpperInvariant(), Small).Width + (State(list).Sortable ? 10 : 0) })
                 .Max() + 18).ToArray();
             var designed = columns.Select((column, i) => Math.Max(need[i], column.Tag as int? ?? 0)).ToArray();
             var widths = designed.Sum() <= room ? designed : need;
@@ -144,6 +268,97 @@ namespace Madara.Client
                         (align == HorizontalAlignment.Right ? TextFormatFlags.Right
                          : align == HorizontalAlignment.Center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left);
             TextRenderer.DrawText(g, text, font, Rectangle.Inflate(bounds, -8, 0), colour, flags);
+        }
+    }
+
+    /// <summary>The typed ordering behind <see cref="Theme.EnableSort"/>.</summary>
+    internal static class GridSort
+    {
+        /// <summary>Direction is 1 up, -1 down, 0 as loaded (column -1).</summary>
+        internal static (int Column, int Direction) Next(int column, int direction, int clicked)
+            => clicked != column || direction == 0 ? (clicked, 1) : direction == 1 ? (clicked, -1) : (-1, 0);
+
+        /// <summary>The positions of the cells in sorted order. Blanks are last either way; equal cells keep their order.</summary>
+        internal static int[] Order(IReadOnlyList<string> cells, int direction)
+        {
+            var keys = cells.Select(Key).ToList();
+            var all = Enumerable.Range(0, keys.Count);
+            var filled = all.Where(i => keys[i] != null);
+            var comparer = Comparer<SortKey>.Create((a, b) => a.CompareTo(b));
+            filled = direction < 0 ? filled.OrderByDescending(i => keys[i], comparer) : filled.OrderBy(i => keys[i], comparer);
+            return filled.Concat(all.Where(i => keys[i] == null)).ToArray();
+        }
+
+        private static readonly string[] Dates = { "yyyy-MM-dd", "yyyy-MM-dd HH:mm", "MMMM yyyy", "ddd d MMM yyyy", "d MMM yyyy" };
+
+        private class SortKey : IComparable<SortKey>
+        {
+            public int Kind;            // numbers, then dates, then words
+            public decimal Number;
+            public string Words;
+
+            public int CompareTo(SortKey other)
+                => Kind != other.Kind ? Kind.CompareTo(other.Kind) : Kind == 2 ? Natural(Words, other.Words) : Number.CompareTo(other.Number);
+        }
+
+        /// <summary>The value a cell stands for. The screens write money, quantities and dates in fixed forms; decimal keeps cents exact.</summary>
+        private static SortKey Key(string cell)
+        {
+            string text = (cell ?? "").Trim();
+            if (text == "" || text == "-" || text == "never") return null;
+            if (text == "Already expired") return new SortKey { Kind = 1 };
+
+            var band = Regex.Match(text, @"^(\d+)-\d+ days$");
+            if (decimal.TryParse(band.Success ? band.Groups[1].Value : text, NumberStyles.Number, CultureInfo.InvariantCulture, out var number))
+                return new SortKey { Kind = 0, Number = number };
+
+            string date = text.StartsWith("Week from ", StringComparison.Ordinal) ? text.Substring(10) : text;
+            if (DateTime.TryParseExact(date, Dates, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+                return new SortKey { Kind = 1, Number = day.Ticks };
+            return new SortKey { Kind = 2, Words = text };
+        }
+
+        /// <summary>Text with the digits in it compared as numbers: T1-9 before T1-10.</summary>
+        private static int Natural(string a, string b)
+        {
+            var x = Regex.Split(a, @"(\d+)");
+            var y = Regex.Split(b, @"(\d+)");
+            for (int i = 0; i < x.Length && i < y.Length; i++)
+            {
+                int by;
+                if (i % 2 == 1)
+                {
+                    string m = x[i].TrimStart('0'), n = y[i].TrimStart('0');
+                    by = m.Length != n.Length ? m.Length.CompareTo(n.Length) : string.CompareOrdinal(m, n);
+                }
+                else by = string.Compare(x[i], y[i], StringComparison.CurrentCultureIgnoreCase);
+                if (by != 0) return by;
+            }
+            return x.Length.CompareTo(y.Length);
+        }
+    }
+
+    /// <summary>The key to the row colours, above a list.</summary>
+    public class Legend : FlowLayoutPanel
+    {
+        public Legend(params (Color Tint, string Text)[] entries)
+        {
+            Dock = DockStyle.Top;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(0, 0, 0, 4);
+            Show(entries);
+        }
+
+        public void Show(params (Color Tint, string Text)[] entries)
+        {
+            foreach (var old in Controls.Cast<Control>().ToArray()) old.Dispose();
+            foreach (var (tint, text) in entries)
+                Controls.Add(new Label
+                {
+                    Text = text, AutoSize = true, BackColor = tint, ForeColor = Theme.Ink, Font = Theme.Small,
+                    Margin = new Padding(0, 0, 6, 2), Padding = new Padding(8, 3, 8, 3), UseMnemonic = false
+                });
         }
     }
 

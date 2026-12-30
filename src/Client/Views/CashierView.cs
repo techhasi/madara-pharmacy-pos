@@ -234,7 +234,7 @@ namespace Madara.Client.Views
             Waiting.SelectedIndexChanged += (s, e) =>
             {
                 var picked = Waiting.Selected<string>();
-                if (picked == null || picked == Slip?.SlipNo) return;
+                if (Theme.Sorting(Waiting) || picked == null || picked == Slip?.SlipNo) return;
                 SlipNo.Text = picked;
                 Run(LoadSlip);
             };
@@ -366,6 +366,7 @@ namespace Madara.Client.Views
             foreach (var s in (JArray)list["slips"])
                 Waiting.Add((string)s["slip_no"], (string)s["slip_no"], Money.Format((long)s["total_cents"]))
                        .ToolTipText = $"{s["created_by"]}, {Fmt.Time((string)s["created_at"])}";
+            Theme.ApplySort(Waiting);
         }
 
         private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 };
@@ -465,6 +466,7 @@ namespace Madara.Client.Views
                 var row = Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty, Money.Format(l.UnitPriceCents), Money.Format(l.Qty * l.UnitPriceCents));
                 row.ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
             }
+            Theme.ApplySort(Lines);
             Recalculate();
             Cash.Focus();
             Say($"Slip {Slip.SlipNo} loaded.");

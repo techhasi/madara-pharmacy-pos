@@ -103,7 +103,8 @@ staff, top items, stock, purchases (goods received by invoice date, with the VAT
 
 **Daily summary** also has **Back up now** and **Cancel bill** (within 24 hours; gives the customer a credit note).
 
-A backup is opened with an owner's PIN, so use a 6-digit one, keep it to yourself and remember it.
+A backup is opened with the owner's sign-in PIN, so keep it to yourself and remember it. Keep backup copies (Google
+Drive, the second PC) private: anyone with a copy who guesses the PIN can open it.
 
 <div style="page-break-after: always"></div>
 

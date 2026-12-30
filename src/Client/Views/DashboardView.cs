@@ -88,6 +88,8 @@ namespace Madara.Client.Views
             Latest.ItemActivate += (s, e) => Go("Bills");
 
             foreach (var list in new[] { Low, Expiring, Latest }) Theme.KeepColumnsFitted(list);
+            Theme.StockList(Low);
+            Theme.StockList(Expiring);
 
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             // a third of a narrow window cannot hold a bill number, amount and status: the lists get more room each
@@ -141,10 +143,10 @@ namespace Madara.Client.Views
             Low.Items.Clear();
             foreach (var a in d.StockAlerts) Low.Add(a, a.Name, a.OnHand, a.MinStock);
             Expiring.Items.Clear();
-            foreach (var x in d.Expiry) Expiring.Add(x, x.Name, x.ExpiryDate, x.Qty).ForeColor = Fmt.ExpiryColor(x.ExpiryDate);
+            foreach (var x in d.Expiry) Expiring.Add(x, x.Name, x.ExpiryDate, x.Qty).BackColor = Fmt.ExpiryTint(x.ExpiryDate);
             Latest.Items.Clear();
             foreach (var b in latest.Bills.Take(8)) Latest.Add(b, b.BillNo, Money.Format(b.NetCents), b.Status);
-            foreach (var list in new[] { Low, Expiring, Latest }) Theme.FitColumns(list);
+            foreach (var list in new[] { Low, Expiring, Latest }) { Theme.ApplySort(list); Theme.FitColumns(list); }
 
             if (d.BackupState == "failed") Say("The last backup failed. Open Reports.");
         }

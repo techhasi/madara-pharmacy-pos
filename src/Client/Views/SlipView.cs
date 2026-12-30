@@ -45,6 +45,7 @@ namespace Madara.Client.Views
             Qty.Text = "1";
             Items = Make.Grid("Code:70", "Name:200", "Generic:150", "Price:80:r", "Stock:70:r", "Rack:60", "Expiry:115");
             Cart = Make.Grid("Code:80", "Description:220", "Batch:70", "Expiry:115", "Qty:85", "Price:85:r", "Amount:100:r");
+            Theme.DisableSort(Cart);
             Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
 
             // top: the single entry line
@@ -182,6 +183,7 @@ namespace Madara.Client.Views
                 var row = Items.Add(item, item.Code, item.Name, item.GenericName, Money.Format(PriceOf(item)), item.AvailableQty, item.RackLocation, item.NearestExpiry);
                 if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
             }
+            Theme.ResetSort(Items);      // Enter adds the first row, which must be the best match
             if (Items.Items.Count > 0) Items.Items[0].Selected = true;
         }
 

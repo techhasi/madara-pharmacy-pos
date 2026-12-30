@@ -66,6 +66,7 @@ namespace Madara.Client.Views
             Info.ForeColor = bill.Status == "paid" ? Theme.Good : Theme.Danger;
             foreach (var l in bill.Lines)
                 Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty).ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
+            Theme.ApplySort(Lines);
         }
 
         /// <summary>A dosage label for the selected medicine on the bill.</summary>

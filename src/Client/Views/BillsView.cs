@@ -55,6 +55,7 @@ namespace Madara.Client.Views
                 var row = List.Add(b, b.BillNo, b.OrderNo, Fmt.Time(b.PaidAt), b.Cashier, b.Units, b.Methods, Money.Format(b.NetCents), b.Status);
                 if (b.Status == "cancelled") row.ForeColor = Theme.Muted;
             }
+            Theme.ApplySort(List);
             long total = r.Bills.Where(b => b.Status != "cancelled").Sum(b => b.NetCents);
             Summary.Text = r.Bills.Count == 200 ? "Showing the latest 200 bills. Narrow the dates to see the rest."
                 : $"{r.Bills.Count} bill(s), Rs {Money.Format(total)} not counting cancelled";

@@ -358,3 +358,34 @@ The owner is also the pharmacist; the owner role already covers that.
 **OQ-78 - Separating duties** With several roles (as the owner already can) one person may make a slip and take the
 payment for it, or make and dispense their own sale. Assumed: allowed, nothing blocks it. Should any combination be
 refused?
+
+## From the review of the old system's screens (docs/specs/old-system-review.md)
+
+**OQ-82 - Sale keys** Move the Sale keys to the old ones (F3 hold, F4 close, F10 print)? Ours use F3, F4 and F10-F12
+for search, alternatives and favourites. Assumed: keep ours, and print the key on each button.
+
+**OQ-83 - Print prompt** Ask "Print?" after saving a sale, as before, or always print? Assumed: always print.
+
+**OQ-84 - Card company** Record the card company for each card payment, for the shift printout? Assumed: no.
+
+**OQ-85 - Pay later** Is customer credit ("pay later") needed now, or in Release 2 as planned? Assumed: Release 2.
+
+**OQ-86 - Small coins** Do 50-cent and 25-cent coins need a line in Count cash? Assumed: no.
+
+**OQ-87 - Refund against the credit note** Record cash given back for a return against its credit note, showing
+what is already refunded and the balance? Assumed: not yet.
+
+**OQ-88 - Bill cancel from the Cashier menu** Owner only, or cashiers too? Assumed: owner only, as now.
+
+**OQ-89 - Supplier credit limits** Should goods received warn when a supplier's credit limit is passed? Assumed: no.
+
+**OQ-90 - Free and damaged stock** Separate "Free" and "Damaged" stock figures, or one figure with reasons?
+Assumed: one figure with reasons, as now.
+
+**OQ-91 - Claim Bill** What was the old "Claim Bill" used for? Not built.
+
+**OQ-92 - Expiry colours** Which colours and how many days at the sale screen; per medicine or shop-wide; the same
+days as the expiry bands? Assumed: the shop-wide expiry bands (Settings) and their colours.
+
+**OQ-93 - Minus stock** In the old system, did "Minus Stock" mean stock sold below zero, or stock below the minimum
+level? Not built yet.

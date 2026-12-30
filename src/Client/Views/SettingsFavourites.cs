@@ -26,6 +26,7 @@ namespace Madara.Client.Views
             FavouriteSearch = Make.Box(260, () => Run(FindFavourite));
             FavouriteMatches = Make.Grid("Name:260", "Generic:160", "Price:90:r");
             FavouriteChosen = Make.Grid("Key:70", "Name:300", "Price:90:r");
+            Theme.DisableSort(FavouriteChosen);      // its order is what Move up changes
             var top = Make.Row(DockStyle.Top, Make.Field("Item code or name, then Enter", FavouriteSearch, 280),
                 Make.Button("Search", () => Run(FindFavourite)), Make.Button("Add", () => Run(AddFavouriteChoice), Color.ForestGreen));
             var matches = new Panel { Dock = DockStyle.Top, Height = 120 };
@@ -80,6 +81,7 @@ namespace Madara.Client.Views
             var found = await Api.Get<ItemSearchResponse>("items/search?limit=30&q=" + Uri.EscapeDataString(q));
             FavouriteMatches.Items.Clear();
             foreach (var item in found.Items) FavouriteMatches.Add(item, item.Name, item.GenericName, Money.Format(item.SellingPriceCents));
+            Theme.ResetSort(FavouriteMatches);
             if (FavouriteMatches.Items.Count > 0) FavouriteMatches.Items[0].Selected = true;
         }
 

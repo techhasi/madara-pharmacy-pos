@@ -14,10 +14,11 @@ namespace Madara.Client.Views
         public override string MenuText => "Expiry notices";
 
         // one per band, nearest first; further bands stay grey
-        private static readonly Color[] BandColours = { Theme.Warning, Color.FromArgb(150, 112, 0), Color.FromArgb(86, 122, 24), Theme.AccentDark, Theme.Muted };
+        private static readonly Color[] BandTints = { Theme.TintOrange, Theme.TintYellow, Theme.TintGreen, Theme.TintTeal, Theme.TintGrey };
 
         internal readonly TextBox Days;
         internal readonly ListView Batches;
+        private readonly Legend _legend = new Legend();
         /// <summary>The band chips; null until the service has said what the bands are.</summary>
         internal FilterBar Bands;
         private readonly Panel _chips;
@@ -27,9 +28,12 @@ namespace Madara.Client.Views
         {
             Days = Make.Box(60, () => Run(LoadData));
             Batches = Make.Grid("Item:260", "Batch:120", "Expiry:110", "Days:60:r", "Qty:70:r", "Band:120");
+            Theme.StockList(Batches);
             Theme.KeepColumnsFitted(Batches);
             _chips = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-            Controls.Add(Make.Fill(Batches));
+            var card = Make.Fill(Batches);
+            card.Controls.Add(_legend);
+            Controls.Add(card);
             Controls.Add(_chips);
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Or within days", Days, 160), Make.Button("Show", () => Run(LoadData))));
         }
@@ -63,11 +67,14 @@ namespace Madara.Client.Views
                 int at = bands.FindIndex(x => x.Days == (int)b["band"]);
                 var row = Batches.Add(b, b["item_name"], b["batch_no"], b["expiry_date"], b["days_to_expiry"], b["remaining_qty"],
                     at < 0 ? "" : $"{bands[at].From}-{bands[at].Days} days");
-                row.ForeColor = (int)b["days_to_expiry"] < 7 ? Theme.Danger : at < 0 ? Theme.Muted : BandColours[System.Math.Min(at, BandColours.Length - 1)];
+                row.BackColor = (int)b["days_to_expiry"] < 7 ? Theme.TintRed : BandTint(at);
             }
+            Theme.ApplySort(Batches);
             Theme.FitColumns(Batches);
             Say($"{Batches.Items.Count} batch(es) expiring");
         }
+
+        private static Color BandTint(int at) => at < 0 ? Theme.TintGrey : BandTints[System.Math.Min(at, BandTints.Length - 1)];
 
         private void ShowChips(List<(int Days, int From, int Count)> bands)
         {
@@ -79,6 +86,9 @@ namespace Madara.Client.Views
                 var choices = new[] { ("", "All") }.Concat(bands.Select(b => (b.Days.ToString(), $"{b.From}-{b.Days} days"))).ToArray();
                 Bands = new FilterBar(() => { Days.Text = ""; Run(LoadData); }, choices);
                 _chips.Controls.Add(Bands);
+                _legend.Show(new[] { (Theme.TintRed, "Expired or under 7 days") }
+                    .Concat(bands.Select((b, i) => (BandTint(i), $"{b.From}-{b.Days} days")))
+                    .Concat(bands.Count < BandTints.Length ? new[] { (Theme.TintGrey, "Later") } : new (Color, string)[0]).ToArray());
             }
             Bands.Counts(new[] { bands.Sum(b => b.Count) }.Concat(bands.Select(b => b.Count)).ToArray());
         }

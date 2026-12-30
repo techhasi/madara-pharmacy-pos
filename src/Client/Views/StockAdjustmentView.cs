@@ -72,6 +72,7 @@ namespace Madara.Client.Views
                 Recent.Add(a, a.Name, Fmt.Time(a.AdjustedAt), a.BatchNo, a.QtyBefore, a.QtyAfter,
                     a.QtyChange > 0 ? "+" + a.QtyChange : a.QtyChange.ToString(),
                     Reasons.FirstOrDefault(x => x.Value == a.Reason).Text, a.Note, a.User);
+            Theme.ApplySort(Recent);
             Theme.FitColumns(Recent);
         }
 

@@ -37,6 +37,7 @@ namespace Madara.Client.Views
             Users.Items.Clear();
             foreach (var u in r["users"].Select(t => t.ToObject<UserDto>()))
                 Users.Add(u, u.Username, u.DisplayName, string.Join(", ", u.Roles), u.Active ? "yes" : "no", u.Roles.Contains("owner") || u.CanManageStock ? "yes" : "no");
+            Theme.ApplySort(Users);
         }
 
         /// <summary>A tick box for each role; a person may hold several.</summary>
@@ -125,6 +126,7 @@ namespace Madara.Client.Views
         public SettingsView(Api api) : base(api)
         {
             Settings = Make.Grid("Setting:340", "Value:300");
+            Theme.DisableSort(Settings);
             Settings.Visible = false;
 
             var menu = new Panel { Dock = DockStyle.Left, Width = 160 };
