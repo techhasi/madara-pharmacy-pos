@@ -248,6 +248,8 @@ namespace Madara.Service
                     }
                     _users[user.User] = id;
                 }
+                // the preparer is the chosen person who enters goods received
+                _conn.Exec("UPDATE users SET can_manage_stock=1 WHERE username='preparer'");
             }
 
             private void CreateSuppliers()
@@ -262,10 +264,10 @@ namespace Madara.Service
                 var at = FirstDay.AddDays(-2).AddHours(10);
                 for (int s = 0; s < names.Length; s++)
                 {
-                    long id = _conn.Insert(@"INSERT INTO suppliers(name,phone,address,rep_name,rep_phone,payment_terms,created_at)
-                                             VALUES(@n,@p,@a,@rn,@rp,@t,@at)",
+                    long id = _conn.Insert(@"INSERT INTO suppliers(name,phone,address,rep_name,rep_phone,payment_terms,credit_days,cheque_payee,created_at)
+                                             VALUES(@n,@p,@a,@rn,@rp,@t,@cr,@n,@at)",
                         ("@n", names[s]), ("@p", $"011-000{s:D4}"), ("@a", $"{12 + s} Sample Road, Colombo"),
-                        ("@rn", "Demo Rep " + (char)('A' + s)), ("@rp", $"070-000{s:D4}"), ("@t", s % 3 == 0 ? "Cash" : "30 days"),
+                        ("@rn", "Demo Rep " + (char)('A' + s)), ("@rp", $"070-000{s:D4}"), ("@t", s % 3 == 0 ? "Cash" : "30 days"), ("@cr", s % 3 == 0 ? 0 : 30),
                         ("@at", Iso(at)));
                     _suppliers.Add(id);
                     Audit(_users["preparer"], "supplier_create", "supplier", id, at, new { name = names[s] });
@@ -460,6 +462,7 @@ namespace Madara.Service
                 long grn = _conn.Insert(@"INSERT INTO grns(supplier_id,invoice_no,invoice_date,status,received_by,received_at)
                                           VALUES(@s,@i,@d,'confirmed',@u,@at)",
                     ("@s", _suppliers[supplier]), ("@i", $"INV-{1000 + ++_grnCount}"), ("@d", Day(at)), ("@u", user), ("@at", Iso(at)));
+                long value = 0;
                 foreach (var x in lines)
                 {
                     var i = x.Item;
@@ -467,9 +470,9 @@ namespace Madara.Service
                     int free = x.Qty >= 100 && _rnd.Next(100) < 10 ? x.Qty / 20 : 0;
                     long wholesale = i.Price * 95 / 100;
                     _conn.Exec(@"INSERT INTO grn_lines(grn_id,item_id,batch_no,expiry_date,ordered_qty,received_qty,free_qty,
-                                   unit_cost_cents,selling_price_cents,wholesale_price_cents)
-                                 VALUES(@g,@i,@b,@e,@q,@q,@f,@c,@s,@w)",
-                        ("@g", grn), ("@i", i.Id), ("@b", batchNo), ("@e", x.Expiry), ("@q", x.Qty - free), ("@f", free),
+                                   unit_cost_cents,selling_price_cents,wholesale_price_cents,pack_size,line_total_cents,retail_price_cents)
+                                 VALUES(@g,@i,@b,@e,@q,@q,@f,@c,@s,@w,@ps,@lt,@rp)",
+                        ("@ps", i.Pack), ("@lt", (x.Qty - free) * i.Cost), ("@rp", i.Price * i.Pack), ("@g", grn), ("@i", i.Id), ("@b", batchNo), ("@e", x.Expiry), ("@q", x.Qty - free), ("@f", free),
                         ("@c", i.Cost), ("@s", i.Price), ("@w", wholesale));
                     long batch = _conn.Insert(@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents,
                                                   supplier_id,grn_id,created_at) VALUES(@i,@b,@e,@q,@q,@c,@s,@g,@at)",
@@ -479,7 +482,13 @@ namespace Madara.Service
                                    margin_pct,allowed_discount_pct,created_by) VALUES(@i,@at,@c,@s,@w,0,@d,@u)",
                         ("@i", i.Id), ("@at", Iso(at)), ("@c", i.Cost), ("@s", i.Price), ("@w", wholesale), ("@d", i.DiscountBps), ("@u", user));
                     if (!x.Dead) i.Batches.Add(new Batch { Id = batch, Remaining = x.Qty, Expiry = x.Expiry });
+                    value += (x.Qty - free) * i.Cost;
                 }
+                // as goods received records it: free units cost nothing, and the due date follows the supplier's credit days
+                _conn.Exec(@"UPDATE grns SET invoice_gross_cents=@v, invoice_discount_cents=0, invoice_total_cents=@v,
+                               due_date=(SELECT CASE WHEN credit_days>0 THEN date(grns.invoice_date, '+'||credit_days||' days') END
+                                         FROM suppliers WHERE id=grns.supplier_id)
+                             WHERE id=@g", ("@v", value), ("@g", grn));
                 Audit(user, "grn_confirm", "grn", grn, at, new { lines = lines.Count });
             }
 

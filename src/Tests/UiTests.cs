@@ -30,6 +30,8 @@ namespace Madara.Tests
         {
             Ui.Error = _errors.Add;
             Ui.Info = _infos.Add;
+            GrnLineForm.Open = FillLine;
+            GrnSavedForm.Open = form => { _infos.Add(form.Heading.Text + "\n" + form.Details.Text); _grnSaved?.Invoke(form); };
             Ui.Confirm = _ => true;
             Ui.Ask = (title, fields) =>
             {
@@ -41,6 +43,26 @@ namespace Madara.Tests
         }
 
         public void Dispose() => _t.Dispose();
+
+        private readonly Queue<(string, string)[]> _lines = new Queue<(string, string)[]>();
+        private Action<GrnLineForm> _onLine;
+        private Action<GrnSavedForm> _grnSaved;
+
+        /// <summary>Answers the next goods received line form.</summary>
+        private void Line(params (string, string)[] values) => _lines.Enqueue(values);
+
+        private void FillLine(GrnLineForm form)
+        {
+            Assert.True(_lines.Count > 0, "unexpected line form: " + form.Text);
+            form.StartPosition = FormStartPosition.Manual;
+            form.Location = new Point(-4000, -4000);
+            form.Show();
+            foreach (var (name, value) in _lines.Dequeue())
+                if (name == "+") form.AddBatch();
+                else form.Box(name).Text = value;
+            _onLine?.Invoke(form);
+            form.Accept();
+        }
 
         private void Answer(params (string, string)[] values) => _answers.Enqueue(values.ToDictionary(v => v.Item1, v => v.Item2));
 
@@ -412,7 +434,8 @@ namespace Madara.Tests
             Answer(("code", "PCM500"), ("name", "Paracetamol 500mg"), ("barcode", "4791111"), ("pack", "10"));
             await grn.NewItem();
             grn.InvoiceNo.Text = "INV-9";
-            Answer(("batch", "A1"), ("expiry", TestService.Date(20)), ("received", "100"), ("cost", "2.10"), ("sell", "3.25"));
+            grn.Gross.Text = grn.InvoiceValue.Text = "210";
+            Line(("batch", "A1"), ("expiry", TestService.Date(20)), ("received", "100"), ("cost", "2.10"), ("sell", "3.25"));
             await grn.AddLine();
             Shot(f1, "7-goods-received");
             await grn.Save();
@@ -854,7 +877,8 @@ namespace Madara.Tests
 
         [Theory]
         [InlineData("assistant", "Slip,Returns,Labels")]
-        [InlineData("preparer", "Slip,Labels,Items,Goods received,Suppliers,Expiring")]
+        // owner's rule: only the owner and chosen staff add products and receive goods
+        [InlineData("preparer", "Slip,Labels,Items,Suppliers,Expiring")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
         [InlineData("pharmacist", "Dispense,Bills,Labels,Items,Expiring,Prescriptions")]
         [InlineData("owner", "Dashboard,Slip,Cashier,Dispense,Returns,Bills,Labels,Items,Stock adjustment,Goods received,Suppliers,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]

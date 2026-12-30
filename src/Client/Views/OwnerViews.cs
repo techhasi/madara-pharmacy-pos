@@ -19,7 +19,7 @@ namespace Madara.Client.Views
         private static readonly string[] Roles = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
 
         internal readonly ListView Users;
-        private const string StockFlag = "Edits products, adjusts stock, sees cost";
+        private const string StockFlag = "Chosen staff: products, goods received, stock, cost, wholesale";
 
         public UserView(Api api) : base(api)
         {

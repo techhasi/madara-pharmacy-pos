@@ -30,7 +30,8 @@ namespace Madara.Tests
             grn.InvoiceNo.Text = "INV-77";
             grn.InvoiceDate.Text = TestService.Date(-40);
             grn.InPacks.Checked = true;
-            Answer(("batch", "A1"), ("expiry", TestService.Date(200)), ("received", "100"), ("cost", "10"), ("sell", "4.50"));
+            grn.Gross.Text = grn.InvoiceValue.Text = "1,000";
+            Line(("batch", "A1"), ("expiry", TestService.Date(200)), ("received", "100"), ("cost", "10"), ("sell", "4.50"));
             await grn.AddLine();
             Assert.Equal("300 (100 x 3)", grn.Lines.Items[0].SubItems[3].Text);
             Assert.Equal("3.33", grn.Lines.Items[0].SubItems[5].Text);

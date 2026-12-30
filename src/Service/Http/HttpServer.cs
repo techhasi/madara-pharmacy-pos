@@ -120,6 +120,7 @@ namespace Madara.Service
         public static void ToFile(string path) => _file = path;
 
         public static void Info(string msg)  => Write("INF", msg, Console.Out);
+        public static void Warn(string msg)  => Write("WRN", msg, Console.Error);
         public static void Error(string msg) => Write("ERR", msg, Console.Error);
 
         private static void Write(string level, string msg, System.IO.TextWriter console)

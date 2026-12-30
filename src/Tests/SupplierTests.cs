@@ -26,6 +26,7 @@ namespace Madara.Tests
             var made = s.Ok("grns", new
             {
                 supplier_id = supplier, invoice_no = invoice, invoice_date = TestService.Date(-daysAgo),
+                invoice_gross_cents = qty * cost, invoice_discount_cents = 0, invoice_total_cents = qty * cost,
                 lines = new[] { new { item_id = item, batch_no = invoice, expiry_date = TestService.Date(300), ordered_qty = qty, received_qty = qty,
                                       free_qty = free, unit_cost_cents = cost, selling_price_cents = 2500, wholesale_price_cents = 2500 } }
             });
@@ -83,19 +84,22 @@ namespace Madara.Tests
         {
             var owner = _t.Login("owner");
             int supplier = Supplier(owner), item = Item(owner, "A");
-            object Grn(long? value, string due) => new
+            object Grn(long? value, string due, long discount = 0) => new
             {
                 supplier_id = supplier, invoice_no = "I", invoice_date = TestService.Date(0), invoice_total_cents = value, due_date = due,
+                extra_discount_cents = discount, invoice_gross_cents = 1000, invoice_discount_cents = discount,
                 lines = new[] { new { item_id = item, batch_no = "B", expiry_date = TestService.Date(100), received_qty = 10,
                                       unit_cost_cents = 100, selling_price_cents = 150 } }
             };
-            var made = owner.Ok("grns", Grn(950, TestService.Date(-1)));
+            // a value the lines do not add up to is refused; with the invoice's discount it is accepted
+            Assert.Equal("invoice_mismatch", owner.Post("grns", Grn(950, TestService.Date(-1))).Code);
+            var made = owner.Ok("grns", Grn(950, TestService.Date(-1), 50));
             Assert.Equal(0, (long)Account(owner, supplier)["outstanding_cents"]);
             owner.Ok($"grns/{made["id"]}/confirm");
             Assert.Equal(950, (long)Account(owner, supplier)["outstanding_cents"]);
             Assert.Equal(950, (long)Account(owner, supplier)["overdue_cents"]);
             Assert.Equal(400, owner.Post("grns", Grn(-1, null)).Status);
-            Assert.Equal(400, owner.Post("grns", Grn(null, "31/12/2026")).Status);
+            Assert.Equal(400, owner.Post("grns", Grn(1000, "31/12/2026")).Status);
         }
 
         [Fact]
@@ -142,10 +146,11 @@ namespace Madara.Tests
 
             var made = _t.Login("preparer", "P1").Ok("supplier-returns", Back(supplier, grn.Batch, 6, "recalled"));
             Assert.Equal(4, _t.Remaining(stock));
-            Assert.Equal(600, (long)made["total_cents"]);
+            Assert.Null((long?)made["total_cents"]);        // this preparer is not chosen, so sees no cost
             Assert.Equal(400, (long)Account(owner, supplier)["outstanding_cents"]);
             var again = owner.Get("supplier-returns/" + made["id"]).Body;
             Assert.Equal("recalled", (string)again["reason"]);
+            Assert.Equal(600, (long)again["total_cents"]);
             Assert.Equal(6, (int)again["lines"][0]["qty"]);
         }
 
@@ -180,6 +185,7 @@ namespace Madara.Tests
             var made = owner.Ok("grns", new
             {
                 supplier_id = supplier, invoice_no = "P", invoice_date = TestService.Date(0),
+                invoice_gross_cents = packCost, invoice_discount_cents = 0, invoice_total_cents = packCost,
                 lines = new[] { new { item_id = item, batch_no = "B", expiry_date = TestService.Date(100), packs = 1, free_packs = 1,
                                       pack_cost_cents = packCost, selling_price_cents = 900 } }
             });
@@ -232,7 +238,7 @@ namespace Madara.Tests
 
             _t.Restart();
 
-            Assert.Equal(5, _t.Count("PRAGMA user_version"));
+            Assert.Equal(6, _t.Count("PRAGMA user_version"));
             // goods received before invoice values were kept are worth what their lines add up to
             Assert.Equal(1000, (long)Account(_t.Login("owner"), supplier)["outstanding_cents"]);
         }

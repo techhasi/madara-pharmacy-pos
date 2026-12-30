@@ -3,7 +3,8 @@
 Owner decision, 2026-12-30: supplier dues and payments are in (OQ-06). Covers B-04, B-24, B-47.
 
 ## Roles
-Owner and preparer: supplier list, add/edit supplier, statement, returns, goods received. Payments: owner only.
+Owner and preparer: supplier list, add/edit supplier, statement, returns. Goods received: owner and chosen staff, who may
+also list and add suppliers. Payments: owner only.
 
 ## Receiving in packs (B-04)
 - A goods received line may be entered in packs: units = packs x the item's pack size; free packs become free units.

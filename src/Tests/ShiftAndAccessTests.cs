@@ -212,6 +212,7 @@ namespace Madara.Tests
             var grn = o.Ok("grns", new
             {
                 supplier_id = 1, invoice_no = "I2", invoice_date = Date(0),
+                invoice_gross_cents = 6300, invoice_discount_cents = 0, invoice_total_cents = 6300,
                 lines = new[] { new { item_id = x.Item, batch_no = "B1", expiry_date = Date(200), ordered_qty = 3, received_qty = 3,
                                       free_qty = 1, unit_cost_cents = 2100, selling_price_cents = 2600, wholesale_price_cents = 2500 } }
             });

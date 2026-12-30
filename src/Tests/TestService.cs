@@ -75,6 +75,9 @@ namespace Madara.Tests
 
         private static readonly Lazy<string> Template = new Lazy<string>(BuildTemplate);
 
+        // the real count takes most of a second per sign-in
+        static TestService() => OwnerKeys.FixedIterations = 1000;
+
         public TestService()
         {
             DataDir = NewDir();
@@ -181,6 +184,7 @@ namespace Madara.Tests
             var grn = owner.Ok("grns", new
             {
                 supplier_id = supplier, invoice_no = "INV" + n, invoice_date = Date(0),
+                invoice_gross_cents = qty * cost, invoice_discount_cents = 0, invoice_total_cents = qty * cost,
                 lines = new[] { new { item_id = item, batch_no = "B" + n, expiry_date = Date(Math.Max(expiryDays, 0)), ordered_qty = qty, received_qty = qty,
                                       free_qty = 0, unit_cost_cents = cost, selling_price_cents = price, wholesale_price_cents = price } }
             });

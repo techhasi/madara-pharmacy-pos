@@ -41,20 +41,59 @@ namespace Madara.Service
         private static void Use(byte[] master)
         {
             if (master.Length != 32) throw new CryptographicException("data key must be 32 bytes");
-            _key = master;
+            _key = (byte[])master.Clone();
+            Split(master, out _encKey, out _macKey);
+        }
+
+        private static void Split(byte[] master, out byte[] enc, out byte[] mac)
+        {
             using (var h = new HMACSHA256(master))
             {
-                _encKey = h.ComputeHash(Encoding.ASCII.GetBytes("madara-enc"));
-                _macKey = h.ComputeHash(Encoding.ASCII.GetBytes("madara-mac"));
+                enc = h.ComputeHash(Encoding.ASCII.GetBytes("madara-enc"));
+                mac = h.ComputeHash(Encoding.ASCII.GetBytes("madara-mac"));
             }
+        }
+
+        // ── the data key under an owner's PIN (OwnerKeys) ──
+        /// <summary>Names the data key without revealing it, to tell which key a backup needs.</summary>
+        public static string KeyId
+        {
+            get
+            {
+                using (var h = new HMACSHA256(_key))
+                    return Convert.ToBase64String(h.ComputeHash(Encoding.ASCII.GetBytes("madara-id")), 0, 12);
+            }
+        }
+
+        public static byte[] WrapKey(byte[] kek)
+        {
+            Split(kek, out var enc, out var mac);
+            return Seal(_key, enc, mac);
+        }
+
+        public static byte[] UnwrapKey(byte[] wrapped, byte[] kek)
+        {
+            Split(kek, out var enc, out var mac);
+            return Open(wrapped, enc, mac);
+        }
+
+        /// <summary>Takes a recovered key into use; SaveKey then writes it as this PC's key file.</summary>
+        public static void Adopt(byte[] master) => Use(master);
+        public static void SaveKey(string keyFilePath) => Save(keyFilePath);
+
+        /// <summary>False if the file is missing or was protected by another PC. Never creates a key.</summary>
+        public static bool TryLoad(string keyFilePath)
+        {
+            if (!File.Exists(keyFilePath)) return false;
+            try { InitOrGenerate(keyFilePath); return true; }
+            catch (Exception ex) when (ex is CryptographicException || ex is FormatException) { return false; }
         }
 
         private static void Save(string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
-            File.WriteAllText(path, Dpapi + Convert.ToBase64String(ProtectedData.Protect(_key, Entropy, DataProtectionScope.LocalMachine)));
-            File.SetAttributes(path, FileAttributes.Hidden);
+            string text = Dpapi + Convert.ToBase64String(ProtectedData.Protect(_key, Entropy, DataProtectionScope.LocalMachine));
+            AtomicFile.Write(path, Encoding.ASCII.GetBytes(text), hidden: true);
         }
 
         public static byte[] Encrypt(string plaintext)
@@ -125,7 +164,7 @@ namespace Madara.Service
                 return t.TransformFinalBlock(blob, 16, len);
         }
 
-        private static byte[] Random(int n)
+        internal static byte[] Random(int n)
         {
             var b = new byte[n];
             using (var rng = new RNGCryptoServiceProvider()) rng.GetBytes(b);

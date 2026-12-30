@@ -1,5 +1,6 @@
 # Restores the database on the MAIN PC from a .mbak backup. Run from an administrator PowerShell.
 # Stops the service, restores, starts it again. Read docs\runbooks\restore.md first.
+# On a new or reinstalled PC the restore asks "Owner PIN:".
 # NOT YET RUN on any installed PC or on Windows 8.1.
 #
 #   .\restore.ps1 -BackupFile "C:\ProgramData\MadaraPOS\backups\madara-20260101-210000-000.mbak"
@@ -44,6 +45,6 @@ for ($i = 0; $i -lt 30 -and -not $healthy; $i++) {
     Start-Sleep -Seconds 2
     try { $healthy = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$port/healthz").StatusCode -eq 200 } catch { }
 }
-if ($failed) { throw 'The restore failed (see the message above). The database was not replaced.' }
+if ($failed) { throw 'The restore failed (see the message above). Unless it says otherwise, the database was not replaced.' }
 if (-not $healthy) { throw "Restored, but the service does not answer on port $port. See $DataDir\service.log." }
 Write-Host 'Restored and running. Check the last bill number and the stock of a few items.'

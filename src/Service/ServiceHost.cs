@@ -24,6 +24,7 @@ namespace Madara.Service
         {
             Directory.CreateDirectory(dataDir);
             Crypto.InitOrGenerate(Path.Combine(dataDir, "data.key"));
+            OwnerKeys.Current = new OwnerKeys(dataDir);
             Db.Init(Path.Combine(dataDir, "madara.db"));
         }
 
@@ -128,6 +129,8 @@ namespace Madara.Service
 
             r.Add("POST", "/api/v1/grns", GrnHandler.Create, 201);
             r.Add("POST", @"/api/v1/grns/(?<id>\d+)/confirm", GrnHandler.Confirm);
+            r.Add("GET", "/api/v1/grns/check", GrnHandler.Earlier);
+            r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/items", GrnHandler.SupplierItems);
 
             r.Add("GET", "/api/v1/reports/daily-summary", ReportHandler.DailySummary);
             r.Add("GET", "/api/v1/reports/cashier-summary", ReportHandler.CashierSummary);

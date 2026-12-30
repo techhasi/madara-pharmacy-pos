@@ -105,6 +105,7 @@ namespace Madara.Tests
             var grn = owner.Ok("grns", new
             {
                 supplier_id = other, invoice_no = "X1", invoice_date = Date(0),
+                invoice_gross_cents = 100, invoice_discount_cents = 0, invoice_total_cents = 100,
                 lines = new[] { new { item_id = c.Item, batch_no = "Z", expiry_date = Date(100), ordered_qty = 1, received_qty = 1,
                                       free_qty = 0, unit_cost_cents = 100, selling_price_cents = 2500, wholesale_price_cents = 2500 } }
             });

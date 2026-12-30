@@ -21,6 +21,7 @@ namespace Madara.Service.Handlers
                 int? shiftId = shift == null ? (int?)null : Convert.ToInt32(shift);
                 string token = TokenStore.Issue(user.Id, user.Username, user.DisplayName, user.Role, req.Station, shiftId);
                 Audit.Write(conn, user.Id, "auth_login", "auth", user.Id, station: req.Station);
+                if (user.Role == "owner") OwnerKeys.Current.Refresh(conn, user.Id, req.Pin, user.PinHash);
                 return new LoginResponse
                 {
                     Token = token,

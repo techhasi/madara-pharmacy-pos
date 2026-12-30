@@ -136,7 +136,8 @@ namespace Madara.Tests
             Shot(f, "stock-9-users");
 
             var api = await SignIn("cashier", "C1");
-            Assert.Equal("Slip,Cashier,Returns,Bills,Items,Stock adjustment", string.Join(",", MainForm.ViewsFor(api).Select(v => v.Title)));
+            // owner's rule: chosen staff also receive goods
+            Assert.Equal("Slip,Cashier,Returns,Bills,Items,Stock adjustment,Goods received", string.Join(",", MainForm.ViewsFor(api).Select(v => v.Title)));
         });
     }
 }

@@ -30,7 +30,12 @@ namespace Madara.Client.Views
         public override string MenuText => "Purchase / GRN";
 
         internal readonly ComboBox Suppliers;
-        internal readonly TextBox InvoiceNo, InvoiceDate, Item, InvoiceValue, DueDate;
+        /// <summary>InvoiceValue is the net: what the invoice says is to be paid.</summary>
+        internal readonly TextBox InvoiceNo, InvoiceDate, Item, Gross, Discount, InvoiceValue, ExtraDiscount, DueDate;
+        internal readonly Label Totals;
+        private int _lineNo;
+        private int? _lineSupplier;         // whose codes the lines carry
+        private bool _loading;
         internal readonly CheckBox InPacks;
         internal readonly ListView Lines;
         internal readonly List<ReceivedLine> Received = new List<ReceivedLine>();
@@ -43,24 +48,33 @@ namespace Madara.Client.Views
             InvoiceDate = Make.Box(90);
             InvoiceDate.Text = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             Item = Make.Box(180, () => Run(AddLine));
-            InvoiceValue = Make.Box(90);
+            Gross = Make.Box(100);
+            Discount = Make.Box(90);
+            InvoiceValue = Make.Box(100);
+            ExtraDiscount = Make.Box(90);
             DueDate = Make.Box(90);
+            Totals = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
             InPacks = new CheckBox { Text = "Receive in packs", AutoSize = true, Margin = new Padding(8, 12, 4, 4) };
-            InvoiceValue.TextChanged += (s, e) => _pendingGrn = null;
+            foreach (var box in new[] { Gross, Discount, InvoiceValue, ExtraDiscount })
+                box.TextChanged += (s, e) => { _pendingGrn = null; ShowTotals(); };
             DueDate.TextChanged += (s, e) => _pendingGrn = null;
             // an edited header is a new record, not a retry of the one that failed to confirm
             InvoiceNo.TextChanged += (s, e) => _pendingGrn = null;
             InvoiceDate.TextChanged += (s, e) => _pendingGrn = null;
-            Suppliers.SelectionChangeCommitted += (s, e) => _pendingGrn = null;
-            Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:110:r", "Free:50:r", "Cost:80:r", "Sell:80:r");
+            Suppliers.SelectedIndexChanged += (s, e) => SupplierChanged();
+            Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Free:50:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:80:r");
 
             Controls.Add(Make.Fill(Lines));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item code / barcode", Item), InPacks, Make.Button("Add line", () => Run(AddLine)),
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item / supplier's code / barcode", Item, 210), InPacks, Make.Button("Add line", () => Run(AddLine)),
                 Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 140), Make.Field("Discount (Rs)", Discount, 120),
+                Make.Field("Invoice net (Rs)", InvoiceValue, 130), Make.Field("Discount not on lines", ExtraDiscount, 160),
+                Make.Field("Due date (blank = credit days)", DueDate, 180)));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Supplier", Suppliers), Make.Button("New supplier", () => Run(NewSupplier)),
-                Make.Field("Invoice no", InvoiceNo), Make.Field("Date", InvoiceDate, 120),
-                Make.Field("Invoice value (blank = lines)", InvoiceValue, 170), Make.Field("Due date (blank = credit days)", DueDate, 180)));
+                Make.Field("Invoice no", InvoiceNo), Make.Field("Invoice date", InvoiceDate, 120)));
+            Controls.Add(Totals);
             Controls.Add(Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen)));
+            ShowTotals();
         }
 
         public override void Activated() => Run(LoadSuppliers);
@@ -69,17 +83,37 @@ namespace Madara.Client.Views
         {
             var keep = (Suppliers.SelectedItem as Supplier)?.Id;
             var r = await Api.Get<JObject>("suppliers");
+            _loading = true;
             Suppliers.Items.Clear();
             foreach (var s in r["suppliers"]) Suppliers.Items.Add(s.ToObject<Supplier>());
             Suppliers.SelectedItem = Suppliers.Items.Cast<Supplier>().FirstOrDefault(s => s.Id == keep);
+            _loading = false;
+        }
+
+        /// <summary>Codes and names typed from one supplier's invoice must not be learnt for another.</summary>
+        private void SupplierChanged()
+        {
+            if (_loading || !(Suppliers.SelectedItem is Supplier now)) return;
+            _pendingGrn = null;
+            bool another = Received.Count > 0 && _lineSupplier != null && _lineSupplier != now.Id;
+            _lineSupplier = now.Id;
+            if (!another) return;
+            if (Ui.Confirm("The lines were entered for another supplier. Clear them?\n\nNo keeps them, without the supplier's codes and names."))
+            {
+                Received.Clear();
+                Lines.Items.Clear();
+                ShowTotals();
+            }
+            else
+                foreach (var line in Received) line.Request.SupplierCode = line.Request.SupplierName = null;
         }
 
         internal async Task NewSupplier()
         {
-            var v = Ui.Ask("New supplier", new[] { Field.Text("name", "Name"), Field.Text("phone", "Phone"), Field.Text("address", "Address"), Field.Text("credit", "Credit days (0 = none)", "0") });
+            var v = Ui.Ask("New supplier", new[] { Field.Text("name", "Name"), Field.Text("phone", "Phone"), Field.Text("address", "Address"), Field.Text("credit", "Credit days (0 = none)", "0"), Field.Text("payee", "Cheques payable to") });
             if (v == null) return;
             if (!int.TryParse(v["credit"], out int credit) || credit < 0 || credit > 365) { Ui.Error("Credit days must be 0 to 365."); return; }
-            var made = await Api.Post<Supplier>("suppliers", new CreateSupplierRequest { Name = v["name"], Phone = v["phone"], Address = v["address"], CreditDays = credit });
+            var made = await Api.Post<Supplier>("suppliers", new CreateSupplierRequest { Name = v["name"], Phone = v["phone"], Address = v["address"], CreditDays = credit, ChequePayee = v["payee"] });
             await LoadSuppliers();
             Suppliers.SelectedItem = Suppliers.Items.Cast<Supplier>().FirstOrDefault(s => s.Id == made.Id);
         }
@@ -116,63 +150,110 @@ namespace Madara.Client.Views
             return v["code"];
         }
 
+        /// <summary>
+        /// Our code or barcode first, then what this supplier calls it, then the only search hit. Null item: nothing
+        /// matched; cancelled: the user was asked which item and gave no answer.
+        /// </summary>
+        private async Task<(ItemDto Item, bool Cancelled)> Find(string q, Supplier supplier)
+        {
+            // the search puts an exact code first, then a barcode, so two results are enough
+            var found = await Api.Get<ItemSearchResponse>("items/search?limit=2&q=" + Uri.EscapeDataString(q));
+            var item = found.Items.FirstOrDefault(i => string.Equals(i.Code, q, StringComparison.OrdinalIgnoreCase))
+                       ?? found.Items.FirstOrDefault(i => i.Id == found.BarcodeItemId);
+            if (item != null) return (item, false);
+            if (supplier != null)
+            {
+                var named = (await Api.Get<SupplierItemsDto>($"suppliers/{supplier.Id}/items?q=" + Uri.EscapeDataString(q))).Items;
+                var byCode = named.Where(n => string.Equals(n.SupplierCode, q, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (byCode.Count > 0) named = byCode;
+                if (named.Count == 1) return (await Api.Get<ItemDto>("items/" + named[0].ItemId), false);
+                if (named.Count > 1)
+                {
+                    var choices = new List<ItemDto>();
+                    foreach (var n in named) choices.Add(await Api.Get<ItemDto>("items/" + n.ItemId));
+                    var labels = choices.Select(c => c.Code + " - " + c.Name).ToArray();
+                    var v = Ui.Ask($"{supplier.Name} uses this for more than one item", new[] { Field.Choice("item", "Which item?", labels) });
+                    int at = v == null ? -1 : Array.IndexOf(labels, v["item"]);
+                    return at < 0 ? (null, true) : (choices[at], false);
+                }
+            }
+            return (found.Total == 1 ? found.Items[0] : null, false);
+        }
+
         internal async Task AddLine()
         {
             string q = Item.Text.Trim();
             if (q.Length == 0) return;
-            var found = await Api.Get<ItemSearchResponse>("items/search?limit=2&q=" + Uri.EscapeDataString(q));
-            var item = found.Items.FirstOrDefault(i => i.Id == found.BarcodeItemId || string.Equals(i.Code, q, StringComparison.OrdinalIgnoreCase))
-                       ?? (found.Total == 1 ? found.Items[0] : null);
+            var supplier = Suppliers.SelectedItem as Supplier;
+            var (item, cancelled) = await Find(q, supplier);
+            if (cancelled) return;
             if (item == null) { Ui.Error("No single match. Scan the barcode, type the exact code, or create a new item."); return; }
+            SupplierItem known = supplier == null ? null
+                : (await Api.Get<SupplierItemsDto>($"suppliers/{supplier.Id}/items?item_id={item.Id}")).Items.FirstOrDefault();
 
-            string Price(long cents) => cents > 0 ? Money.Format(cents) : "";
-            bool packs = InPacks.Checked;
-            int size = Math.Max(1, item.PackSize);
-            string count = packs ? $" (packs of {size})" : " qty";
-            var v = Ui.Ask(item.Name, new[]
+            using (var form = new GrnLineForm(item, InPacks.Checked, known, null))
             {
-                Field.Text("batch", "Batch no"), Field.Text("expiry", "Expiry (yyyy-mm-dd)"), Field.Text("ordered", "Ordered" + count),
-                Field.Text("received", "Received" + count), Field.Text("free", "Free" + count, "0"),
-                Field.Text("cost", packs ? "Cost of one pack (Rs)" : "Unit cost (Rs)"),
-                Field.Text("sell", "Selling price per unit (Rs)", Price(item.SellingPriceCents)),
-                Field.Text("wholesale", "Wholesale price (Rs)", Price(item.WholesalePriceCents))
-            });
-            if (v == null) return;
-
-            string wholesaleText = v["wholesale"].Trim() == "" ? v["sell"] : v["wholesale"];
-            if (!int.TryParse(v["received"], out int received) || received < 0 || received > 1_000_000 ||
-                !int.TryParse(v["free"], out int free) || free < 0 || free > 1_000_000 || received + free == 0 ||
-                !Money.TryParse(v["cost"], out long cost) || !Money.TryParse(v["sell"], out long sell) || sell == 0 ||
-                !Money.TryParse(wholesaleText, out long wholesale) || v["batch"].Trim() == "" ||
-                !DateTime.TryParseExact(v["expiry"].Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry))
-            {
-                Ui.Error("Check batch, expiry (yyyy-mm-dd), quantities and prices.");
-                return;
-            }
-            if (!int.TryParse(v["ordered"], out int ordered) || ordered < 0 || ordered > 1_000_000) ordered = received;
-            if (expiry < DateTime.Today && !Ui.Confirm("This batch has already expired. Record it anyway?")) return;
-
-            int each = packs ? size : 1;
-            long units = (long)received * each, freeUnits = (long)free * each;
-            if (units > 1_000_000 || freeUnits > 1_000_000 || (long)ordered * each > int.MaxValue) { Ui.Error("That quantity is too large."); return; }
-            long unitCost = packs ? Money.UnitCost(cost, size) : cost;
-            var line = new ReceivedLine
-            {
-                Name = item.Name,
-                Request = new GrnLineRequest
+                GrnLineForm.Open(form);
+                if (form.Result.Count == 0) return;
+                int lineNo = ++_lineNo;
+                _lineSupplier = supplier?.Id;
+                foreach (var request in form.Result)
                 {
-                    ItemId = item.Id, BatchNo = v["batch"].Trim(), ExpiryDate = v["expiry"].Trim(), OrderedQty = ordered * each,
-                    ReceivedQty = packs ? 0 : received, FreeQty = packs ? 0 : free, UnitCostCents = packs ? 0 : cost,
-                    Packs = packs ? received : (int?)null, FreePacks = packs ? free : (int?)null, PackCostCents = packs ? cost : (long?)null,
-                    SellingPriceCents = sell, WholesalePriceCents = wholesale
+                    request.LineNo = lineNo;
+                    var line = new ReceivedLine { Name = item.Name, Request = request };
+                    Received.Add(line);
+                    int size = request.PackSize ?? 1, loose = request.LooseQty ?? 0;
+                    string received = request.Packs == null ? request.ReceivedQty.ToString()
+                        : $"{(long)request.Packs * size + loose} ({request.Packs} x {size}{(loose > 0 ? " + " + loose : "")})";
+                    long free = request.FreeQty + (long)(request.FreePacks ?? 0) * size;
+                    Lines.Add(line, line.Name, request.BatchNo, request.ExpiryDate, received, free, "", Money.Format(request.SellingPriceCents),
+                        request.DiscountBps == 0 ? "" : Money.Format(request.DiscountBps), "",
+                        request.RetailPriceCents == null ? "" : Money.Format(request.RetailPriceCents.Value));
                 }
-            };
-            Received.Add(line);
+            }
             _pendingGrn = null;
-            Lines.Add(line, line.Name, v["batch"], v["expiry"], packs ? $"{units} ({received} x {size})" : units.ToString(), freeUnits,
-                Money.Format(unitCost), Money.Format(sell));
+            ShowTotals();
             Item.Clear();
             Item.Focus();
+        }
+
+        private List<GrnAmount> Amounts() => GrnMath.Lines(Received.Select(r => r.Request).ToList());
+
+        /// <summary>Reads the figures typed from the paper; blank discounts are zero, blank gross and net are not given.</summary>
+        private bool Paper(out long? gross, out long discount, out long? net, out long extra)
+        {
+            bool Read(TextBox box, out long? cents)
+            {
+                cents = null;
+                if (box.Text.Trim() == "") return true;
+                if (!Money.TryParse(box.Text, out long value)) return false;
+                cents = value;
+                return true;
+            }
+            bool ok = Read(Gross, out gross) & Read(Discount, out long? d) & Read(InvoiceValue, out net) & Read(ExtraDiscount, out long? x);
+            discount = d ?? 0;
+            extra = x ?? 0;
+            return ok;
+        }
+
+        /// <summary>The lines' cost and amount, their totals, and how they differ from the invoice.</summary>
+        private void ShowTotals()
+        {
+            var amounts = Amounts();
+            for (int i = 0; i < amounts.Count && i < Lines.Items.Count; i++)
+            {
+                Lines.Items[i].SubItems[5].Text = Money.Format(amounts[i].UnitCost);
+                Lines.Items[i].SubItems[8].Text = Money.Format(amounts[i].Net);
+            }
+            bool ok = Paper(out var gross, out long discount, out var net, out long extra);
+            long ours = amounts.Sum(a => a.Amount), off = amounts.Sum(a => a.Discount) + extra;
+            string difference = !ok ? "Check the invoice figures."
+                : amounts.Count == 0 ? null
+                : gross == null || net == null ? "Enter the gross and net from the invoice."
+                : GrnMath.Mismatch(amounts, extra, gross, discount, net);
+            Totals.Text = $"Lines: gross Rs {Money.Format(ours)}, discount Rs {Money.Format(off)}, net Rs {Money.Format(ours - off)}" +
+                          (difference == null ? amounts.Count > 0 ? " - matches the invoice." : "" : "\n" + difference);
+            Totals.ForeColor = difference == null ? Theme.Muted : Theme.Danger;
         }
 
         private void RemoveLine()
@@ -182,6 +263,7 @@ namespace Madara.Client.Views
             Received.Remove(line);
             _pendingGrn = null;
             Lines.Items.Remove(Lines.SelectedItems[0]);
+            ShowTotals();
         }
 
         internal async Task Save()
@@ -192,38 +274,49 @@ namespace Madara.Client.Views
                 Ui.Error("Choose a supplier, enter the invoice number and add at least one line.");
                 return;
             }
-            long? value = null;
-            if (InvoiceValue.Text.Trim() != "")
+            if (!Paper(out var gross, out long discount, out var net, out long extra) || gross == null || net == null)
             {
-                if (!Money.TryParse(InvoiceValue.Text, out long cents)) { Ui.Error("Check the invoice value."); return; }
-                value = cents;
+                Ui.Error("Enter the gross, discount and net as printed on the invoice.");
+                return;
             }
+            string mismatch = GrnMath.Mismatch(Amounts(), extra, gross, discount, net);
+            if (mismatch != null) { Ui.Error("The lines do not match the invoice.\n" + mismatch); return; }
+
+            string invoiceNo = InvoiceNo.Text.Trim(), invoiceDate = InvoiceDate.Text.Trim();
+            var shop = await Api.Get<ShopDto>("shop");      // before saving, so the number can always be printed
             string note = "";
             // if confirming failed last time, confirm the same record instead of creating another
             if (_pendingGrn == null)
             {
+                var earlier = (await Api.Get<EarlierGrnsDto>($"grns/check?supplier_id={supplier.Id}&invoice_no={Uri.EscapeDataString(invoiceNo)}")).Grns;
+                if (earlier.Count > 0 && !Ui.Confirm($"Invoice {invoiceNo} of {supplier.Name} was already received as GRN " +
+                        string.Join(", ", earlier.Select(e => $"{e.Id} (dated {e.InvoiceDate})")) + ". Receive it again?")) return;
+
                 var made = await Api.Post<JObject>("grns", new CreateGrnRequest
                 {
-                    SupplierId = supplier.Id, InvoiceNo = InvoiceNo.Text.Trim(), InvoiceDate = InvoiceDate.Text.Trim(),
-                    InvoiceTotalCents = value, DueDate = DueDate.Text.Trim() == "" ? null : DueDate.Text.Trim(),
+                    SupplierId = supplier.Id, InvoiceNo = invoiceNo, InvoiceDate = invoiceDate,
+                    InvoiceGrossCents = gross, InvoiceDiscountCents = discount, ExtraDiscountCents = extra, InvoiceTotalCents = net,
+                    DueDate = DueDate.Text.Trim() == "" ? null : DueDate.Text.Trim(),
                     Lines = Received.Select(r => r.Request).ToList()
                 });
                 _pendingGrn = (int)made["id"];
                 long rounding = (long)made["rounding_cents"];
                 if (rounding != 0)
                     note = $"\nUnit costs are rounded to the cent: they add up to Rs {Money.Format(Math.Abs(rounding))} " +
-                           (rounding > 0 ? "less" : "more") + " than the packs.";
+                           (rounding > 0 ? "less" : "more") + " than the invoice lines.";
             }
             await Api.Post<JObject>($"grns/{_pendingGrn}/confirm", new { });
 
-            Say($"Goods received note {_pendingGrn} added to stock.");
-            Ui.Info($"{Received.Count} line(s) added to stock." + note);
+            int grn = _pendingGrn.Value, count = Received.Count;
             _pendingGrn = null;
             Received.Clear();
             Lines.Items.Clear();
-            InvoiceNo.Clear();
-            InvoiceValue.Clear();
-            DueDate.Clear();
+            foreach (var box in new[] { InvoiceNo, Gross, Discount, InvoiceValue, ExtraDiscount, DueDate }) box.Clear();
+            ShowTotals();
+            Say($"Goods received note {grn} added to stock.");
+            using (var saved = new GrnSavedForm(grn, $"{count} line(s) added to stock." + note,
+                       () => Printing.Print("GRN " + grn, Printing.GrnSlip(grn, supplier.Name, invoiceNo, invoiceDate, net.Value, shop))))
+                GrnSavedForm.Open(saved);
         }
     }
 }

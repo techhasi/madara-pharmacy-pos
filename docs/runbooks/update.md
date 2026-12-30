@@ -5,7 +5,7 @@ Try them on a spare PC first.
 
 ## Before
 - Pick a time when nobody is selling. Sales made while a failing update is being rolled back are lost.
-- Have the data key export and its passphrase (see `restore.md`).
+- Know an owner's PIN: it opens the backups (see `restore.md`).
 - Press **Back up now** (Reports > Daily summary) and check it says saved.
 - On the build PC: `dotnet build src\Madara.sln -c Release`. Copy `src\Service\bin\Release\net48` to the
   main PC, and `src\Client\bin\Release\net48` to a shared folder such as `\\MAINPC\MadaraClient`

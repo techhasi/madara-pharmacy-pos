@@ -43,7 +43,7 @@ namespace Madara.Client
             if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new LabelView(api);
             if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new ItemsView(api);
             if (api.CanManageStock) yield return new StockAdjustmentView(api);
-            if (Is("preparer", "owner")) yield return new GrnView(api);
+            if (api.CanManageStock) yield return new GrnView(api);       // owner and chosen staff (owner's rule)
             if (Is("preparer", "owner")) yield return new SuppliersView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
             if (Is("pharmacist", "owner")) yield return new PrescriptionView(api);

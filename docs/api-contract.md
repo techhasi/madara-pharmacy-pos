@@ -124,13 +124,14 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 ## 6. GRN
 
 ### POST /grns
-- Role: preparer | owner
+- Role: owner or chosen staff (`can_manage_stock`), any role; others 403 `not_chosen`
+- More fields: see "Supplier invoices on goods received" below.
 - Request: `{ supplier_id, invoice_no, invoice_date, lines: [{ item_id, batch_no, expiry_date, ordered_qty, received_qty, free_qty, unit_cost_cents, selling_price_cents, wholesale_price_cents }] }`
 - Response 201: `{ id, status: "pending" }` (stock not yet added)
 - Errors: 400, 401, 403.
 
 ### POST /grns/{id}/confirm
-- Role: preparer | owner
+- Role: owner or chosen staff
 - Request: `{}`
 - Response 200: `{ id, status: "confirmed", batches_created: int }`
 - Side effect: creates/updates `batches`, inserts new `item_prices` row per line.
@@ -238,8 +239,8 @@ Where this section differs from the text above, this section is what the service
 
 - `GET /items/search` also returns `barcode_item_id` (set when `q` is a barcode) and `available_qty` per item.
   `cost_cents` is only ever sent to the owner and chosen staff (users with `can_manage_stock`).
-- `POST /items` (preparer, owner): `{ code, name, generic_name?, unit_name?, pack_size?, barcode?, is_schedule3?, is_non_returnable?, allowed_discount_bps? }`
-- `GET /suppliers`, `POST /suppliers` (preparer, owner): `{ name, phone?, address? }`
+- `POST /items` (owner and chosen staff): `{ code, name, generic_name?, unit_name?, pack_size?, barcode?, is_schedule3?, is_non_returnable?, allowed_discount_bps? }`
+- `GET /suppliers`, `POST /suppliers` (preparer, owner, chosen staff): `{ name, phone?, address? }`
 - `GET /slips?slip_no=SL000001` (cashier, owner). Slip lines include `name`, `batch_no`, `expiry_date`.
 - `POST /slips` refuses a price that is not the current selling price (422 `price_mismatch`).
 - `POST /bills` accepts `override_username` and `override_pin` (owner) for a discount above the limit.
@@ -255,7 +256,7 @@ Where this section differs from the text above, this section is what the service
   A single bill also returns `shop` with the four fields above.
 - `GET /labels/settings` (assistant, preparer, pharmacist, owner): `{ settings: { label_frequencies, ... } }`, only the
   `label_*` phrase lists, one phrase per line. Label contents, including the patient name, are never sent to the service.
-- `GET /backup/status` (any signed-in user): `{ state, last_run, uploaded, targets }`, where `targets` has
+- `GET /backup/status` (any signed-in user): `{ state, last_run, uploaded, warning, targets }` (`warning`: the backup was made but, for example, carries no owner PIN), where `targets` has
   `local`, and `drive`, `second`, `rclone` when configured, each `{ state, last_success }`.
 - `POST /backup/run` (owner): the full status, with the file path and error texts.
   `GET /reports/daily-summary` also returns `backup_status`.
@@ -409,3 +410,17 @@ Money is integer cents. See docs/specs/suppliers.md. 403 for roles not listed.
 - `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, reserved, cost_cents } ] }`
 - `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty } ] }` -> 201 the return note. 409 `insufficient_stock`, 422 `wrong_supplier`.
 - `GET /supplier-returns/{id}` (preparer, owner): the return note, for a reprint.
+
+## Supplier invoices on goods received
+
+See docs/specs/supplier-invoices.md. Money is integer cents. All three below: owner and chosen staff.
+
+- `POST /grns` also takes `invoice_gross_cents?`, `invoice_discount_cents?` (all discounts), `extra_discount_cents?` (the part on no
+  line) and `invoice_total_cents?` (net); gross, discount and net are required (400) and each must equal the lines, else 422 `invoice_mismatch` with the difference.
+  On a line: `pack_size?`, `loose_qty?`, `discount_bps?`, `retail_price_cents?` (MRP per pack), `supplier_code?`, `supplier_name?`,
+  `line_no?` (the same number = batches of one priced line). The stored unit cost is after the line discount.
+- `extra_discount_cents` may not exceed the gross (400).
+- Staff who are not chosen get null `cost_cents`, `unit_cost_cents` and `total_cents` on `/suppliers/{id}/batches` and supplier returns.
+- `GET /grns/check?supplier_id=&invoice_no=` -> `{ grns: [ { id, invoice_date } ] }`: confirmed ones with that number.
+- `GET /suppliers/{id}/items?q=` or `?item_id=` -> `{ items: [ { item_id, code, supplier_code, supplier_name } ] }`: exact match.
+- Suppliers take and return `cheque_payee`; `POST /supplier-payments` takes `payee?` (cheques; default the supplier's).

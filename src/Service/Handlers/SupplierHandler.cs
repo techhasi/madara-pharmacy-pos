@@ -52,8 +52,8 @@ namespace Madara.Service.Handlers
             var bySupplier = invoices.ToLookup(i => i.SupplierId);
             string today = Db.Today, week = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-            return conn.Rows(@"SELECT id,name,phone,address,credit_days FROM suppliers WHERE (@s IS NULL OR id=@s) ORDER BY name COLLATE NOCASE",
-                r => new SupplierAccount { Id = r.Int(0), Name = r.Str(1), Phone = r.Str(2), Address = r.Str(3), CreditDays = r.Int(4) },
+            return conn.Rows(@"SELECT id,name,phone,address,credit_days,cheque_payee FROM suppliers WHERE (@s IS NULL OR id=@s) ORDER BY name COLLATE NOCASE",
+                r => new SupplierAccount { Id = r.Int(0), Name = r.Str(1), Phone = r.Str(2), Address = r.Str(3), CreditDays = r.Int(4), ChequePayee = r.Str(5) },
                 ("@s", supplier)).Select(account =>
             {
                 var own = bySupplier[account.Id].ToList();
@@ -102,16 +102,16 @@ namespace Madara.Service.Handlers
             {
                 Db.WithImmediate(conn, () =>
                 {
-                    var before = conn.Rows("SELECT name,phone,address,credit_days FROM suppliers WHERE id=@s",
-                        r => new { name = r.Str(0), phone = r.Str(1), address = r.Str(2), credit_days = r.Int(3) }, ("@s", id)).FirstOrDefault()
+                    var before = conn.Rows("SELECT name,phone,address,credit_days,cheque_payee FROM suppliers WHERE id=@s",
+                        r => new { name = r.Str(0), phone = r.Str(1), address = r.Str(2), credit_days = r.Int(3), cheque_payee = r.Str(4) }, ("@s", id)).FirstOrDefault()
                         ?? throw new HttpException(404, "supplier not found");
                     if (name != null && conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE AND id<>@s", ("@n", name), ("@s", id)) != null)
                         throw new HttpException(409, "supplier already exists");
                     conn.Exec(@"UPDATE suppliers SET name=COALESCE(@n,name), phone=COALESCE(@p,phone), address=COALESCE(@a,address),
-                                credit_days=COALESCE(@c,credit_days) WHERE id=@s",
-                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays), ("@s", id));
+                                credit_days=COALESCE(@c,credit_days), cheque_payee=COALESCE(@y,cheque_payee) WHERE id=@s",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays), ("@y", req.ChequePayee?.Trim()), ("@s", id));
                     Audit.Write(conn, info.UserId, "supplier_update", "supplier", id, before: before,
-                        after: new { name, phone = req.Phone, address = req.Address, credit_days = req.CreditDays });
+                        after: new { name, phone = req.Phone, address = req.Address, credit_days = req.CreditDays, cheque_payee = req.ChequePayee });
                 });
                 return new { id };
             }
@@ -146,14 +146,14 @@ namespace Madara.Service.Handlers
                         Id = r.Int(0), Date = r.Str(1), Type = "return", Number = r.Str(2),
                         Details = "Returned: " + r.Str(3).Replace('_', ' '), CreditCents = r.Num(4)
                     }, r.Str(5)), ("@s", id)));
-                entries.AddRange(conn.Rows(@"SELECT id, date(paid_at,'localtime'), method, cheque_no, cheque_date, reference, note, amount_cents, paid_at
+                entries.AddRange(conn.Rows(@"SELECT id, date(paid_at,'localtime'), method, cheque_no, cheque_date, reference, note, amount_cents, paid_at, payee
                                              FROM supplier_payments WHERE supplier_id=@s",
                     r => (new StatementEntry
                     {
                         Id = r.Int(0), Date = r.Str(1), Type = "payment", Number = $"SP{r.Int(0):D6}", CreditCents = r.Num(7),
                         Details = string.Join(", ", new[]
                         {
-                            r.Str(2) == "cheque" ? $"Cheque {r.Str(3)} dated {r.Str(4)}" : r.Str(2) == "cash" ? "Cash" : "Transfer",
+                            r.Str(2) == "cheque" ? $"Cheque {r.Str(3)} dated {r.Str(4)}" + (string.IsNullOrEmpty(r.Str(9)) ? "" : " to " + r.Str(9)) : r.Str(2) == "cash" ? "Cash" : "Transfer",
                             r.Str(5), r.Str(6)
                         }.Where(x => !string.IsNullOrEmpty(x)))
                     }, r.Str(8)), ("@s", id)));
@@ -202,16 +202,18 @@ namespace Madara.Service.Handlers
                         if (a.AmountCents > invoice.OpenCents)
                             throw new HttpException(422, "more than is open on invoice " + invoice.InvoiceNo, "over_allocation");
                     }
-                    id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by)
-                                       VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u)",
+                    string payee = !cheque ? null : !string.IsNullOrWhiteSpace(req.Payee) ? req.Payee.Trim()
+                        : conn.Text("SELECT cheque_payee FROM suppliers WHERE id=@s", ("@s", req.SupplierId));
+                    id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by,payee)
+                                       VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u,@y)",
                         ("@s", req.SupplierId), ("@a", req.AmountCents), ("@m", req.Method),
                         ("@cn", cheque ? req.ChequeNo.Trim() : null), ("@cd", cheque ? req.ChequeDate : null),
-                        ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", info.UserId));
+                        ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", info.UserId), ("@y", payee));
                     foreach (var a in allocations)
                         conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
                             ("@p", id), ("@g", a.GrnId), ("@a", a.AmountCents));
                     Audit.Write(conn, info.UserId, "supplier_payment", "supplier_payment", id,
-                        after: new { supplier_id = req.SupplierId, amount_cents = req.AmountCents, method = req.Method, cheque_no = req.ChequeNo, allocations });
+                        after: new { supplier_id = req.SupplierId, amount_cents = req.AmountCents, method = req.Method, cheque_no = req.ChequeNo, payee, allocations });
                     outstanding = Load(conn, req.SupplierId, LoadInvoices(conn, req.SupplierId)).Single().Account.OutstandingCents;
                 });
                 return new { id, outstanding_cents = outstanding };
@@ -222,11 +224,12 @@ namespace Madara.Service.Handlers
         /// <summary>Stock on the shelf that came from this supplier, expired batches included.</summary>
         public static object Batches(RequestContext rc)
         {
-            rc.Auth("preparer", "owner");
+            var info = rc.Auth("preparer", "owner");
             int id = rc.RouteId();
             using (var conn = Db.Open())
             {
                 RequireSupplier(conn, id);
+                bool cost = StockAccess.Allowed(conn, info.UserId, info.Role);
                 return new ReturnableDto
                 {
                     Batches = conn.Rows(@"
@@ -237,7 +240,7 @@ namespace Madara.Service.Handlers
                         r => new ReturnableBatch
                         {
                             BatchId = r.Int(0), Name = r.Str(1), BatchNo = r.Str(2), ExpiryDate = r.Str(3), Remaining = r.Int(4),
-                            CostCents = r.Num(5), Reserved = r.Int(6)
+                            CostCents = cost ? r.Num(5) : (long?)null, Reserved = r.Int(6)
                         }, ("@s", id))
                 };
             }
@@ -281,7 +284,7 @@ namespace Madara.Service.Handlers
                     conn.Exec("UPDATE supplier_returns SET sr_no=@n, total_cents=@t WHERE id=@id", ("@n", $"SR{id:D6}"), ("@t", total), ("@id", id));
                     Audit.Write(conn, info.UserId, "supplier_return", "supplier_return", id,
                         after: new { supplier_id = req.SupplierId, reason = req.Reason, total_cents = total, lines = req.Lines });
-                    result = ReturnNote(conn, id);
+                    result = ReturnNote(conn, id, StockAccess.Allowed(conn, info.UserId, info.Role));
                 });
                 return result;
             }
@@ -290,11 +293,11 @@ namespace Madara.Service.Handlers
         // ── GET /api/v1/supplier-returns/{id} ────────────────────────────────
         public static object GetReturn(RequestContext rc)
         {
-            rc.Auth("preparer", "owner");
-            using (var conn = Db.Open()) return ReturnNote(conn, rc.RouteId());
+            var info = rc.Auth("preparer", "owner");
+            using (var conn = Db.Open()) return ReturnNote(conn, rc.RouteId(), StockAccess.Allowed(conn, info.UserId, info.Role));
         }
 
-        private static SupplierReturnDto ReturnNote(SQLiteConnection conn, long id)
+        private static SupplierReturnDto ReturnNote(SQLiteConnection conn, long id, bool cost)
         {
             var note = conn.Rows(@"SELECT r.id, r.sr_no, s.name, r.reason, r.note, r.issued_at, u.display_name, r.total_cents
                                    FROM supplier_returns r JOIN suppliers s ON s.id=r.supplier_id JOIN users u ON u.id=r.issued_by
@@ -302,12 +305,12 @@ namespace Madara.Service.Handlers
                 r => new SupplierReturnDto
                 {
                     Id = r.Int(0), SrNo = r.Str(1), Supplier = r.Str(2), Reason = r.Str(3), Note = r.Str(4),
-                    IssuedAt = r.Str(5), IssuedBy = r.Str(6), TotalCents = r.Num(7)
+                    IssuedAt = r.Str(5), IssuedBy = r.Str(6), TotalCents = cost ? r.Num(7) : (long?)null
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "return not found");
             note.Lines = conn.Rows(@"SELECT i.name, b.batch_no, b.expiry_date, l.qty, l.unit_cost_cents
                                      FROM supplier_return_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id
                                      WHERE l.supplier_return_id=@id ORDER BY l.id",
-                r => new SupplierReturnItem { Name = r.Str(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), Qty = r.Int(3), UnitCostCents = r.Num(4) },
+                r => new SupplierReturnItem { Name = r.Str(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), Qty = r.Int(3), UnitCostCents = cost ? r.Num(4) : (long?)null },
                 ("@id", id));
             return note;
         }

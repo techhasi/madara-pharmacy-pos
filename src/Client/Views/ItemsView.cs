@@ -39,10 +39,11 @@ namespace Madara.Client.Views
             _next = Make.Button("Next", () => { _offset += PageSize; Run(LoadData); });
 
             var top = Make.Row(DockStyle.Top, Make.Field("Search", Search, 260));
-            if (api.CanManageStock || api.Role == "preparer")
-                top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
             if (api.CanManageStock)
+            {
+                top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
                 top.Controls.Add(Make.Button("Edit", () => Run(Edit)));
+            }
             top.Controls.Add(Make.Button("Batches", () => Run(Batches)));
             top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
 
@@ -114,16 +115,13 @@ namespace Madara.Client.Views
 
         internal async Task Add()
         {
+            if (!Api.CanManageStock) return;
             string code;
-            if (Api.CanManageStock)
+            using (var form = new ProductForm(Api, null))
             {
-                using (var form = new ProductForm(Api, null))
-                {
-                    await ProductForm.Open(form);
-                    code = form.Saved ? form.SavedCode : null;
-                }
+                await ProductForm.Open(form);
+                code = form.Saved ? form.SavedCode : null;
             }
-            else code = await GrnView.CreateItem(Api);
             if (code == null) return;
             Say($"Item {code} created.");
             Search.Text = code;

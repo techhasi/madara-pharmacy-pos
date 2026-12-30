@@ -1,6 +1,7 @@
 # Supplier invoices: what they print and what goods received still lacks
 
-Analysis of `Information/Supplier invoices.pdf` (11 scanned invoices, December 2026). Nothing here is built yet.
+Analysis of `Information/Supplier invoices.pdf` (11 scanned invoices, December 2026). Gaps 1-7, 10, 11, 13, 15 and 17
+are built (section 5); the sections before it describe goods received as it was.
 Compared with goods received as of the supplier dues work (`docs/specs/suppliers.md`).
 
 ## 1. Formats seen
@@ -76,3 +77,18 @@ selling and wholesale price per unit. Packs use the item's pack size; unit cost 
 2. Items 4, 6, 7, 10, 11 (speed).
 3. Items 13, 15, 17.
 4. The rest after the owner answers.
+
+## 5. Built (2026-12-30) and its rules
+
+- Owner and chosen staff only add products and create or confirm goods received.
+- The screen needs the invoice's gross, discount (blank = 0) and net, and will not save unless all equal the lines to the
+  cent. There is no override: correct the lines (OQ-76). Gross is before any discount; discount is line discounts plus
+  "discount not on lines"; net is what is owed.
+- Line discount % is taken off the line amount, rounded half-up to the cent. Unit cost = discounted line amount / units
+  paid for, half-up. Free units do not divide it. The discount on no line does not change unit costs (OQ-70).
+- Batches of one priced line are rounded once, together, and share one unit cost.
+- Packs: units per pack is editable per line; loose paid units are charged pro rata of the pack price, half-up.
+- Selling price offered = printed retail per pack / units per pack, cut down to the cent; editable (OQ-71).
+- Expiry: MM/YY, MM/YYYY, dd/mm/yyyy (or yyyy-mm-dd); a month alone is its last day (OQ-72). Batch stays required.
+- The supplier's code and name are learnt per supplier on confirming. Our own code or barcode is matched first.
+- Cheque payee per supplier; GRN number shown large and printable; a repeated invoice number asks before saving.

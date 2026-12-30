@@ -144,6 +144,12 @@ namespace Madara.Tests
             Assert.True(Count("SELECT COUNT(*) FROM slips WHERE status='open' AND expires_at > datetime('now')") >= 5);
 
             void None(string what, string sql) => Assert.True(Count(sql) == 0, what);
+            None("invoice value differs from the lines", @"SELECT COUNT(*) FROM grns g WHERE g.invoice_total_cents IS NULL
+                OR g.invoice_total_cents <> g.invoice_gross_cents - g.invoice_discount_cents
+                OR g.invoice_total_cents <> (SELECT SUM(line_total_cents) FROM grn_lines WHERE grn_id=g.id)
+                OR g.invoice_total_cents <> (SELECT SUM(received_qty * unit_cost_cents) FROM grn_lines WHERE grn_id=g.id)");
+            None("due date does not follow the credit days", @"SELECT COUNT(*) FROM grns g JOIN suppliers s ON s.id=g.supplier_id
+                WHERE g.due_date IS NOT (CASE WHEN s.credit_days>0 THEN date(g.invoice_date, '+'||s.credit_days||' days') END)");
             None("negative stock", "SELECT COUNT(*) FROM batches WHERE remaining_qty < 0");
             None("stock does not add up", @"SELECT COUNT(*) FROM batches b WHERE b.remaining_qty <> b.received_qty
                 - COALESCE((SELECT SUM(qty) FROM bill_lines WHERE batch_id=b.id),0)

@@ -39,7 +39,9 @@ namespace Madara.Client.Views
             Entries = Make.Grid("Date:108", "Number:90", "Details:200", "Charged Rs:95:r", "Credited Rs:100:r", "Balance Rs:100:r");
             Invoices = Make.Grid("Invoice no:150", "Date:108", "Due:108", "Invoice Rs:100:r", "Paid against:110:r", "Open Rs:100:r");
             Invoices.MultiSelect = true;
-            Stock = Make.Grid("Item:180", "Batch:80", "Expiry:108", "In stock:80:r", "Reserved:85:r", "Cost Rs:80:r", "Return:75:r");
+            var stock = new List<string> { "Item:180", "Batch:80", "Expiry:108", "In stock:80:r", "Reserved:85:r", "Return:75:r" };
+            if (api.CanManageStock) stock.Insert(5, "Cost Rs:80:r");      // cost is for the owner and chosen staff
+            Stock = Make.Grid(stock.ToArray());
 
             Reason = Make.Combo(120);
             Reason.Items.AddRange(Reasons.Select(r => (object)r.Text).ToArray());
@@ -130,8 +132,9 @@ namespace Madara.Client.Views
                 foreach (var b in batches)
                 {
                     _toReturn.TryGetValue(b.BatchId, out int qty);
-                    Stock.Add(b, b.Name, b.BatchNo, b.ExpiryDate, b.Remaining, b.Reserved, Money.Format(b.CostCents), qty > 0 ? qty.ToString() : "")
-                        .ForeColor = Fmt.ExpiryColor(b.ExpiryDate);
+                    var cells = new List<object> { b.Name, b.BatchNo, b.ExpiryDate, b.Remaining, b.Reserved, qty > 0 ? qty.ToString() : "" };
+                    if (Api.CanManageStock) cells.Insert(5, b.CostCents == null ? "" : Money.Format(b.CostCents.Value));
+                    Stock.Add(b, cells.ToArray()).ForeColor = Fmt.ExpiryColor(b.ExpiryDate);
                 }
                 ShowReturnTotal();
                 return;
@@ -165,7 +168,8 @@ namespace Madara.Client.Views
         private static Field[] SupplierFields(SupplierAccount a) => new[]
         {
             Field.Text("name", "Name", a?.Name), Field.Text("phone", "Phone", a?.Phone), Field.Text("address", "Address", a?.Address),
-            Field.Text("credit", "Credit days (0 = none)", (a?.CreditDays ?? 0).ToString(CultureInfo.InvariantCulture))
+            Field.Text("credit", "Credit days (0 = none)", (a?.CreditDays ?? 0).ToString(CultureInfo.InvariantCulture)),
+            Field.Text("payee", "Cheques payable to", a?.ChequePayee)
         };
 
         private static CreateSupplierRequest Request(Dictionary<string, string> v)
@@ -175,7 +179,7 @@ namespace Madara.Client.Views
                 Ui.Error("Enter a name, and credit days from 0 to 365.");
                 return null;
             }
-            return new CreateSupplierRequest { Name = v["name"].Trim(), Phone = v["phone"].Trim(), Address = v["address"].Trim(), CreditDays = days };
+            return new CreateSupplierRequest { Name = v["name"].Trim(), Phone = v["phone"].Trim(), Address = v["address"].Trim(), CreditDays = days, ChequePayee = v["payee"].Trim() };
         }
 
         internal async Task NewSupplier()
@@ -215,6 +219,7 @@ namespace Madara.Client.Views
                 Field.Text("amount", "Amount (Rs)", suggested > 0 ? Money.Format(suggested) : ""),
                 Field.Choice("method", "Paid by", new[] { "cash", "cheque", "transfer" }),
                 Field.Text("cheque_no", "Cheque no"), Field.Text("cheque_date", "Cheque date (yyyy-mm-dd)"),
+                Field.Text("payee", "Cheque payable to", chosen.ChequePayee),
                 Field.Text("reference", "Reference"), Field.Text("note", "Note")
             });
             if (v == null) return;
@@ -225,7 +230,7 @@ namespace Madara.Client.Views
             var request = new SupplierPaymentRequest
             {
                 SupplierId = chosen.Id, AmountCents = amount, Method = v["method"], ChequeNo = v["cheque_no"].Trim(),
-                ChequeDate = v["cheque_date"].Trim(), Reference = v["reference"].Trim(), Note = v["note"].Trim()
+                ChequeDate = v["cheque_date"].Trim(), Payee = v["payee"].Trim(), Reference = v["reference"].Trim(), Note = v["note"].Trim()
             };
             long left = amount;
             foreach (var i in picked)       // in the order shown: the earliest due first
@@ -250,7 +255,7 @@ namespace Madara.Client.Views
             if (!int.TryParse(v["qty"], out int qty) || qty < 0 || qty > free) { Ui.Error($"Enter 0 to {free}."); return Task.CompletedTask; }
             if (qty == 0) _toReturn.Remove(batch.BatchId);
             else _toReturn[batch.BatchId] = qty;
-            Stock.SelectedItems[0].SubItems[6].Text = qty > 0 ? qty.ToString() : "";
+            Stock.SelectedItems[0].SubItems[Stock.Columns.Count - 1].Text = qty > 0 ? qty.ToString() : "";
             ShowReturnTotal();
             return Task.CompletedTask;
         }
@@ -258,8 +263,8 @@ namespace Madara.Client.Views
         private void ShowReturnTotal()
         {
             long total = Stock.Items.Cast<ListViewItem>().Select(r => (ReturnableBatch)r.Tag)
-                .Sum(b => _toReturn.TryGetValue(b.BatchId, out int qty) ? qty * b.CostCents : 0);
-            Summary.Text = $"Set the units on each batch to send back. To be credited: Rs {Money.Format(total)}";
+                .Sum(b => _toReturn.TryGetValue(b.BatchId, out int qty) ? qty * (b.CostCents ?? 0) : 0);
+            Summary.Text = "Set the units on each batch to send back." + (Api.CanManageStock ? $" To be credited: Rs {Money.Format(total)}" : "");
         }
 
         internal async Task IssueReturn()
@@ -280,7 +285,7 @@ namespace Madara.Client.Views
             Reason.SelectedIndex = -1;
             Printing.Print(note.SrNo, Printing.ReturnNote(note, shop));
             await LoadData();
-            Say($"{note.SrNo} saved: Rs {Money.Format(note.TotalCents)} credited.");
+            Say(note.TotalCents == null ? $"{note.SrNo} saved." : $"{note.SrNo} saved: Rs {Money.Format(note.TotalCents.Value)} credited.");
         }
 
         internal async Task PrintNote()

@@ -137,6 +137,19 @@ namespace Madara.Client
         };
 
         /// <summary>Goes back to the supplier with the goods; the value is credited against what the shop owes.</summary>
+        /// <summary>The number to write on the supplier's invoice.</summary>
+        public static List<PrintLine> GrnSlip(int grn, string supplier, string invoiceNo, string invoiceDate, long netCents, ShopDto shop)
+        {
+            var doc = new List<PrintLine> { LogoLine() };
+            doc.AddRange(ShopLines(shop));
+            doc.Add(new PrintLine("GOODS RECEIVED", bold: true, center: true));
+            doc.Add(new PrintLine("GRN " + grn, center: true) { Big = true });
+            doc.Add(new PrintLine(supplier));
+            doc.Add(new PrintLine("Invoice " + invoiceNo, invoiceDate));
+            doc.Add(new PrintLine("Invoice Rs", Money.Format(netCents), bold: true));
+            return doc;
+        }
+
         public static List<PrintLine> ReturnNote(SupplierReturnDto note, ShopDto shop)
         {
             var doc = new List<PrintLine> { LogoLine() };
@@ -152,10 +165,11 @@ namespace Madara.Client
             {
                 doc.Add(new PrintLine(l.Name));
                 doc.Add(new PrintLine($"  Batch {l.BatchNo}, expiry {l.ExpiryDate}"));
-                doc.Add(new PrintLine($"  {l.Qty} x {Money.Format(l.UnitCostCents)}", Money.Format(l.Qty * l.UnitCostCents)));
+                doc.Add(l.UnitCostCents == null ? new PrintLine($"  Units: {l.Qty}")
+                    : new PrintLine($"  {l.Qty} x {Money.Format(l.UnitCostCents.Value)}", Money.Format(l.Qty * l.UnitCostCents.Value)));
             }
             doc.Add(new PrintLine { Rule = true });
-            doc.Add(new PrintLine("CREDIT Rs", Money.Format(note.TotalCents), bold: true));
+            if (note.TotalCents != null) doc.Add(new PrintLine("CREDIT Rs", Money.Format(note.TotalCents.Value), bold: true));
             doc.Add(new PrintLine("Received by (supplier):"));
             doc.Add(new PrintLine(" "));
             doc.Add(new PrintLine { Rule = true });

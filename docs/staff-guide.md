@@ -63,14 +63,21 @@ If you give cash back, the cashier records it as `paid_out`. To print a receipt 
 <div style="page-break-after: always"></div>
 
 ## Products and GRN
-**Products** (preparer, pharmacist, owner): search, filter by low, out, expiring or expired, see **Batches**,
+**Products** (preparer, pharmacist, owner, chosen staff): search, filter by low, out, expiring or expired, see **Batches**,
 print a label. **Expiry notices** lists stock near its date.
 
-**Purchase / GRN** (preparer, owner), when goods arrive
-1. Choose the supplier (or **New supplier**), type the supplier's invoice number and date.
-2. For each line: scan the item (**New item** if unknown), **Add line**, then batch number, expiry date,
-   quantities, cost and selling price exactly as on the pack and invoice.
-3. Compare with the paper invoice, then **Save and add to stock**.
+Only the owner and chosen staff add products and receive goods (the owner ticks them in **Users**).
+
+**Purchase / GRN** (owner, chosen staff), when goods arrive
+1. Choose the supplier (or **New supplier**), type the invoice number, date, and the gross, discount and net printed on it.
+2. For each invoice line: scan the item or type our code or the supplier's code (**New item** if unknown), **Add line**.
+   Enter the batch from the pack, expiry (MM/YY or dd/mm/yyyy), quantities, price, discount % and printed retail.
+   More than one batch on the line: **Add another batch of this line**.
+3. The screen shows any difference from the invoice. When it matches, **Save and add to stock**.
+4. Write the GRN number shown on the invoice (**Print GRN number** if wanted).
+
+Damaged, expired or recalled stock: the owner checks it, then the person who handles goods received takes it off in
+**Stock adjustment**. No approval is entered on the computer.
 
 <div style="page-break-after: always"></div>
 
@@ -82,6 +89,8 @@ staff, top items, stock, daily summary. **Export** saves the view as Excel, PDF 
 **Export by day/week/month** the units per period.
 
 **Daily summary** also has **Back up now** and **Cancel bill** (within 24 hours; gives the customer a credit note).
+
+A backup is opened with an owner's PIN, so use a 6-digit one, keep it to yourself and remember it.
 
 <div style="page-break-after: always"></div>
 

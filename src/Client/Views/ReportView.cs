@@ -357,6 +357,7 @@ namespace Madara.Client.Views
             var backup = r["backup_status"];
             text.AppendLine().AppendLine($"Last backup: {backup?["state"] ?? "never"} {Fmt.LocalTime((string)backup?["last_run"])}");
             if (backup?["error"] != null) text.AppendLine("Backup error: " + backup["error"]);
+            if (!string.IsNullOrEmpty((string)backup?["warning"])) text.AppendLine("Backup warning: " + backup["warning"]);
             Summary.Text = text.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
 
@@ -679,7 +680,9 @@ namespace Madara.Client.Views
         {
             Say("Backing up...");
             var r = await Api.Post<JObject>("backup/run", new { });
-            if ((string)r["state"] == "ok") Ui.Info((bool?)r["uploaded"] == true ? "Backup saved and uploaded." : "Backup saved on the main PC (no upload configured).");
+            string warning = (string)r["warning"];
+            if ((string)r["state"] == "ok") Ui.Info(((bool?)r["uploaded"] == true ? "Backup saved and uploaded." : "Backup saved on the main PC (no upload configured).")
+                                                    + (string.IsNullOrEmpty(warning) ? "" : "\n\nWarning: " + warning));
             else Ui.Error("Backup failed: " + r["error"]);
             await LoadDay();
         }

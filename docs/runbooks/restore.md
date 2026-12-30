@@ -11,10 +11,32 @@ Not yet tried on an installed PC or on Windows 8.1. Only the automated tests hav
 - Copies in `yyyy-MM` subfolders of the Google Drive folder and the second folder, if set. No day is
   ever deleted there; only the extra copies of older days are removed.
 
+## Opening a backup: the owner's PIN
+- Each backup carries the data key locked under the PIN of every active owner. A backup file and one owner's PIN
+  open it on any PC. No key file or passphrase has to be kept.
+- **A 4-digit owner PIN is very weak here.** Anyone who gets a backup file (the Drive account, the second PC, a
+  USB stick) can try PINs on their own computer, with no lock-out. With one consumer graphics card all 10,000
+  4-digit PINs take seconds, and all 6-digit PINs a few minutes. The PIN found is also the owner's sign-in PIN.
+- **Give owners the longest PIN the program takes, 6 digits**, and do not rely on it: keep backup files as private
+  as the shop's records. A longer backup secret needs a program change (OQ-66).
+- A backup keeps the PINs of the day it was made. After a PIN change, older backups still open with the old PIN only.
+- **The data key never changes.** Someone who was an owner (or learned an owner's PIN) and has any old backup can
+  get the key out of it, and that key opens newer backups too, even after they are removed or demoted and PINs are
+  changed. If that is a concern: remove their access to the Drive account, the second PC and any USB copies, and
+  change the other owners' PINs (their sign-ins and the PIN entries in later backups). Neither takes back a key
+  already recovered. Changing the key itself (rotation) is not built yet (OQ-66).
+- If a backup carries no owner PIN, **Back up now** and the daily summary show a warning: sign in as an owner and
+  back up again.
+- A PIN is added when an owner signs in, or when it is set in the program. After installing this version, **every
+  owner must sign in once**, then press **Back up now**.
+- **If every owner forgets the PIN:** on the main PC nothing is lost (it has its own key). On another PC a backup
+  opens only with an owner's PIN as it was when the backup was made; if nobody remembers it, only an exported key
+  (below) can open the file.
+- Optional extra: `MadaraService.exe --export-key E:\madara-key.txt` (administrator prompt) saves the key under a
+  passphrase. Keep it apart from the main PC and from the backups.
+
 ## Do this once, before go-live
-1. Save the data key: `MadaraService.exe --export-key E:\madara-key.txt` (administrator prompt).
-   Keep the USB stick and the passphrase somewhere other than the shop's main PC, and apart from each other.
-   **Without the key, no backup can be opened on another PC.**
+1. Give each owner a 6-digit PIN and have each sign in once.
 2. Set the folders in Settings > Backup. The folder must already exist.
    - The service runs as Local System. It cannot see a drive letter that only a signed-in user has
      (Google Drive's `G:`, mapped network drives). Use a real folder on disk that the Drive program keeps
@@ -25,7 +47,7 @@ Not yet tried on an installed PC or on Windows 8.1. Only the automated tests hav
      `rclone` (Settings > Backup, advanced) is the other route and has the same question.
 3. Press **Back up now** (Reports > Daily summary), then check the file appears in each place and on drive.google.com
    from another computer. The service only knows that it put the file in the folder, not that it was uploaded.
-4. Try a restore on a spare PC.
+4. Try a restore on a spare PC, typing an owner's PIN.
 
 ## Is it working?
 A failed backup shows a warning in the tray of the main PC and on the dashboard. `GET /backup/status` lists
@@ -44,11 +66,13 @@ The script stops the service, runs `MadaraService.exe --restore <file>` and star
 refuses while the service runs, checks the file before changing anything, and keeps the old database as
 `C:\ProgramData\MadaraPOS\madara-<time>.db.before-restore` (with its `-wal` file, if any).
 
-To undo: stop the service, delete `madara.db`, `madara.db-wal` and `madara.db-shm`, rename the
+The same PC does not ask for a PIN. To undo: stop the service, delete `madara.db`, `madara.db-wal` and `madara.db-shm`, rename the
 `.before-restore` file to `madara.db` (and `...before-restore-wal` to `madara.db-wal`), start the service.
 
 ## Restore on a new or reinstalled main PC
 1. Install the service (`Install-MadaraService.ps1`), then `Stop-Service MadaraPOS`.
-2. `MadaraService.exe --import-key <key file>` and type the passphrase.
-3. `restore.ps1 -BackupFile <file>`.
+2. `restore.ps1 -BackupFile <file>`. At `Owner PIN:` type the PIN an owner had when the backup was made. Five
+   wrong tries end the command with nothing changed; run it again to retry. The recovered key becomes this PC's
+   `data.key`; the one it replaces is kept as `data.key.<time>.before-restore` (needed to undo).
+3. Without an owner PIN but with an exported key: `MadaraService.exe --import-key <key file>` first, then step 2.
 4. Set the counters' service URL to the new PC's name at login.

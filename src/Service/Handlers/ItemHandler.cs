@@ -27,7 +27,7 @@ namespace Madara.Service.Handlers
             LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) ";
 
         /// <summary>What a search box matches, also in the medicine sales report. @like comes from <see cref="Like"/>.</summary>
-        internal const string TextMatch = @" (i.code=@q
+        internal const string TextMatch = @" (i.code=@q COLLATE NOCASE
               OR EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q)
               OR i.name LIKE @like ESCAPE '\' OR i.generic_name LIKE @like ESCAPE '\') ";
 
@@ -57,7 +57,8 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
             {
                 bool cost = rc.QBool("include_cost") && SeesCost(conn, info);
-                var items = conn.Rows(Select + " WHERE " + Match + " ORDER BY i.name LIMIT @lim OFFSET @off",
+                var items = conn.Rows(Select + " WHERE " + Match + @" ORDER BY i.code=@q COLLATE NOCASE DESC,
+                        EXISTS(SELECT 1 FROM item_barcodes ib WHERE ib.item_id=i.id AND ib.barcode=@q) DESC, i.name LIMIT @lim OFFSET @off",
                     r => Map(r, cost), ("@today", Db.Today), ("@q", q), ("@like", like), ("@lim", limit), ("@off", offset));
                 int total = (int)conn.Long("SELECT COUNT(*) FROM items i WHERE " + Match, ("@q", q), ("@like", like));
                 string barcodeHit = conn.Text(@"SELECT i.id FROM items i JOIN item_barcodes ib ON ib.item_id=i.id
@@ -196,8 +197,7 @@ namespace Madara.Service.Handlers
 
             using (var conn = Db.Open())
             {
-                bool chosen = StockAccess.Allowed(conn, info.UserId, info.Role);
-                if (!chosen && (info.Role != "preparer" || req.Details != null)) throw new HttpException(403, "forbidden");
+                StockAccess.DemandPurchasing(conn, info);
                 if (req.Details != null) Validate(req.Details);
                 long id = 0;
                 Db.WithImmediate(conn, () =>
@@ -336,18 +336,23 @@ namespace Madara.Service.Handlers
         // ── suppliers ────────────────────────────────────────────────────────
         public static object ListSuppliers(RequestContext rc)
         {
-            rc.Auth("preparer", "owner");
+            var info = rc.Auth();
             using (var conn = Db.Open())
+            {
+                if (info.Role != "preparer") StockAccess.DemandPurchasing(conn, info);
                 return new
                 {
                     suppliers = conn.Rows("SELECT id,name,phone FROM suppliers WHERE active=1 ORDER BY name",
                         r => new { id = r.Int(0), name = r.Str(1), phone = r.Str(2) })
                 };
+            }
         }
 
         public static object CreateSupplier(RequestContext rc)
         {
-            var info = rc.Auth("preparer", "owner");
+            var info = rc.Auth();
+            using (var check = Db.Open())
+                if (info.Role != "preparer") StockAccess.DemandPurchasing(check, info);
             var req = rc.Required<CreateSupplierRequest>();
             string name = req.Name?.Trim();
             if (string.IsNullOrEmpty(name)) throw new HttpException(400, "name required");
@@ -359,8 +364,8 @@ namespace Madara.Service.Handlers
                 {
                     if (conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", name)) != null)
                         throw new HttpException(409, "supplier already exists");
-                    id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days) VALUES(@n,@p,@a,@c)",
-                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays ?? 0));
+                    id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days,cheque_payee) VALUES(@n,@p,@a,@c,@y)",
+                        ("@n", name), ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays ?? 0), ("@y", req.ChequePayee?.Trim()));
                     Audit.Write(conn, info.UserId, "supplier_create", "supplier", id, after: new { name });
                 });
                 return new { id, name };

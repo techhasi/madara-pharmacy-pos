@@ -68,6 +68,7 @@ CREATE TABLE suppliers (
     rep_phone       TEXT,
     payment_terms   TEXT,
     credit_days     INTEGER NOT NULL DEFAULT 0,
+    cheque_payee    TEXT,
     active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -154,7 +155,10 @@ CREATE TABLE grns (
     received_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','cancelled')),
     invoice_total_cents INTEGER,   -- supplier invoice value; NULL = what the lines add up to
-    due_date        TEXT
+    due_date        TEXT,
+    invoice_gross_cents    INTEGER,                     -- as printed on the invoice
+    invoice_discount_cents INTEGER,                     -- all discounts, those of the lines included
+    extra_discount_cents   INTEGER NOT NULL DEFAULT 0   -- the part that belongs to no line
 );
 CREATE INDEX idx_grns_supplier ON grns(supplier_id);
 CREATE INDEX idx_grns_received_by ON grns(received_by);
@@ -175,7 +179,12 @@ CREATE TABLE grn_lines (
     wholesale_price_cents     INTEGER NOT NULL CHECK (wholesale_price_cents >= 0),
     packs                     INTEGER,   -- set when the line was received in packs
     pack_size                 INTEGER,
-    pack_cost_cents           INTEGER
+    pack_cost_cents           INTEGER,
+    discount_bps              INTEGER NOT NULL DEFAULT 0,
+    line_total_cents          INTEGER,   -- what the line is charged, after its discount
+    retail_price_cents        INTEGER,   -- printed retail (MRP) of one supplier pack
+    supplier_code             TEXT,
+    supplier_name             TEXT
 );
 CREATE INDEX idx_grn_lines_grn ON grn_lines(grn_id);
 CREATE INDEX idx_grn_lines_item ON grn_lines(item_id);
@@ -471,7 +480,8 @@ CREATE TABLE supplier_payments (
     reference       TEXT,
     note            TEXT,
     paid_by         INTEGER NOT NULL REFERENCES users(id),
-    paid_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    paid_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    payee           TEXT
 );
 CREATE INDEX idx_supplier_payments_supplier ON supplier_payments(supplier_id);
 
@@ -483,6 +493,15 @@ CREATE TABLE supplier_payment_allocations (
 );
 CREATE INDEX idx_supplier_allocations_payment ON supplier_payment_allocations(payment_id);
 CREATE INDEX idx_supplier_allocations_grn ON supplier_payment_allocations(grn_id);
+
+-- the supplier's own product code and name for our item, learnt from goods received
+CREATE TABLE supplier_items (
+    supplier_id     INTEGER NOT NULL REFERENCES suppliers(id),
+    item_id         INTEGER NOT NULL REFERENCES items(id),
+    supplier_code   TEXT,
+    supplier_name   TEXT,
+    PRIMARY KEY (supplier_id, item_id)
+);
 
 -- =========================================================================
 -- R1: Favourite keys & fridge log

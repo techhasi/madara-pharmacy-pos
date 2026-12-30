@@ -32,7 +32,7 @@ namespace Madara.Tests
             Assert.Equal("ok", (string)run["state"]);
             string file = (string)run["file"];
             var bytes = File.ReadAllBytes(file);
-            Assert.Equal("MBAK1", Encoding.ASCII.GetString(bytes, 0, 5));
+            Assert.Equal("MBAK2", Encoding.ASCII.GetString(bytes, 0, 5));
             Assert.DoesNotContain("SQLite format 3", Encoding.ASCII.GetString(bytes));
             Assert.Equal(new[] { Path.GetFileName(file) }, Names(BackupDir));        // no plain copy left behind
             Assert.Equal("ok", (string)_t.Login("owner").Get("reports/daily-summary").Body["backup_status"]["state"]);

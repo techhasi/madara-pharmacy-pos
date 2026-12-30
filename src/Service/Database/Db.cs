@@ -156,6 +156,7 @@ namespace Madara.Service
                 if (conn.Long("PRAGMA user_version") < 3) UpgradeToVersion3(conn);
                 if (conn.Long("PRAGMA user_version") < 4) UpgradeToVersion4(conn);
                 if (conn.Long("PRAGMA user_version") < 5) UpgradeToVersion5(conn);
+                if (conn.Long("PRAGMA user_version") < 6) UpgradeToVersion6(conn);
                 SeedSettings(conn);
             }
         }
@@ -274,6 +275,35 @@ namespace Madara.Service
                 conn.Exec("CREATE INDEX IF NOT EXISTS idx_supplier_allocations_payment ON supplier_payment_allocations(payment_id)");
                 conn.Exec("CREATE INDEX IF NOT EXISTS idx_supplier_allocations_grn ON supplier_payment_allocations(grn_id)");
                 conn.Exec("PRAGMA user_version = 5");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>Supplier invoice figures on goods received, supplier product codes and the cheque payee.</summary>
+        private static void UpgradeToVersion6(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has all of this from schema.sql
+                void Column(string table, string name, string type)
+                {
+                    if (conn.Long($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{name}'") == 0)
+                        conn.Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+                }
+                Column("suppliers", "cheque_payee", "TEXT");
+                Column("supplier_payments", "payee", "TEXT");
+                Column("grns", "invoice_gross_cents", "INTEGER");
+                Column("grns", "invoice_discount_cents", "INTEGER");
+                Column("grns", "extra_discount_cents", "INTEGER NOT NULL DEFAULT 0");
+                Column("grn_lines", "discount_bps", "INTEGER NOT NULL DEFAULT 0");
+                Column("grn_lines", "line_total_cents", "INTEGER");
+                Column("grn_lines", "retail_price_cents", "INTEGER");
+                Column("grn_lines", "supplier_code", "TEXT");
+                Column("grn_lines", "supplier_name", "TEXT");
+                conn.Exec(@"CREATE TABLE IF NOT EXISTS supplier_items (
+                    supplier_id INTEGER NOT NULL REFERENCES suppliers(id), item_id INTEGER NOT NULL REFERENCES items(id),
+                    supplier_code TEXT, supplier_name TEXT, PRIMARY KEY (supplier_id, item_id))");
+                conn.Exec("PRAGMA user_version = 6");
                 tx.Commit();
             }
         }

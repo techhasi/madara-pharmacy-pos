@@ -59,8 +59,8 @@ nimal 6666, kumari 7777, sanduni 8888. The six unpaid slips stay open for 12 hou
 - Encrypted backups go to `%ProgramData%\MadaraPOS\backups` nightly at 01:30 (or at the next start), hourly
   during opening hours and when the last shift closes; the last 14 days are kept.
 - Set the Google Drive and second-PC folders in Settings > Backup.
-- **Run `MadaraService.exe --export-key <file>` once and keep the file and passphrase away from the PC.**
-  Without it no backup can be opened on another PC.
+- **A backup opens on another PC with an owner's PIN** (as it was when the backup was made). Use a 6-digit owner
+  PIN: anyone with a backup file can try to guess it. `--export-key` remains as an optional extra.
 - Restore: `infra\backup\restore.ps1`, see `docs/runbooks/restore.md`.
 - Update: `infra\installer\update.ps1` then `update-client.ps1`, see `docs/runbooks/update.md`.
 

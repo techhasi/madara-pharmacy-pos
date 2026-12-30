@@ -39,6 +39,7 @@ namespace Madara.Tests
             var grn = owner.Ok("grns", new
             {
                 supplier_id = (int)owner.Get("suppliers").Body["suppliers"][0]["id"], invoice_no = "N" + item, invoice_date = Date(0),
+                invoice_gross_cents = 10 * cost, invoice_discount_cents = 0, invoice_total_cents = 10 * cost,
                 lines = new[] { new { item_id = item, batch_no = "SECOND", expiry_date = Date(400), ordered_qty = 10, received_qty = 10,
                                       free_qty = 0, unit_cost_cents = cost, selling_price_cents = price, wholesale_price_cents = price } }
             });

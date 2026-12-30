@@ -40,6 +40,7 @@ namespace Madara.Service.Handlers
                     Audit.Write(conn, info.UserId, "user_create", "user", id,
                         after: new { username, role = req.Role, can_manage_stock = req.CanManageStock == true });
                 });
+                if (req.Role == "owner") OwnerKeys.Current.Refresh(conn, (int)id, req.Pin, hash);
                 return new UserDto { Id = (int)id, Username = username, DisplayName = display, Role = req.Role, Active = true, CanManageStock = req.CanManageStock == true };
             }
         }
@@ -76,6 +77,9 @@ namespace Madara.Service.Handlers
                         new { after.DisplayName, after.Role, after.Active, after.CanManageStock, pin_changed = hash != null });
                 });
                 if (req.Pin != null || req.Role != null || req.Active == false) TokenStore.RevokeUser(id);
+                // the copy of the data key under the old PIN goes; without a PIN here a new one waits for the next sign-in
+                if (req.Pin != null || after.Role != "owner" || !after.Active) OwnerKeys.Current.Remove(id);
+                if (req.Pin != null && after.Role == "owner" && after.Active) OwnerKeys.Current.Refresh(conn, id, req.Pin, hash);
                 return after;
             }
         }

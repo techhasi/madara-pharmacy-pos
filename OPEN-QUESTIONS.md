@@ -211,16 +211,14 @@ lists in Settings > Labels, but "Patient:", "Invoice", "for N days", the dose un
 Labels print the shop name and telephone from Settings > Receipt. The telephone is blank until the owner
 enters it (the old system's invoice shows 037-2281340).
 
-**OQ-45 - Chosen staff (built 2026-12-30)**
-The owner ticks "Edits products, adjusts stock, sees cost" in Users. The brief says two people; no limit is enforced,
-and any role may be chosen. Cost is now hidden from cashiers who are not chosen (and from unchosen preparers and
-pharmacists, as before). Preparers may still add items and receive goods, so they type costs from supplier invoices.
-Should adding items and receiving goods also be limited to chosen staff?
+**OQ-45 - answered (owner, 2026-12-30)** Only chosen staff (the owner, or "Chosen staff" ticked in Users) add products
+and enter purchase costs, i.e. create and confirm goods received. They also adjust stock, see cost and sell wholesale.
+The brief says two people; no limit is enforced, and any role may be chosen.
 
-**OQ-46 - Stock adjustment rules (to confirm)**
-Reasons are counted, damaged, expired, recalled and other (note required). Damaged, expired and recalled can only
-take stock off. Units held by unpaid slips cannot be taken off. There is no approval step and no value limit.
-Items that are inactive must be made active again before their stock can be adjusted.
+**OQ-46 - answered (owner, 2026-12-30)** Damaged, expired and recalled removals need no approval in the system: the
+owner checks the goods by hand, then the person who handles goods received takes them off. Stock adjustment stays as
+built: reasons counted, damaged, expired, recalled and other (note required); damaged, expired and recalled only take
+stock off; units held by unpaid slips cannot be taken off; no value limit; an inactive item is made active first.
 
 **OQ-47 - Item fields not yet used elsewhere**
 Each item's "expiry notice days" and maximum stock are saved but not used: the expiry alerts use the shop setting
@@ -232,9 +230,10 @@ The main PC keeps 14 days with a backup: every copy of the newest two days, the 
 Drive and second-PC folders are tidied the same way but no day is ever deleted there, so they grow by about
 one file a day. Is that right?
 
-**OQ-49 — Data key**
-Backups are now wholly encrypted: without the data key (on the main PC, or its exported copy and passphrase)
-none of them can be opened. Who keeps the export and the passphrase, and where?
+**OQ-49 — Data key (answered 2026-12-30)**
+Owner: "Let's make the backup be opened with the owner's PIN." Built: every backup carries the data key locked under
+each active owner's PIN; the exported key file is optional. The owner was warned that a short PIN can be guessed by
+anyone holding a backup file, and 6 digits were recommended (see `docs/runbooks/restore.md`).
 
 **OQ-50 — Held sales (built 2026-12-30)**
 A held sale keeps its stock for the same time as a printed slip (setting `slip_expiry_minutes`, default 30) and is then
@@ -292,3 +291,37 @@ of profit altogether, even when their items were not put back.
 **OQ-57 — Cost accuracy**
 Profit uses the cost stored on the batch. Receiving the same batch number and expiry again keeps the first cost,
 free units are costed like paid ones, and a batch entered with cost 0 shows as pure profit. Is that acceptable?
+
+**OQ-66 - Backup secret strength and data key rotation**
+A 4-6 digit owner PIN can be guessed in seconds to minutes by anyone holding a backup file, and the data key never
+changes, so a former owner with an old backup and their old PIN can open newer backups too. Is that acceptable, or
+should there be a longer backup passphrase for owners and a way to change the data key (re-encrypting patient data)?
+Owner answer (2026-12-30): the backup PIN is the same as the owner's 4-digit login PIN, kept at 4 digits; the owner
+accepts the offline-guessing risk. Data key rotation is still open.
+
+## Supplier invoices on goods received
+
+**OQ-70 - Discounts and unit cost** We store the line amount after its discount and divide by the units paid for. A
+discount on the whole invoice lowers what is owed but no unit cost. Free units get the same unit cost. Right? Should an
+invoice discount, or free units, lower the unit cost?
+
+**OQ-71 - Printed retail** The selling price offered is retail / units, cut down to the cent. Should it always be sold at
+that figure, or may it differ (it can be changed now, with a warning)?
+
+**OQ-72 - Month-only expiry** MM/YY is taken as the last day of that month. Right?
+
+**OQ-73 - Invoice figures** We read "gross" as before any discount and "discount" as all discounts together. Does any
+supplier print a total that is already after line discounts, or take returns or VAT off within the net (OQ-61, gap 14
+and 18 of docs/specs/supplier-invoices.md)?
+
+**OQ-74 - Cheque payee** The preparer may edit suppliers, the payee included (changes are in the audit log). Should only
+the owner change who cheques are made out to?
+
+**OQ-76 - Rounding against the paper** Totals must match to the cent, with no tolerance and no override. We round each
+line's discount half-up, so two lines of Rs 0.05 at 50% give a discount of Rs 0.06 where a paper that rounds once on
+the total prints Rs 0.05, and the invoice cannot be saved. Is a tolerance of 1 cent per line wanted, or an override by
+the owner (with a reason), or neither?
+
+**OQ-75 - Still open from the invoices** GRN numbering to continue the paper series (near 22,400), "paid now" for cash
+invoices, invoices that print no batch or expiry, which of two numbers is the invoice number (Dinsu), which code is the
+batch (Healthguard), and the handwritten numbers.
