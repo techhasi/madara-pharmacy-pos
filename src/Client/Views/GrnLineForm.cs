@@ -28,6 +28,9 @@ namespace Madara.Client.Views
         private readonly Label _expiryWords, _priceWarning, _added;
         private bool _sellTyped, _offering;
 
+        /// <summary>What the printed retail price is for: index 0 per pack, 1 per unit.</summary>
+        internal readonly ComboBox RetailBasis;
+
         /// <summary>One request for each batch; empty until the line is accepted.</summary>
         internal readonly List<GrnLineRequest> Result = new List<GrnLineRequest>();
         internal TextBox Box(string name) => _boxes[name];
@@ -68,12 +71,12 @@ namespace Madara.Client.Views
             Row(Input("code", "Supplier's code", 150, known?.SupplierCode ?? supplierCode), Input("sname", "Supplier's name for it", 330, known?.SupplierName),
                 Input("pack", "Units per pack", 130, Math.Max(1, item.PackSize).ToString(CultureInfo.InvariantCulture)));
             Row(Input("batch", "Batch no (from the pack)", 200), Input("expiry", "Expiry (MM/YY or dd/mm/yyyy)", 210), _expiryWords = Note(Theme.Muted));
-            var quantities = new List<Control> { Input("ordered", "Ordered" + count, 120), Input("received", "Received" + count, 130), Input("free", "Free" + count, 110) };
-            if (packs) quantities.AddRange(new[] { Input("loose", "Loose units", 110), Input("loosefree", "Loose free", 110) });
+            var quantities = new List<Control> { Input("ordered", "Ordered" + count, 120), Input("received", "Received" + count, 130), Input("free", packs ? "Bonus packs" : "Bonus units", 110) };
+            if (packs) quantities.AddRange(new[] { Input("loose", "Loose units", 110), Input("loosefree", "Bonus units", 110) });
             Row(quantities.ToArray());
             Row(Make.Button("Add another batch of this line", AddBatch), _added = Note(Theme.Ink));
             Row(Input("cost", packs ? "Cost of one pack (Rs)" : "Unit cost (Rs)", 170), Input("discount", "Discount %", 100),
-                Input("mrp", "Retail / MRP per pack (Rs)", 200));
+                Input("mrp", "Retail / MRP (Rs)", 160), Make.Field("Printed price is", RetailBasis = Make.Combo(110), 130));
             Row(Input("sell", "Selling price per unit (Rs)", 200, Price(item.SellingPriceCents)),
                 Input("wholesale", "Wholesale price (Rs)", 170, Price(item.WholesalePriceCents)), current = Note(Theme.Muted));
             current.Text = $"Now: selling Rs {Money.Format(item.SellingPriceCents)}, wholesale Rs {Money.Format(item.WholesalePriceCents)}";
@@ -94,6 +97,9 @@ namespace Madara.Client.Views
             _boxes["expiry"].TextChanged += (s, e) => _expiryWords.Text =
                 Expiry.TryParse(_boxes["expiry"].Text, out var d) ? "= " + d.ToString("d MMMM yyyy", CultureInfo.InvariantCulture) : "";
             _boxes["sell"].TextChanged += (s, e) => { if (!_offering) _sellTyped = true; Warn(); };
+            RetailBasis.Items.AddRange(new object[] { "per pack", "per unit" });
+            RetailBasis.SelectedIndex = item.MrpPerUnit ? 1 : 0;
+            RetailBasis.SelectedIndexChanged += (s, e) => Offer();
             _boxes["mrp"].TextChanged += (s, e) => Offer();
             _boxes["pack"].TextChanged += (s, e) => Offer();
             foreach (var name in new[] { "wholesale", "cost", "discount" }) _boxes[name].TextChanged += (s, e) => Warn();
@@ -102,9 +108,15 @@ namespace Madara.Client.Views
 
         private string Value(string name) => _boxes.TryGetValue(name, out var box) ? box.Text.Trim() : "";
 
-        /// <summary>Retail of one unit from the printed pack price, cut down to the cent as staff write it.</summary>
+        private bool PerUnit => RetailBasis.SelectedIndex == 1;
+
+        /// <summary>Retail of one unit from the printed price; see <see cref="GrnMath.RetailUnit"/>.</summary>
         private long? RetailUnit()
-            => Money.TryParse(Value("mrp"), out long mrp) && mrp > 0 && int.TryParse(Value("pack"), out int size) && size > 0 ? mrp / size : (long?)null;
+        {
+            if (!Money.TryParse(Value("mrp"), out long mrp) || mrp <= 0) return null;
+            if (PerUnit) return mrp;
+            return int.TryParse(Value("pack"), out int size) && size > 0 ? GrnMath.RetailUnit(mrp, size, false) : (long?)null;
+        }
 
         private void Offer()
         {
@@ -183,7 +195,7 @@ namespace Madara.Client.Views
             var batch = ReadBatch();
             if (batch == null) return;
             _batches.Add(batch);
-            _added.Text = "Batches so far: " + string.Join("; ", _batches.Select(b => $"{b.Batch} to {b.Expiry}, {b.Received + b.Loose} + {b.Free + b.LooseFree} free"));
+            _added.Text = "Batches so far: " + string.Join("; ", _batches.Select(b => $"{b.Batch} to {b.Expiry}, {b.Received + b.Loose} + {b.Free + b.LooseFree} bonus"));
             foreach (var name in BatchBoxes) if (_boxes.TryGetValue(name, out var box)) box.Text = "";
             _boxes["batch"].Focus();
         }
@@ -192,7 +204,10 @@ namespace Madara.Client.Views
         {
             if (!int.TryParse(Value("pack"), out int size) || size < 1 || size > 1_000_000) { Ui.Error("Units per pack must be 1 or more."); return; }
             long bps = 0, mrp = 0;
-            if (!Money.TryParse(Value("cost"), out long cost) || (Value("discount") != "" && (!Money.TryParse(Value("discount"), out bps) || bps > 10000)) ||
+            // a line of bonus goods only has no price on the paper
+            bool nothingPaid = _batches.All(b => b.Received + b.Loose == 0) && Value("received").Trim('0') == "" && Value("loose").Trim('0') == "";
+            long cost = 0;
+            if ((!(nothingPaid && Value("cost") == "") && !Money.TryParse(Value("cost"), out cost)) || (Value("discount") != "" && (!Money.TryParse(Value("discount"), out bps) || bps > 10000)) ||
                 (Value("mrp") != "" && !Money.TryParse(Value("mrp"), out mrp)))
             {
                 Ui.Error("Check the cost, the discount (0 to 100) and the retail price.");
@@ -223,6 +238,7 @@ namespace Madara.Client.Views
                 ReceivedQty = _packs ? 0 : b.Received, FreeQty = _packs ? b.LooseFree : b.Free, UnitCostCents = _packs ? 0 : cost,
                 Packs = _packs ? b.Received : (int?)null, FreePacks = _packs ? b.Free : (int?)null, LooseQty = _packs ? b.Loose : (int?)null,
                 PackCostCents = _packs ? cost : (long?)null, DiscountBps = (int)bps, RetailPriceCents = Value("mrp") == "" ? (long?)null : mrp,
+                RetailPerUnit = PerUnit,
                 SellingPriceCents = sell, WholesalePriceCents = wholesale,
                 SupplierCode = Value("code") == "" ? null : Value("code"), SupplierName = Value("sname") == "" ? null : Value("sname")
             }));

@@ -104,6 +104,136 @@ namespace Madara.Tests
         });
 
         [Fact]
+        public void Paid_now_vat_bonus_and_price_per_unit_on_goods_received() => Sta(async () =>
+        {
+            var owner = await SignIn("owner", "O1");
+            _t.Sql("INSERT INTO suppliers(name,cheque_payee) VALUES('Healthguard','Healthguard Pharmacy Ltd')");
+            _t.Sql("INSERT INTO items(code,name,pack_size) VALUES('E1','Eye drops',10)");
+            var grn = new GrnView(owner);
+            var f = Host(grn);
+            await grn.LoadSuppliers();
+            grn.Suppliers.SelectedIndex = 0;
+            Assert.Equal("Healthguard Pharmacy Ltd", grn.Payee.Text);
+            Assert.False(grn.ChequeNo.Visible);
+
+            _onLine = form =>
+            {
+                Assert.Equal("54.76", form.Box("sell").Text);       // per pack to start with
+                form.RetailBasis.SelectedIndex = 1;
+                Assert.Equal("547.60", form.Box("sell").Text);
+                Shot(form, "69-grn-line-per-unit-bonus");
+            };
+            grn.InPacks.Checked = true;
+            Line(("batch", "H1"), ("expiry", "06/27"), ("received", "2"), ("free", "1"), ("loosefree", "3"), ("cost", "400"), ("mrp", "547.60"));
+            grn.Item.Text = "E1";
+            await grn.AddLine();
+            Assert.Equal("13", grn.Lines.Items[0].SubItems[4].Text);
+            Assert.Equal("547.60 /unit", grn.Lines.Items[0].SubItems[9].Text);
+
+            grn.InvoiceNo.Text = "HG-1";
+            grn.Gross.Text = "800";
+            grn.Vat.Text = "144";
+            grn.InvoiceValue.Text = "944";
+            Assert.Contains("VAT Rs 144.00, net Rs 944.00 - matches the invoice.", grn.Totals.Text);
+            grn.CashBill.Checked = true;
+            grn.PaidNowBox.Checked = true;
+            grn.PaidMethod.SelectedItem = "cheque";
+            Assert.True(grn.ChequeNo.Visible);
+            await grn.Save();
+            Assert.Contains("cheque number", _errors.Last());
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM grns"));
+            _errors.Clear();
+            grn.ChequeNo.Text = "445566";
+            Shot(f, "70-grn-paid-vat");
+            f.ClientSize = new System.Drawing.Size(784, 525);
+            Shot(f, "71-grn-paid-vat-small");
+
+            await grn.Save();
+            Assert.Empty(_errors);
+            Assert.Contains("Paid now by cheque 445566: Rs 944.00.", _infos.Last());
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM supplier_payments WHERE amount_cents=94400 AND payee='Healthguard Pharmacy Ltd'"));
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM grns WHERE vat_cents=14400 AND cash_bill=1"));
+            Assert.Equal(33, _t.Count("SELECT remaining_qty FROM batches"));
+            Assert.Equal(1, _t.Count("SELECT mrp_per_unit FROM items"));
+            Assert.False(grn.PaidNowBox.Checked);
+            var slip = Printing.GrnSlip(1, "Healthguard", "HG-1", "2026-12-30", 94400, new Madara.Shared.ShopDto(), 14400, "cheque 445566");
+            Shot(slip, "72-grn-slip-vat-paid");
+
+            var suppliers = new SuppliersView(owner);
+            var f1 = Host(suppliers);
+            await suppliers.LoadData();
+            suppliers.Pick((int)_t.Count("SELECT id FROM suppliers"));
+            suppliers.Tabs.Current = "statement";
+            await suppliers.ShowTab();
+            Shot(f1, "73-statement-vat");
+
+            var reports = new ReportView(owner);
+            var f2 = Host(reports);
+            await reports.LoadData();
+            reports.Tabs.Current = "purchases";
+            await reports.ShowTab();
+            Assert.Equal("Healthguard", reports.Table.Items[0].SubItems[2].Text);
+            Assert.Equal("144.00", reports.Table.Items[0].SubItems[6].Text);
+            Shot(f2, "74-purchases");
+            f2.ClientSize = new System.Drawing.Size(784, 525);
+            Shot(f2, "75-purchases-small");
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".csv");
+            ReportView.PickFile = _ => path;
+            reports.Export("csv");
+            string csv = System.IO.File.ReadAllText(path);
+            Assert.Contains("\"VAT, Rs\"", csv);
+            Assert.Contains("144.00", csv);
+            System.IO.File.Delete(path);
+        });
+
+        [Fact]
+        public void A_save_whose_answer_was_lost_is_reported_and_not_paid_twice() => Sta(async () =>
+        {
+            var owner = await SignIn("owner", "O1");
+            _t.Sql("INSERT INTO suppliers(name,cheque_payee) VALUES('Dinsu','Dinsu Lanka')");
+            _t.Sql("INSERT INTO items(code,name) VALUES('A','Item A')");
+            var grn = new GrnView(owner);
+            var f = Host(grn);
+            await grn.LoadSuppliers();
+            grn.Suppliers.SelectedIndex = 0;
+            Line(("batch", "B1"), ("expiry", "07/2029"), ("received", "10"), ("cost", "1"), ("sell", "2"));
+            grn.Item.Text = "A";
+            await grn.AddLine();
+            grn.InvoiceNo.Text = "L-1";
+            grn.Gross.Text = grn.InvoiceValue.Text = "10";
+            grn.PaidNowBox.Checked = true;
+            grn.PaidMethod.SelectedItem = "cheque";
+            grn.ChequeNo.Text = "778899";
+            grn.ChequeDate.Text = "2027-01-15";
+            grn.Payee.Text = "Cash";                 // for this invoice only
+
+            // the goods are saved as pending, the confirm fails on this side, and the service completes it
+            _t.Sql("CREATE TRIGGER cut BEFORE INSERT ON batches BEGIN SELECT RAISE(ABORT, 'cut'); END");
+            await Assert.ThrowsAsync<ApiException>(() => grn.Save());
+            _t.Sql("DROP TRIGGER cut");
+            long id = _t.Count("SELECT id FROM grns");
+            _t.Login("owner").Ok($"grns/{id}/confirm", new { paid_now = new { method = "cheque", cheque_no = "778899" } });
+
+            await grn.Save();
+            Assert.Contains($"already saved as GRN {id}. Do not enter it again.", _infos.Last());
+            Assert.Contains("recorded as paid by cheque 778899: Rs 10.00. Do not pay it again.", _infos.Last());
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM grns"));
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Empty(grn.Received);
+            Assert.False(grn.PaidNowBox.Checked);
+            Assert.Equal("Dinsu Lanka", grn.Payee.Text);
+            Assert.Equal("", grn.ChequeDate.Text);
+
+            // shown again after the supplier's payee was changed
+            grn.Payee.Text = "Someone";
+            grn.ChequeDate.Text = "2027-02-01";
+            _t.Sql("UPDATE suppliers SET cheque_payee='Dinsu (Pvt) Ltd'");
+            await grn.LoadSuppliers();
+            Assert.Equal("Dinsu (Pvt) Ltd", grn.Payee.Text);
+            Assert.Equal("", grn.ChequeDate.Text);
+        });
+
+        [Fact]
         public void Wholesale_price_warnings_on_a_line() => Sta(async () =>
         {
             var item = new Madara.Shared.ItemDto { Id = 1, Name = "Paracetamol", PackSize = 10, SellingPriceCents = 6000, WholesalePriceCents = 5800 };

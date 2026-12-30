@@ -117,7 +117,8 @@ CREATE TABLE items (
     is_non_returnable    INTEGER NOT NULL DEFAULT 0 CHECK (is_non_returnable IN (0,1)),
     active               INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
     created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    updated_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    mrp_per_unit         INTEGER NOT NULL DEFAULT 0     -- printed retail is per unit, not per pack (user_version 8)
 );
 CREATE INDEX idx_items_name ON items(name);
 CREATE INDEX idx_items_generic ON items(generic_name);
@@ -169,7 +170,9 @@ CREATE TABLE grns (
     due_date        TEXT,
     invoice_gross_cents    INTEGER,                     -- as printed on the invoice
     invoice_discount_cents INTEGER,                     -- all discounts, those of the lines included
-    extra_discount_cents   INTEGER NOT NULL DEFAULT 0   -- the part that belongs to no line
+    extra_discount_cents   INTEGER NOT NULL DEFAULT 0,  -- the part that belongs to no line
+    vat_cents              INTEGER NOT NULL DEFAULT 0,  -- added on top of gross less discount (user_version 8)
+    cash_bill              INTEGER NOT NULL DEFAULT 0   -- marked as a cash bill; pays nothing (user_version 8)
 );
 CREATE INDEX idx_grns_supplier ON grns(supplier_id);
 CREATE INDEX idx_grns_received_by ON grns(received_by);
@@ -193,9 +196,10 @@ CREATE TABLE grn_lines (
     pack_cost_cents           INTEGER,
     discount_bps              INTEGER NOT NULL DEFAULT 0,
     line_total_cents          INTEGER,   -- what the line is charged, after its discount
-    retail_price_cents        INTEGER,   -- printed retail (MRP) of one supplier pack
+    retail_price_cents        INTEGER,   -- printed retail (MRP): of one supplier pack, or of one unit
     supplier_code             TEXT,
-    supplier_name             TEXT
+    supplier_name             TEXT,
+    retail_per_unit           INTEGER NOT NULL DEFAULT 0   -- the printed retail is per unit (user_version 8)
 );
 CREATE INDEX idx_grn_lines_grn ON grn_lines(grn_id);
 CREATE INDEX idx_grn_lines_item ON grn_lines(item_id);

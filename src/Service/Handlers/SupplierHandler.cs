@@ -27,16 +27,18 @@ namespace Madara.Service.Handlers
             SELECT g.id, g.supplier_id, g.invoice_no, g.invoice_date, g.due_date,
                    COALESCE(g.invoice_total_cents,
                             (SELECT SUM(l.received_qty * l.unit_cost_cents) FROM grn_lines l WHERE l.grn_id=g.id), 0),
-                   COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id), 0)
+                   COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id), 0),
+                   g.vat_cents, g.cash_bill
             FROM grns g WHERE g.status='confirmed' AND (@s IS NULL OR g.supplier_id=@s)";
 
-        private sealed class Invoice : SupplierInvoice { public int SupplierId; }
+        private sealed class Invoice : SupplierInvoice { public int SupplierId; public long VatCents; public bool CashBill; }
 
         private static List<Invoice> LoadInvoices(SQLiteConnection conn, int? supplier)
             => conn.Rows(Invoices, r => new Invoice
             {
                 GrnId = r.Int(0), SupplierId = r.Int(1), InvoiceNo = r.Str(2), InvoiceDate = r.Str(3), DueDate = r.Str(4),
-                TotalCents = r.Num(5), PaidCents = r.Num(6), OpenCents = r.Num(5) - r.Num(6)
+                TotalCents = r.Num(5), PaidCents = r.Num(6), OpenCents = r.Num(5) - r.Num(6),
+                VatCents = r.Num(7), CashBill = r.Int(8) == 1
             }, ("@s", supplier));
 
         private static Dictionary<int, long> Sums(SQLiteConnection conn, string sql, int? supplier)
@@ -137,7 +139,10 @@ namespace Madara.Service.Handlers
                 entries.AddRange(invoices.Select(i => (new StatementEntry
                 {
                     Date = i.InvoiceDate, Type = "grn", Id = i.GrnId, Number = i.InvoiceNo, ChargeCents = i.TotalCents,
-                    Details = "Goods received" + (i.DueDate == null ? "" : ", due " + i.DueDate)
+                    VatCents = i.VatCents,
+                    Details = "Goods received" + (i.CashBill ? " (cash bill)" : "") +
+                              (i.VatCents == 0 ? "" : ", includes VAT Rs " + Money.Format(i.VatCents)) +
+                              (i.DueDate == null ? "" : ", due " + i.DueDate)
                 }, at[i.GrnId])));
                 entries.AddRange(conn.Rows(@"SELECT id, date(issued_at,'localtime'), sr_no, reason, total_cents, issued_at
                                              FROM supplier_returns WHERE supplier_id=@s AND status='confirmed'",
@@ -202,22 +207,49 @@ namespace Madara.Service.Handlers
                         if (a.AmountCents > invoice.OpenCents)
                             throw new HttpException(422, "more than is open on invoice " + invoice.InvoiceNo, "over_allocation");
                     }
-                    string payee = !cheque ? null : !string.IsNullOrWhiteSpace(req.Payee) ? req.Payee.Trim()
-                        : conn.Text("SELECT cheque_payee FROM suppliers WHERE id=@s", ("@s", req.SupplierId));
-                    id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by,payee)
-                                       VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u,@y)",
-                        ("@s", req.SupplierId), ("@a", req.AmountCents), ("@m", req.Method),
-                        ("@cn", cheque ? req.ChequeNo.Trim() : null), ("@cd", cheque ? req.ChequeDate : null),
-                        ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", info.UserId), ("@y", payee));
-                    foreach (var a in allocations)
-                        conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
-                            ("@p", id), ("@g", a.GrnId), ("@a", a.AmountCents));
-                    Audit.Write(conn, info.UserId, "supplier_payment", "supplier_payment", id,
-                        after: new { supplier_id = req.SupplierId, amount_cents = req.AmountCents, method = req.Method, cheque_no = req.ChequeNo, payee, allocations });
+                    string payee = Payee(conn, req.SupplierId, req.Method, req.Payee);
+                    id = Record(conn, info.UserId, req, allocations, payee);
                     outstanding = Load(conn, req.SupplierId, LoadInvoices(conn, req.SupplierId)).Single().Account.OutstandingCents;
                 });
                 return new { id, outstanding_cents = outstanding };
             }
+        }
+
+        private static string Payee(SQLiteConnection conn, int supplier, string method, string given)
+            => method != "cheque" ? null : !string.IsNullOrWhiteSpace(given) ? given.Trim()
+                : conn.Text("SELECT cheque_payee FROM suppliers WHERE id=@s", ("@s", supplier));
+
+        /// <summary>Writes a checked payment and what it is set against; the caller holds the write transaction.</summary>
+        private static long Record(SQLiteConnection conn, int user, SupplierPaymentRequest req, List<PaymentAllocation> allocations, string payee)
+        {
+            bool cheque = req.Method == "cheque";
+            long id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by,payee)
+                                    VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u,@y)",
+                ("@s", req.SupplierId), ("@a", req.AmountCents), ("@m", req.Method),
+                ("@cn", cheque ? req.ChequeNo.Trim() : null), ("@cd", cheque ? req.ChequeDate : null),
+                ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", user), ("@y", payee));
+            foreach (var a in allocations)
+                conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
+                    ("@p", id), ("@g", a.GrnId), ("@a", a.AmountCents));
+            Audit.Write(conn, user, "supplier_payment", "supplier_payment", id,
+                after: new { supplier_id = req.SupplierId, amount_cents = req.AmountCents, method = req.Method, cheque_no = req.ChequeNo, payee, allocations });
+            return id;
+        }
+
+        /// <summary>
+        /// "Paid now" on goods received: the net of that GRN, set against it, inside the confirming transaction.
+        /// Whoever may confirm the GRN may record this (open question OQ-81). Null when there is nothing to pay.
+        /// </summary>
+        internal static long? PayOnReceipt(SQLiteConnection conn, int user, int supplier, int grn, long net, PaidNow paid)
+        {
+            if (net <= 0) return null;
+            var req = new SupplierPaymentRequest
+            {
+                SupplierId = supplier, AmountCents = net, Method = paid.Method, ChequeNo = paid.ChequeNo, ChequeDate = paid.ChequeDate,
+                Note = "Paid on receipt, GRN " + grn
+            };
+            return Record(conn, user, req, new List<PaymentAllocation> { new PaymentAllocation { GrnId = grn, AmountCents = net } },
+                Payee(conn, supplier, paid.Method, paid.Payee));
         }
 
         // ── GET /api/v1/suppliers/{id}/batches ───────────────────────────────

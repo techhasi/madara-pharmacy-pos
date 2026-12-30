@@ -22,6 +22,8 @@ namespace Madara.Shared
         [JsonProperty("nearest_expiry")] public string NearestExpiry;
         [JsonProperty("available_qty")] public int AvailableQty;
         [JsonProperty("cost_cents")] public long? CostCents;
+        /// <summary>The printed retail price of this item is per unit rather than per pack, as last received.</summary>
+        [JsonProperty("mrp_per_unit")] public bool MrpPerUnit;
     }
     public class BatchDto
     {
@@ -184,6 +186,24 @@ namespace Madara.Shared
         [JsonProperty("invoice_discount_cents")] public long? InvoiceDiscountCents;
         /// <summary>The part of the discount that belongs to no line.</summary>
         [JsonProperty("extra_discount_cents")] public long ExtraDiscountCents;
+        /// <summary>VAT shown on the invoice, on top of gross less discount (open question OQ-79).</summary>
+        [JsonProperty("vat_cents")] public long VatCents;
+        /// <summary>The invoice is marked as a cash bill. Recorded only: it pays nothing.</summary>
+        [JsonProperty("cash_bill")] public bool CashBill;
+    }
+    public class ConfirmGrnRequest
+    {
+        /// <summary>Set when the goods are paid for as they arrive: a payment of the net is recorded with the confirm.</summary>
+        [JsonProperty("paid_now")] public PaidNow PaidNow;
+    }
+    public class PaidNow
+    {
+        public string Method;                       // cash or cheque
+        [JsonProperty("cheque_no")] public string ChequeNo;
+        /// <summary>Left out it is today.</summary>
+        [JsonProperty("cheque_date")] public string ChequeDate;
+        /// <summary>Left out it is the supplier's cheque payee.</summary>
+        public string Payee;
     }
     public class GrnLineRequest
     {
@@ -200,8 +220,9 @@ namespace Madara.Shared
         /// <summary>Paid units beside the whole packs.</summary>
         [JsonProperty("loose_qty")] public int? LooseQty;
         [JsonProperty("discount_bps")] public int DiscountBps;
-        /// <summary>Printed retail price (MRP) of one supplier pack.</summary>
+        /// <summary>Printed retail price (MRP), of one supplier pack or of one unit as <see cref="RetailPerUnit"/> says.</summary>
         [JsonProperty("retail_price_cents")] public long? RetailPriceCents;
+        [JsonProperty("retail_per_unit")] public bool RetailPerUnit;
         [JsonProperty("supplier_code")] public string SupplierCode; [JsonProperty("supplier_name")] public string SupplierName;
         /// <summary>Lines with the same number are the batches of one priced invoice line.</summary>
         [JsonProperty("line_no")] public int? LineNo;
@@ -257,6 +278,21 @@ namespace Madara.Shared
     public class ErrorResponse { public string Error; public string Code; }
 
     // ── Reports ──────────────────────────────────────────────────────────────
+    /// <summary>Confirmed goods received by invoice date, and what they add up to.</summary>
+    public class PurchaseReportDto
+    {
+        public string From; public string To;
+        public List<PurchaseRow> Rows = new List<PurchaseRow>();
+        [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("discount_cents")] public long DiscountCents;
+        [JsonProperty("vat_cents")] public long VatCents; [JsonProperty("net_cents")] public long NetCents;
+    }
+    public class PurchaseRow
+    {
+        [JsonProperty("grn_id")] public int GrnId; [JsonProperty("invoice_date")] public string InvoiceDate;
+        [JsonProperty("invoice_no")] public string InvoiceNo; public string Supplier;
+        [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("discount_cents")] public long DiscountCents;
+        [JsonProperty("vat_cents")] public long VatCents; [JsonProperty("net_cents")] public long NetCents;
+    }
     public class SalesReportDto
     {
         public string From; public string To; public string Group;
@@ -398,6 +434,8 @@ namespace Madara.Shared
         public string Date; public string Type; public int Id; public string Number; public string Details;
         [JsonProperty("charge_cents")] public long ChargeCents; [JsonProperty("credit_cents")] public long CreditCents;
         [JsonProperty("balance_cents")] public long BalanceCents;
+        /// <summary>VAT inside the charge of a goods received entry.</summary>
+        [JsonProperty("vat_cents")] public long VatCents;
     }
     public class SupplierInvoice
     {

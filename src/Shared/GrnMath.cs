@@ -60,9 +60,17 @@ namespace Madara.Shared
             => paidUnits > 0 ? (netCents * 2 + paidUnits) / (paidUnits * 2) : enteredPrice;
 
         /// <summary>
-        /// Null when the lines agree with the invoice to the cent, otherwise what differs. A figure not given is not checked.
+        /// Retail of one unit from the printed price (MRP): the price itself when printed per unit, otherwise the pack
+        /// price over the units in the pack, cut down to the cent as staff write it.
         /// </summary>
-        public static string Mismatch(IReadOnlyList<GrnAmount> lines, long extraDiscount, long? gross, long? discount, long? net)
+        public static long RetailUnit(long mrp, int packSize, bool perUnit) => perUnit ? mrp : mrp / Math.Max(1, packSize);
+
+        /// <summary>
+        /// Null when the lines agree with the invoice to the cent, otherwise what differs. A figure not given is not checked.
+        /// VAT is added on top of gross less discount to make the net (OQ-79); it changes no unit cost (OQ-80).
+        /// </summary>
+        public static string Mismatch(IReadOnlyList<GrnAmount> lines, long extraDiscount, long? gross, long? discount, long? net,
+                                      long vat = 0)
         {
             long ourGross = lines.Sum(l => l.Amount), ourDiscount = lines.Sum(l => l.Discount) + extraDiscount;
             var differences = new List<string>();
@@ -74,7 +82,7 @@ namespace Madara.Shared
             }
             Check("Gross", gross, ourGross);
             Check("Discount", discount, ourDiscount);
-            Check("Net", net, ourGross - ourDiscount);
+            Check("Net", net, ourGross - ourDiscount + vat);
             return differences.Count == 0 ? null : string.Join(". ", differences) + ".";
         }
     }

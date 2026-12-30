@@ -145,9 +145,15 @@ namespace Madara.Tests
 
             void None(string what, string sql) => Assert.True(Count(sql) == 0, what);
             None("invoice value differs from the lines", @"SELECT COUNT(*) FROM grns g WHERE g.invoice_total_cents IS NULL
-                OR g.invoice_total_cents <> g.invoice_gross_cents - g.invoice_discount_cents
-                OR g.invoice_total_cents <> (SELECT SUM(line_total_cents) FROM grn_lines WHERE grn_id=g.id)
-                OR g.invoice_total_cents <> (SELECT SUM(received_qty * unit_cost_cents) FROM grn_lines WHERE grn_id=g.id)");
+                OR g.invoice_total_cents <> g.invoice_gross_cents - g.invoice_discount_cents + g.vat_cents
+                OR g.invoice_total_cents - g.vat_cents <> (SELECT SUM(line_total_cents) FROM grn_lines WHERE grn_id=g.id)
+                OR g.invoice_total_cents - g.vat_cents <> (SELECT SUM(received_qty * unit_cost_cents) FROM grn_lines WHERE grn_id=g.id)");
+            None("a paid-on-receipt payment differs from its invoice", @"SELECT COUNT(*) FROM supplier_payments p
+                JOIN supplier_payment_allocations a ON a.payment_id=p.id JOIN grns g ON g.id=a.grn_id
+                WHERE a.amount_cents<>g.invoice_total_cents OR p.amount_cents<>g.invoice_total_cents OR p.supplier_id<>g.supplier_id");
+            foreach (var (what, sql) in new[] { ("VAT", "SELECT COUNT(*) FROM grns WHERE vat_cents>0"),
+                         ("paid on receipt", "SELECT COUNT(*) FROM supplier_payments"), ("bonus units", "SELECT COUNT(*) FROM grn_lines WHERE free_qty>0") })
+                Assert.True(Count(sql) > 0, "no " + what + " in the sample data");
             None("due date does not follow the credit days", @"SELECT COUNT(*) FROM grns g JOIN suppliers s ON s.id=g.supplier_id
                 WHERE g.due_date IS NOT (CASE WHEN s.credit_days>0 THEN date(g.invoice_date, '+'||s.credit_days||' days') END)");
             None("negative stock", "SELECT COUNT(*) FROM batches WHERE remaining_qty < 0");

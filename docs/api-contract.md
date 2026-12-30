@@ -425,7 +425,15 @@ See docs/specs/supplier-invoices.md. Money is integer cents. All three below: ow
   On a line: `pack_size?`, `loose_qty?`, `discount_bps?`, `retail_price_cents?` (MRP per pack), `supplier_code?`, `supplier_name?`,
   `line_no?` (the same number = batches of one priced line). The stored unit cost is after the line discount.
 - `extra_discount_cents` may not exceed the gross (400).
+- `POST /grns` also takes `vat_cents?` (net = gross - discount + VAT; not part of unit cost) and `cash_bill?` (recorded only).
+  On a line, `retail_per_unit?`: `retail_price_cents` is per unit instead of per pack. Items return `mrp_per_unit`.
+- `POST /grns/{id}/confirm` takes `paid_now?: { method: cash|cheque, cheque_no?, cheque_date? (default today), payee? }` and
+  records a supplier payment of the net against the GRN in the same transaction; returns `payment_id` (null when not paid).
+  `cheque_no` is at most 30 characters and `payee` at most 100 (400 if longer). A GRN that is already confirmed returns
+  409 `already_confirmed`.
+- `GET /reports/purchases?from=&to=` (owner): confirmed GRNs by invoice date, `{ from, to, rows, gross_cents,
+  discount_cents, vat_cents, net_cents }`. Statement entries carry `vat_cents`; `GET /suppliers` returns `cheque_payee`.
 - Staff who are not chosen get null `cost_cents`, `unit_cost_cents` and `total_cents` on `/suppliers/{id}/batches` and supplier returns.
-- `GET /grns/check?supplier_id=&invoice_no=` -> `{ grns: [ { id, invoice_date } ] }`: confirmed ones with that number.
+- `GET /grns/check?supplier_id=&invoice_no=` -> `{ grns: [ { id, invoice_date, paid_cents, paid_method, cheque_no } ] }`: confirmed ones with that number.
 - `GET /suppliers/{id}/items?q=` or `?item_id=` -> `{ items: [ { item_id, code, supplier_code, supplier_name } ] }`: exact match.
 - Suppliers take and return `cheque_payee`; `POST /supplier-payments` takes `payee?` (cheques; default the supplier's).

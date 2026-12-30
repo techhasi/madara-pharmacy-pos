@@ -14,6 +14,7 @@ namespace Madara.Client.Views
     {
         public int Id;
         public string Name;
+        [Newtonsoft.Json.JsonProperty("cheque_payee")] public string ChequePayee;
         public override string ToString() => Name;
     }
 
@@ -32,6 +33,9 @@ namespace Madara.Client.Views
         internal readonly ComboBox Suppliers;
         /// <summary>InvoiceValue is the net: what the invoice says is to be paid.</summary>
         internal readonly TextBox InvoiceNo, InvoiceDate, Item, Gross, Discount, InvoiceValue, ExtraDiscount, DueDate;
+        internal readonly TextBox Vat, ChequeNo, ChequeDate, Payee;
+        internal readonly CheckBox CashBill, PaidNowBox;
+        internal readonly ComboBox PaidMethod;
         internal readonly Label Totals;
         private int _lineNo;
         private int? _lineSupplier;         // whose codes the lines carry
@@ -53,27 +57,53 @@ namespace Madara.Client.Views
             InvoiceValue = Make.Box(100);
             ExtraDiscount = Make.Box(90);
             DueDate = Make.Box(90);
+            Vat = Make.Box(80);
+            CashBill = new CheckBox { Text = "Cash bill", AutoSize = true, Margin = new Padding(8, 12, 4, 4) };
+            PaidNowBox = new CheckBox { Text = "Paid now", AutoSize = true, Margin = new Padding(8, 12, 0, 4) };
+            PaidMethod = Make.Combo(90);
+            PaidMethod.Items.AddRange(new object[] { "cash", "cheque" });
+            PaidMethod.SelectedIndex = 0;
+            ChequeNo = Make.Box(100);
+            ChequeDate = Make.Box(90);          // left empty the service takes today, so no old date is carried forward
+            Payee = Make.Box(140);
             Totals = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
             InPacks = new CheckBox { Text = "Receive in packs", AutoSize = true, Margin = new Padding(8, 12, 4, 4) };
-            foreach (var box in new[] { Gross, Discount, InvoiceValue, ExtraDiscount })
+            foreach (var box in new[] { Gross, Discount, Vat, InvoiceValue, ExtraDiscount })
                 box.TextChanged += (s, e) => { _pendingGrn = null; ShowTotals(); };
             DueDate.TextChanged += (s, e) => _pendingGrn = null;
+            CashBill.CheckedChanged += (s, e) => _pendingGrn = null;
             // an edited header is a new record, not a retry of the one that failed to confirm
             InvoiceNo.TextChanged += (s, e) => _pendingGrn = null;
             InvoiceDate.TextChanged += (s, e) => _pendingGrn = null;
-            Suppliers.SelectedIndexChanged += (s, e) => SupplierChanged();
-            Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Free:50:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:80:r");
+            Suppliers.SelectedIndexChanged += (s, e) =>
+            {
+                if (!_loading) Payee.Text = (Suppliers.SelectedItem as Supplier)?.ChequePayee ?? "";
+                SupplierChanged();
+            };
+            Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Bonus:62:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:105:r");
 
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item / supplier's code / barcode", Item, 210), InPacks, Make.Button("Add line", () => Run(AddLine)),
                 Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 140), Make.Field("Discount (Rs)", Discount, 120),
-                Make.Field("Invoice net (Rs)", InvoiceValue, 130), Make.Field("Discount not on lines", ExtraDiscount, 160),
-                Make.Field("Due date (blank = credit days)", DueDate, 180)));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 100), Make.Field("Discount (Rs)", Discount, 90),
+                Make.Field("VAT (Rs)", Vat, 75), Make.Field("Invoice net (Rs)", InvoiceValue, 100), Make.Field("Discount not on lines", ExtraDiscount, 140),
+                Make.Field("Due (blank = credit days)", DueDate, 160)));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Supplier", Suppliers), Make.Button("New supplier", () => Run(NewSupplier)),
-                Make.Field("Invoice no", InvoiceNo), Make.Field("Invoice date", InvoiceDate, 120)));
+                Make.Field("Invoice no", InvoiceNo), Make.Field("Invoice date", InvoiceDate, 120), CashBill));
             Controls.Add(Totals);
-            Controls.Add(Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen)));
+            var cheque = new Control[] { Make.Field("Cheque no", ChequeNo, 90), Make.Field("Date (blank = today)", ChequeDate, 120), Make.Field("Payable to", Payee, 130) };
+            var method = Make.Field("Paid by", PaidMethod, 100);
+            var bottom = Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen), PaidNowBox, method);
+            bottom.Controls.AddRange(cheque);
+            void ShowPaid()
+            {
+                method.Visible = PaidNowBox.Checked;
+                foreach (var c in cheque) c.Visible = PaidNowBox.Checked && (string)PaidMethod.SelectedItem == "cheque";
+            }
+            PaidNowBox.CheckedChanged += (s, e) => ShowPaid();
+            PaidMethod.SelectedIndexChanged += (s, e) => ShowPaid();
+            ShowPaid();
+            Controls.Add(bottom);
             ShowTotals();
         }
 
@@ -88,6 +118,9 @@ namespace Madara.Client.Views
             foreach (var s in r["suppliers"]) Suppliers.Items.Add(s.ToObject<Supplier>());
             Suppliers.SelectedItem = Suppliers.Items.Cast<Supplier>().FirstOrDefault(s => s.Id == keep);
             _loading = false;
+            // a one-off payee or cheque date belongs to that entry only
+            Payee.Text = (Suppliers.SelectedItem as Supplier)?.ChequePayee ?? "";
+            ChequeDate.Clear();
         }
 
         /// <summary>Codes and names typed from one supplier's invoice must not be learnt for another.</summary>
@@ -205,10 +238,11 @@ namespace Madara.Client.Views
                     int size = request.PackSize ?? 1, loose = request.LooseQty ?? 0;
                     string received = request.Packs == null ? request.ReceivedQty.ToString()
                         : $"{(long)request.Packs * size + loose} ({request.Packs} x {size}{(loose > 0 ? " + " + loose : "")})";
+                    string mrp = request.RetailPriceCents == null ? ""
+                        : Money.Format(request.RetailPriceCents.Value) + (request.RetailPerUnit ? " /unit" : " /pack");
                     long free = request.FreeQty + (long)(request.FreePacks ?? 0) * size;
                     Lines.Add(line, line.Name, request.BatchNo, request.ExpiryDate, received, free, "", Money.Format(request.SellingPriceCents),
-                        request.DiscountBps == 0 ? "" : Money.Format(request.DiscountBps), "",
-                        request.RetailPriceCents == null ? "" : Money.Format(request.RetailPriceCents.Value));
+                        request.DiscountBps == 0 ? "" : Money.Format(request.DiscountBps), "", mrp);
                 }
             }
             _pendingGrn = null;
@@ -220,7 +254,7 @@ namespace Madara.Client.Views
         private List<GrnAmount> Amounts() => GrnMath.Lines(Received.Select(r => r.Request).ToList());
 
         /// <summary>Reads the figures typed from the paper; blank discounts are zero, blank gross and net are not given.</summary>
-        private bool Paper(out long? gross, out long discount, out long? net, out long extra)
+        private bool Paper(out long? gross, out long discount, out long? net, out long extra, out long vat)
         {
             bool Read(TextBox box, out long? cents)
             {
@@ -230,9 +264,10 @@ namespace Madara.Client.Views
                 cents = value;
                 return true;
             }
-            bool ok = Read(Gross, out gross) & Read(Discount, out long? d) & Read(InvoiceValue, out net) & Read(ExtraDiscount, out long? x);
+            bool ok = Read(Gross, out gross) & Read(Discount, out long? d) & Read(InvoiceValue, out net) & Read(ExtraDiscount, out long? x) & Read(Vat, out long? v);
             discount = d ?? 0;
             extra = x ?? 0;
+            vat = v ?? 0;
             return ok;
         }
 
@@ -245,13 +280,14 @@ namespace Madara.Client.Views
                 Lines.Items[i].SubItems[5].Text = Money.Format(amounts[i].UnitCost);
                 Lines.Items[i].SubItems[8].Text = Money.Format(amounts[i].Net);
             }
-            bool ok = Paper(out var gross, out long discount, out var net, out long extra);
+            bool ok = Paper(out var gross, out long discount, out var net, out long extra, out long vat);
             long ours = amounts.Sum(a => a.Amount), off = amounts.Sum(a => a.Discount) + extra;
             string difference = !ok ? "Check the invoice figures."
                 : amounts.Count == 0 ? null
                 : gross == null || net == null ? "Enter the gross and net from the invoice."
-                : GrnMath.Mismatch(amounts, extra, gross, discount, net);
-            Totals.Text = $"Lines: gross Rs {Money.Format(ours)}, discount Rs {Money.Format(off)}, net Rs {Money.Format(ours - off)}" +
+                : GrnMath.Mismatch(amounts, extra, gross, discount, net, vat);
+            Totals.Text = $"Lines: gross Rs {Money.Format(ours)}, discount Rs {Money.Format(off)}, " +
+                          (vat == 0 ? "" : $"VAT Rs {Money.Format(vat)}, ") + $"net Rs {Money.Format(ours - off + vat)}" +
                           (difference == null ? amounts.Count > 0 ? " - matches the invoice." : "" : "\n" + difference);
             Totals.ForeColor = difference == null ? Theme.Muted : Theme.Danger;
         }
@@ -274,13 +310,25 @@ namespace Madara.Client.Views
                 Ui.Error("Choose a supplier, enter the invoice number and add at least one line.");
                 return;
             }
-            if (!Paper(out var gross, out long discount, out var net, out long extra) || gross == null || net == null)
+            if (!Paper(out var gross, out long discount, out var net, out long extra, out long vat) || gross == null || net == null)
             {
                 Ui.Error("Enter the gross, discount and net as printed on the invoice.");
                 return;
             }
-            string mismatch = GrnMath.Mismatch(Amounts(), extra, gross, discount, net);
+            string mismatch = GrnMath.Mismatch(Amounts(), extra, gross, discount, net, vat);
             if (mismatch != null) { Ui.Error("The lines do not match the invoice.\n" + mismatch); return; }
+            PaidNow paid = null;
+            if (PaidNowBox.Checked)
+            {
+                paid = new PaidNow { Method = (string)PaidMethod.SelectedItem };
+                if (paid.Method == "cheque")
+                {
+                    paid.ChequeNo = ChequeNo.Text.Trim();
+                    paid.ChequeDate = ChequeDate.Text.Trim();
+                    paid.Payee = Payee.Text.Trim();
+                    if (paid.ChequeNo == "") { Ui.Error("Enter the cheque number, or untick Paid now."); return; }
+                }
+            }
 
             string invoiceNo = InvoiceNo.Text.Trim(), invoiceDate = InvoiceDate.Text.Trim();
             var shop = await Api.Get<ShopDto>("shop");      // before saving, so the number can always be printed
@@ -295,7 +343,7 @@ namespace Madara.Client.Views
                 var made = await Api.Post<JObject>("grns", new CreateGrnRequest
                 {
                     SupplierId = supplier.Id, InvoiceNo = invoiceNo, InvoiceDate = invoiceDate,
-                    InvoiceGrossCents = gross, InvoiceDiscountCents = discount, ExtraDiscountCents = extra, InvoiceTotalCents = net,
+                    InvoiceGrossCents = gross, InvoiceDiscountCents = discount, ExtraDiscountCents = extra, InvoiceTotalCents = net, VatCents = vat, CashBill = CashBill.Checked,
                     DueDate = DueDate.Text.Trim() == "" ? null : DueDate.Text.Trim(),
                     Lines = Received.Select(r => r.Request).ToList()
                 });
@@ -305,18 +353,39 @@ namespace Madara.Client.Views
                     note = $"\nUnit costs are rounded to the cent: they add up to Rs {Money.Format(Math.Abs(rounding))} " +
                            (rounding > 0 ? "less" : "more") + " than the invoice lines.";
             }
-            await Api.Post<JObject>($"grns/{_pendingGrn}/confirm", new { });
+            string paidBy, added = $"{Received.Count} line(s) added to stock.";
+            try
+            {
+                var confirmed = await Api.Post<JObject>($"grns/{_pendingGrn}/confirm", new ConfirmGrnRequest { PaidNow = paid });
+                paidBy = (long?)confirmed["payment_id"] == null ? null      // left out or null: nothing was paid
+                    : paid.Method == "cheque" ? "cheque " + paid.ChequeNo : "cash";
+                if (paidBy != null) note = $"\nPaid now by {paidBy}: Rs {Money.Format(net.Value)}." + note;
+            }
+            catch (ApiException ex) when (ex.Code == "already_confirmed")
+            {
+                // an earlier try was saved and only its answer was lost: say what was recorded then
+                var saved = (await Api.Get<JObject>($"grns/check?supplier_id={supplier.Id}&invoice_no={Uri.EscapeDataString(invoiceNo)}"))["grns"]
+                    .FirstOrDefault(g => (int)g["id"] == _pendingGrn);
+                if (saved == null) throw;
+                long amount = (long)saved["paid_cents"];
+                paidBy = amount == 0 ? null : (string)saved["paid_method"] == "cheque" ? "cheque " + saved["cheque_no"] : (string)saved["paid_method"];
+                added = $"This invoice was already saved as GRN {_pendingGrn}. Do not enter it again.";
+                note = paidBy == null ? "\nNo payment is recorded against it: it shows as owed to the supplier."
+                    : $"\nIt is recorded as paid by {paidBy}: Rs {Money.Format(amount)}. Do not pay it again.";
+            }
 
-            int grn = _pendingGrn.Value, count = Received.Count;
+            int grn = _pendingGrn.Value;
             _pendingGrn = null;
             Received.Clear();
             Lines.Items.Clear();
-            foreach (var box in new[] { InvoiceNo, Gross, Discount, InvoiceValue, ExtraDiscount, DueDate }) box.Clear();
+            foreach (var box in new[] { InvoiceNo, Gross, Discount, Vat, InvoiceValue, ExtraDiscount, DueDate, ChequeNo }) box.Clear();
+            CashBill.Checked = PaidNowBox.Checked = false;
             ShowTotals();
             Say($"Goods received note {grn} added to stock.");
-            using (var saved = new GrnSavedForm(grn, $"{count} line(s) added to stock." + note,
-                       () => Printing.Print("GRN " + grn, Printing.GrnSlip(grn, supplier.Name, invoiceNo, invoiceDate, net.Value, shop))))
+            using (var saved = new GrnSavedForm(grn, added + note,
+                       () => Printing.Print("GRN " + grn, Printing.GrnSlip(grn, supplier.Name, invoiceNo, invoiceDate, net.Value, shop, vat, paidBy))))
                 GrnSavedForm.Open(saved);
+            await LoadSuppliers();      // the payee as the supplier has it now
         }
     }
 }

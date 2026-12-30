@@ -320,6 +320,8 @@ namespace Madara.Client.Views
                     new Cents(statement.Entries.Sum(e => e.CreditCents)), new Cents(statement.Supplier.OutstandingCents)
                 }
             };
+            long vat = statement.Entries.Sum(e => e.VatCents);
+            if (vat != 0) doc.Summary.Add(("VAT included in goods received, Rs", new Cents(vat)));
             if (ReportExport.Save(doc, path)) Say("Saved " + path);
         }
     }

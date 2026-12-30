@@ -151,6 +151,33 @@ namespace Madara.Service.Handlers
             return (from, to, group, user, method, sale == "retail" ? "normal" : sale);
         }
 
+        // ── GET /api/v1/reports/purchases?from=&to= ──────────────────────────
+        /// <summary>Confirmed goods received by invoice date, with the discount and VAT of the period.</summary>
+        public static object Purchases(RequestContext rc)
+        {
+            rc.Auth("owner");
+            var period = Period(rc);
+            var report = new PurchaseReportDto { From = Iso(period.From), To = Iso(period.To) };
+            using (var conn = Db.Open())
+                report.Rows = conn.Rows(@"SELECT g.id, g.invoice_date, g.invoice_no, s.name, COALESCE(g.invoice_gross_cents,0),
+                                                 COALESCE(g.invoice_discount_cents,0), g.vat_cents,
+                                                 COALESCE(g.invoice_total_cents,
+                                                          (SELECT SUM(l.received_qty * l.unit_cost_cents) FROM grn_lines l WHERE l.grn_id=g.id), 0)
+                                          FROM grns g JOIN suppliers s ON s.id=g.supplier_id
+                                          WHERE g.status='confirmed' AND g.invoice_date BETWEEN @from AND @to
+                                          ORDER BY g.invoice_date, g.id",
+                    r => new PurchaseRow
+                    {
+                        GrnId = r.Int(0), InvoiceDate = r.Str(1), InvoiceNo = r.Str(2), Supplier = r.Str(3), GrossCents = r.Num(4),
+                        DiscountCents = r.Num(5), VatCents = r.Num(6), NetCents = r.Num(7)
+                    }, ("@from", report.From), ("@to", report.To));
+            report.GrossCents = report.Rows.Sum(r => r.GrossCents);
+            report.DiscountCents = report.Rows.Sum(r => r.DiscountCents);
+            report.VatCents = report.Rows.Sum(r => r.VatCents);
+            report.NetCents = report.Rows.Sum(r => r.NetCents);
+            return report;
+        }
+
         // ── GET /api/v1/reports/stock ────────────────────────────────────────
         public static object Stock(RequestContext rc)
         {

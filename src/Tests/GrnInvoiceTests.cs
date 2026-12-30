@@ -301,6 +301,128 @@ namespace Madara.Tests
             Assert.Equal(expected, ok ? date.ToString("yyyy-MM-dd") : null);
         }
 
+        [Theory]
+        [InlineData("cash")]
+        [InlineData("cheque")]
+        public void Paid_now_records_the_payment_with_the_confirm_so_nothing_is_due(string method)
+        {
+            var owner = _t.Login("owner");
+            int supplier = (int)owner.Ok("suppliers", new { name = "Dinsu", credit_days = 30, cheque_payee = "Dinsu (Pvt) Ltd" })["id"];
+            var made = owner.Ok("grns", Grn(supplier, new[] { Line(Item(owner, "A")) }));
+            var staff = _t.Login("preparer", "P1");
+            _t.Sql($"UPDATE users SET can_manage_stock=1 WHERE id={staff.UserId}");
+
+            var done = staff.Ok($"grns/{made["id"]}/confirm", new { paid_now = new { method, cheque_no = "000123" } });
+
+            Assert.NotEqual(JTokenType.Null, done["payment_id"].Type);
+            Assert.Equal(1, _t.Count($"SELECT COUNT(*) FROM supplier_payments p JOIN supplier_payment_allocations a ON a.payment_id=p.id " +
+                                     $"WHERE p.amount_cents=1000 AND a.amount_cents=1000 AND a.grn_id={made["id"]} AND p.method='{method}' " +
+                                     $"AND p.paid_by={staff.UserId}"));
+            if (method == "cheque")
+                Assert.Equal(1, _t.Count($"SELECT COUNT(*) FROM supplier_payments WHERE cheque_no='000123' AND payee='Dinsu (Pvt) Ltd' " +
+                                         $"AND cheque_date='{TestService.Date(0)}'"));
+            var account = owner.Get("supplier-accounts").Body["suppliers"][0];
+            Assert.Equal(0, (long)account["outstanding_cents"]);
+            Assert.Equal(0, (long)account["due_week_cents"]);
+            Assert.Empty(owner.Get($"suppliers/{supplier}/statement").Body["invoices"]);
+            // confirming again pays nothing again
+            Assert.Equal(409, staff.Post($"grns/{made["id"]}/confirm", new { paid_now = new { method = "cash" } }).Status);
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM supplier_payments"));
+        }
+
+        [Fact]
+        public void A_payment_that_cannot_be_saved_leaves_the_goods_unconfirmed()
+        {
+            var owner = _t.Login("owner");
+            var made = owner.Ok("grns", Grn(Supplier(owner), new[] { Line(Item(owner, "A")) }));
+            foreach (var paid in new object[] { new { method = "transfer" }, new { method = "cheque" }, new { method = "cheque", cheque_no = "1", cheque_date = "soon" } })
+                Assert.Equal(400, owner.Post($"grns/{made["id"]}/confirm", new { paid_now = paid }).Status);
+            // fails inside the transaction, after the stock has been added
+            _t.Sql("CREATE TRIGGER cut BEFORE INSERT ON supplier_payment_allocations BEGIN SELECT RAISE(ABORT, 'power cut'); END");
+            Assert.NotEqual(200, owner.Post($"grns/{made["id"]}/confirm", new { paid_now = new { method = "cash" } }).Status);
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM batches"));
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM supplier_payments"));
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM grns WHERE status='pending'"));
+        }
+
+        [Fact]
+        public void Cheque_number_and_payee_are_limited_in_length()
+        {
+            var owner = _t.Login("owner");
+            var made = owner.Ok("grns", Grn(Supplier(owner), new[] { Line(Item(owner, "A")) }));
+            object Cheque(int number, int payee) => new
+            { paid_now = new { method = "cheque", cheque_no = new string('1', number), payee = new string('p', payee) } };
+
+            Assert.Equal(400, owner.Post($"grns/{made["id"]}/confirm", Cheque(31, 100)).Status);
+            Assert.Equal(400, owner.Post($"grns/{made["id"]}/confirm", Cheque(30, 101)).Status);
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM supplier_payments"));
+            owner.Ok($"grns/{made["id"]}/confirm", Cheque(30, 100));
+            Assert.Equal("already_confirmed", owner.Post($"grns/{made["id"]}/confirm").Code);
+        }
+
+        [Fact]
+        public void A_goods_received_without_a_value_counts_its_lines_in_purchases()
+        {
+            var owner = _t.Login("owner");
+            Confirm(owner, owner.Ok("grns", Grn(Supplier(owner), new[] { Line(Item(owner, "A")) })));
+            _t.Sql("UPDATE grns SET invoice_gross_cents=NULL, invoice_discount_cents=NULL, invoice_total_cents=NULL");
+            var report = owner.Get($"reports/purchases?from={TestService.Date(0)}&to={TestService.Date(0)}").Body;
+            Assert.Equal(1000, (long)report["rows"][0]["net_cents"]);
+            Assert.Equal(1000, (long)report["net_cents"]);
+        }
+
+        [Fact]
+        public void Vat_is_part_of_the_net_but_not_of_the_cost()
+        {
+            var owner = _t.Login("owner");
+            int supplier = Supplier(owner), item = Item(owner, "A");
+            object Invoice(long net, long vat) => new
+            {
+                supplier_id = supplier, invoice_no = "V1", invoice_date = TestService.Date(0), lines = new[] { Line(item) },
+                invoice_gross_cents = 1000, invoice_discount_cents = 0, invoice_total_cents = net, vat_cents = vat, cash_bill = true
+            };
+            var wrong = owner.Post("grns", Invoice(1000, 180));
+            Assert.Equal("invoice_mismatch", wrong.Code);
+            Assert.Contains("Net: invoice Rs 10.00, lines Rs 11.80", wrong.Body.ToString());
+            Assert.Equal(400, owner.Post("grns", Invoice(999, -1)).Status);
+
+            Confirm(owner, owner.Ok("grns", Invoice(1180, 180)));
+            Assert.Equal(100, _t.Count("SELECT cost_cents FROM batches"));
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM supplier_payments"));      // a cash bill alone pays nothing
+
+            var statement = owner.Get($"suppliers/{supplier}/statement").Body;
+            Assert.Equal(1180, (long)statement["supplier"]["outstanding_cents"]);
+            Assert.Equal(180, (long)statement["entries"][0]["vat_cents"]);
+            Assert.Contains("(cash bill), includes VAT Rs 1.80", (string)statement["entries"][0]["details"]);
+
+            var report = owner.Get($"reports/purchases?from={TestService.Date(0)}&to={TestService.Date(0)}").Body;
+            Assert.Equal("1000,0,180,1180", $"{report["gross_cents"]},{report["discount_cents"]},{report["vat_cents"]},{report["net_cents"]}");
+            Assert.Empty(owner.Get($"reports/purchases?from={TestService.Date(-9)}&to={TestService.Date(-1)}").Body["rows"]);
+            Assert.Equal(403, _t.Login("preparer", "P1").Get("reports/purchases").Status);
+        }
+
+        [Theory]
+        [InlineData(false, 164300, 30, 5476)]       // per pack: over the units, cut down
+        [InlineData(true, 6000, 30, 6000)]          // per unit: the printed price itself
+        public void The_printed_retail_is_per_pack_or_per_unit_and_the_item_remembers(bool perUnit, long mrp, int pack, long expected)
+        {
+            Assert.Equal(expected, GrnMath.RetailUnit(mrp, pack, perUnit));
+            var owner = _t.Login("owner");
+            int supplier = Supplier(owner), item = Item(owner, "A", pack);
+            var line = Line(item);
+            line.RetailPriceCents = mrp;
+            line.RetailPerUnit = perUnit;
+            bool Remembered() => (bool)owner.Get($"items/{item}").Body["mrp_per_unit"];
+
+            var made = owner.Ok("grns", Grn(supplier, new[] { line }));
+            _t.Sql($"UPDATE items SET mrp_per_unit={(perUnit ? 0 : 1)}");
+            Confirm(owner, made);
+            Assert.Equal(perUnit, Remembered());
+            // a later line with no printed price changes nothing
+            Confirm(owner, owner.Ok("grns", Grn(supplier, new[] { Line(item) }, invoice: "I2")));
+            Assert.Equal(perUnit, Remembered());
+        }
+
         [Fact]
         public void An_older_database_is_upgraded()
         {
@@ -311,12 +433,12 @@ namespace Madara.Tests
             foreach (var column in new[] { "suppliers.cheque_payee", "supplier_payments.payee", "grns.invoice_gross_cents",
                                            "grns.invoice_discount_cents", "grns.extra_discount_cents", "grn_lines.discount_bps",
                                            "grn_lines.line_total_cents", "grn_lines.retail_price_cents", "grn_lines.supplier_code",
-                                           "grn_lines.supplier_name" })
+                                           "grn_lines.supplier_name", "grns.vat_cents", "grns.cash_bill", "grn_lines.retail_per_unit", "items.mrp_per_unit" })
                 _t.Sql($"ALTER TABLE {column.Split('.')[0]} DROP COLUMN {column.Split('.')[1]}");
             _t.Sql("PRAGMA user_version = 5");
 
             _t.Restart();
-            Assert.Equal(7, _t.Count("PRAGMA user_version"));
+            Assert.Equal(8, _t.Count("PRAGMA user_version"));
             _t.Sql("PRAGMA user_version = 5");      // running it again does no harm
             _t.Restart();
             owner = _t.Login("owner");

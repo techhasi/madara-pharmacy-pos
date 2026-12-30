@@ -199,6 +199,7 @@ cosmetic products too. Average per day divides by all days in the range, days th
 **OQ-42 — Label stock and printer**
 Sizes offered are 50x25, 50x30 (default), 60x40, 70x40 mm and the 80 mm receipt roll. Which stock and
 printer model will each counter use? Real printing has not been tried on a label printer.
+Owner answer (2026-12-30), size: keep it as it is; there is no label printer yet.
 
 **OQ-43 — Label wording (pharmacist to confirm)**
 The default phrases are English. The syrup template adds "Shake well before use" and "Keep out of reach of
@@ -206,6 +207,7 @@ children"; the drops template adds "Discard 4 weeks after opening" and "Keep out
 Are these right? Sinhala wording must be supplied by the pharmacy. The owner can translate the phrase
 lists in Settings > Labels, but "Patient:", "Invoice", "for N days", the dose units and the side rule
 (offered when the unit is drops) are fixed in English. Should those be translatable too?
+Owner answer (2026-12-30), language: labels are in English. The wording is still for the pharmacist to confirm.
 
 **OQ-44 — Shop details on labels**
 Labels print the shop name and telephone from Settings > Receipt. The telephone is blank until the owner
@@ -302,17 +304,23 @@ accepts the offline-guessing risk. Data key rotation is still open.
 ## Supplier invoices on goods received
 
 **OQ-70 - Discounts and unit cost** We store the line amount after its discount and divide by the units paid for. A
-discount on the whole invoice lowers what is owed but no unit cost. Free units get the same unit cost. Right? Should an
-invoice discount, or free units, lower the unit cost?
+discount on the whole invoice lowers what is owed but no unit cost. Bonus units get the same unit cost. Right? Should an
+invoice discount, or bonus units, lower the unit cost?
+Owner answer (2026-12-30), partly: some invoices give a discount on the whole invoice, others bonus units per line. Both
+are recorded. Whether either lowers the unit cost is still open; the rule above stays.
 
-**OQ-71 - Printed retail** The selling price offered is retail / units, cut down to the cent. Should it always be sold at
-that figure, or may it differ (it can be changed now, with a warning)?
+**OQ-71 - Printed retail** Should an item always be sold at the price worked out from the printed retail, or may it
+differ (it can be changed, with a warning)? Still open.
+Owner answer (2026-12-30), how it is printed: some medicines carry the retail price per unit and some per pack. Each line
+says which; the item remembers it. Per pack: retail / units in the pack, cut down to the cent. Per unit: as printed.
 
-**OQ-72 - Month-only expiry** MM/YY is taken as the last day of that month. Right?
+**OQ-72 - answered (owner, 2026-12-30)** A month-only expiry is the last day of that month. The owner wrote the example
+as "27/6"; the screen takes month first (06/27 or 06/2027), not year first.
 
 **OQ-73 - Invoice figures** We read "gross" as before any discount and "discount" as all discounts together. Does any
-supplier print a total that is already after line discounts, or take returns or VAT off within the net (OQ-61, gap 14
-and 18 of docs/specs/supplier-invoices.md)?
+supplier print a total that is already after line discounts, or take returns off within the net (OQ-61, gap 14 of
+docs/specs/supplier-invoices.md)?
+Owner answer (2026-12-30), returns: they are recorded separately, not taken off on the goods received. VAT: see OQ-79.
 
 **OQ-74 - Cheque payee** The preparer may edit suppliers, the payee included (changes are in the audit log). Should only
 the owner change who cheques are made out to?
@@ -322,9 +330,25 @@ line's discount half-up, so two lines of Rs 0.05 at 50% give a discount of Rs 0.
 the total prints Rs 0.05, and the invoice cannot be saved. Is a tolerance of 1 cent per line wanted, or an override by
 the owner (with a reason), or neither?
 
-**OQ-75 - Still open from the invoices** GRN numbering to continue the paper series (near 22,400), "paid now" for cash
-invoices, invoices that print no batch or expiry, which of two numbers is the invoice number (Dinsu), which code is the
-batch (Healthguard), and the handwritten numbers.
+**OQ-75 - Still open from the invoices** Which of two numbers is the invoice number (Dinsu), which code is the batch
+(Healthguard), and the handwritten numbers.
+Owner answers (2026-12-30):
+- GRN numbers start fresh; the paper series near 22,400 is not continued.
+- Where no batch is printed, staff type it from the pack. It stays required.
+- Bills under Rs 10,000 are marked "cash bills" by suppliers. They are sometimes paid on arrival and sometimes later, so
+  "Paid now" is chosen by hand on each goods received, and "Cash bill" is only recorded. Nothing is decided from the amount.
+
+**OQ-79 - VAT: inside the net or on top?** The owner wants VAT shown. We take net = gross - discount + VAT, so the paper
+check stays exact where VAT has its own row. If a supplier's prices already include VAT, the VAT box cannot be used on
+that invoice as it stands. Is that ever so?
+
+**OQ-80 - VAT and cost** VAT is not added to the unit cost, so profit is worked out on the cost without it. Is the VAT
+claimed back, or should it count as part of what each unit cost?
+
+**OQ-81 - Who may record "Paid now"** Supplier payments are otherwise for the owner only. "Paid now" is allowed to whoever
+confirms the goods received (owner or chosen staff), because goods are sometimes paid for on arrival. Should only the
+owner record it? Like other supplier payments it does not change the drawer's expected cash (OQ-64), and there is no way
+yet to undo one (OQ-63).
 
 ## Several roles for one person
 

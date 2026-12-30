@@ -21,7 +21,7 @@ namespace Madara.Service.Handlers
             if (req.Lines.Any(l => l == null)) throw new HttpException(400, "a line is empty");
             if (string.IsNullOrWhiteSpace(req.InvoiceNo)) throw new HttpException(400, "invoice_no required");
             if (!IsDate(req.InvoiceDate)) throw new HttpException(400, "invoice_date must be yyyy-MM-dd");
-            if (new[] { req.InvoiceTotalCents, req.InvoiceGrossCents, req.InvoiceDiscountCents, req.ExtraDiscountCents }
+            if (new[] { req.InvoiceTotalCents, req.InvoiceGrossCents, req.InvoiceDiscountCents, req.ExtraDiscountCents, req.VatCents }
                     .Any(v => v < 0 || v > MaxCents))
                 throw new HttpException(400, "invalid invoice value");
             if (req.InvoiceGrossCents == null || req.InvoiceDiscountCents == null || req.InvoiceTotalCents == null)
@@ -60,9 +60,9 @@ namespace Madara.Service.Handlers
                         throw new HttpException(400, "the invoice discount is more than the gross");
                     if (lines - req.ExtraDiscountCents < 0) throw new HttpException(400, "the discounts make the net negative");
                     string mismatch = GrnMath.Mismatch(money, req.ExtraDiscountCents, req.InvoiceGrossCents, req.InvoiceDiscountCents,
-                        req.InvoiceTotalCents);
+                        req.InvoiceTotalCents, req.VatCents);
                     if (mismatch != null) throw new HttpException(422, "The lines do not match the invoice. " + mismatch, "invoice_mismatch");
-                    total = lines - req.ExtraDiscountCents;
+                    total = lines - req.ExtraDiscountCents + req.VatCents;
                     if (total > MaxCents) throw new HttpException(400, "invalid invoice value");
 
                     int days = Convert.ToInt32(credit);
@@ -71,11 +71,12 @@ namespace Madara.Service.Handlers
                                              .AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                         : null;
                     id = conn.Insert(@"INSERT INTO grns(supplier_id,invoice_no,invoice_date,status,received_by,invoice_total_cents,due_date,
-                                         invoice_gross_cents,invoice_discount_cents,extra_discount_cents)
-                                       VALUES(@s,@i,@d,'pending',@u,@t,@due,@gross,@disc,@extra)",
+                                         invoice_gross_cents,invoice_discount_cents,extra_discount_cents,vat_cents,cash_bill)
+                                       VALUES(@s,@i,@d,'pending',@u,@t,@due,@gross,@disc,@extra,@vat,@cash)",
                         ("@s", req.SupplierId), ("@i", req.InvoiceNo.Trim()), ("@d", req.InvoiceDate), ("@u", info.UserId),
                         ("@t", total), ("@due", due), ("@gross", money.Sum(m => m.Amount)),
-                        ("@disc", money.Sum(m => m.Discount) + req.ExtraDiscountCents), ("@extra", req.ExtraDiscountCents));
+                        ("@disc", money.Sum(m => m.Discount) + req.ExtraDiscountCents), ("@extra", req.ExtraDiscountCents),
+                        ("@vat", req.VatCents), ("@cash", req.CashBill ? 1 : 0));
                     rounding = 0;
                     for (int i = 0; i < req.Lines.Count; i++)
                     {
@@ -83,13 +84,14 @@ namespace Madara.Service.Handlers
                         rounding += money[i].Net - money[i].PaidUnits * money[i].UnitCost;
                         conn.Exec(@"INSERT INTO grn_lines(grn_id,item_id,batch_no,expiry_date,ordered_qty,received_qty,free_qty,
                                       unit_cost_cents,selling_price_cents,wholesale_price_cents,packs,pack_size,pack_cost_cents,
-                                      discount_bps,line_total_cents,retail_price_cents,supplier_code,supplier_name)
-                                    VALUES(@g,@i,@b,@e,@oq,@rq,@fq,@uc,@sp,@wp,@pk,@ps,@pc,@dc,@lt,@rp,@sc,@sn)",
+                                      discount_bps,line_total_cents,retail_price_cents,supplier_code,supplier_name,retail_per_unit)
+                                    VALUES(@g,@i,@b,@e,@oq,@rq,@fq,@uc,@sp,@wp,@pk,@ps,@pc,@dc,@lt,@rp,@sc,@sn,@ru)",
                             ("@g", id), ("@i", l.ItemId), ("@b", l.BatchNo.Trim()), ("@e", l.ExpiryDate), ("@oq", l.OrderedQty),
                             ("@rq", l.ReceivedQty), ("@fq", l.FreeQty), ("@uc", money[i].UnitCost),
                             ("@sp", l.SellingPriceCents), ("@wp", l.WholesalePriceCents), ("@pk", l.Packs),
                             ("@ps", l.PackSize), ("@pc", l.PackCostCents), ("@dc", l.DiscountBps), ("@lt", money[i].Net),
-                            ("@rp", l.RetailPriceCents), ("@sc", Blank(l.SupplierCode)), ("@sn", Blank(l.SupplierName)));
+                            ("@rp", l.RetailPriceCents), ("@sc", Blank(l.SupplierCode)), ("@sn", Blank(l.SupplierName)),
+                            ("@ru", l.RetailPerUnit && l.RetailPriceCents != null ? 1 : 0));
                     }
                 });
                 return new { id, status = "pending", invoice_total_cents = total, rounding_cents = rounding };
@@ -140,19 +142,24 @@ namespace Madara.Service.Handlers
         {
             var info = Purchaser(rc);
             int id = rc.RouteId();
+            var paid = rc.Body<ConfirmGrnRequest>()?.PaidNow;
+            if (paid != null) CheckPaidNow(paid);
 
             using (var conn = Db.Open())
             {
                 int created = 0;
+                long? payment = null;
                 Db.WithImmediate(conn, () =>
                 {
                     created = 0;
+                    payment = null;
                     var grn = conn.Rows(@"SELECT status, supplier_id,
-                                invoice_gross_cents IS NULL OR invoice_discount_cents IS NULL OR invoice_total_cents IS NULL
+                                invoice_gross_cents IS NULL OR invoice_discount_cents IS NULL OR invoice_total_cents IS NULL,
+                                invoice_total_cents
                             FROM grns WHERE id=@id",
-                        r => new { Status = r.Str(0), Supplier = r.Int(1), NoFigures = r.Int(2) == 1 }, ("@id", id)).FirstOrDefault()
+                        r => new { Status = r.Str(0), Supplier = r.Int(1), NoFigures = r.Int(2) == 1, Net = r.Num(3) }, ("@id", id)).FirstOrDefault()
                         ?? throw new HttpException(404, "grn not found");
-                    if (grn.Status != "pending") throw new HttpException(409, "grn already confirmed");
+                    if (grn.Status != "pending") throw new HttpException(409, "grn already confirmed", "already_confirmed");
                     // saved before the figures were asked for: it has to be entered again
                     if (grn.NoFigures) throw new HttpException(400, "the invoice gross, discount and net are required");
 
@@ -197,12 +204,32 @@ namespace Madara.Service.Handlers
                     }
 
                     Learn(conn, grn.Supplier, id);
+                    LearnRetailBasis(conn, id);
                     conn.Exec("UPDATE grns SET status='confirmed' WHERE id=@id", ("@id", id));
+                    if (paid != null) payment = SupplierHandler.PayOnReceipt(conn, info.UserId, grn.Supplier, id, grn.Net, paid);
                     Audit.Write(conn, info.UserId, "grn_confirm", "grn", id, after: new { lines = lines.Count });
                 });
-                return new { id, status = "confirmed", batches_created = created };
+                return new { id, status = "confirmed", batches_created = created, payment_id = payment };
             }
         }
+
+        private static void CheckPaidNow(PaidNow paid)
+        {
+            if (paid.Method != "cash" && paid.Method != "cheque") throw new HttpException(400, "paid_now method must be cash or cheque");
+            if (paid.Method != "cheque") return;
+            if (string.IsNullOrWhiteSpace(paid.ChequeNo)) throw new HttpException(400, "a cheque needs cheque_no");
+            if (paid.ChequeNo.Trim().Length > 30) throw new HttpException(400, "cheque_no is limited to 30 characters");
+            if (paid.Payee?.Trim().Length > 100) throw new HttpException(400, "payee is limited to 100 characters");
+            if (string.IsNullOrWhiteSpace(paid.ChequeDate)) paid.ChequeDate = Db.Today;
+            else if (!IsDate(paid.ChequeDate)) throw new HttpException(400, "cheque_date must be yyyy-MM-dd");
+        }
+
+        /// <summary>Each item keeps whether its printed retail was last per unit or per pack.</summary>
+        private static void LearnRetailBasis(SQLiteConnection conn, int grn)
+            => conn.Exec(@"UPDATE items SET mrp_per_unit=(SELECT l.retail_per_unit FROM grn_lines l
+                                                        WHERE l.grn_id=@g AND l.item_id=items.id AND l.retail_price_cents IS NOT NULL
+                                                        ORDER BY l.id DESC LIMIT 1)
+                           WHERE id IN (SELECT item_id FROM grn_lines WHERE grn_id=@g AND retail_price_cents IS NOT NULL)", ("@g", grn));
 
         /// <summary>Remembers what the supplier calls each item; the latest goods received wins, a blank changes nothing.</summary>
         private static void Learn(SQLiteConnection conn, int supplier, int grn)
@@ -243,16 +270,24 @@ namespace Madara.Service.Handlers
         }
 
         // ── GET /api/v1/grns/check?supplier_id=&invoice_no= ──────────────────
-        /// <summary>Confirmed goods received already entered under this supplier's invoice number.</summary>
+        /// <summary>
+        /// Confirmed goods received already entered under this supplier's invoice number, and what is recorded as paid
+        /// against each (the screen shows it when a save had gone through although its answer was lost).
+        /// </summary>
         public static object Earlier(RequestContext rc)
         {
             Purchaser(rc);
             using (var conn = Db.Open())
-                return new EarlierGrnsDto
+                return new
                 {
-                    Grns = conn.Rows(@"SELECT id, invoice_date FROM grns WHERE supplier_id=@s AND status='confirmed'
-                                         AND TRIM(invoice_no)=@n COLLATE NOCASE ORDER BY id",
-                        r => new EarlierGrn { Id = r.Int(0), InvoiceDate = r.Str(1) },
+                    grns = conn.Rows(@"SELECT g.id, g.invoice_date,
+                                              COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id),0),
+                                              p.method, p.cheque_no
+                                       FROM grns g LEFT JOIN supplier_payments p ON p.id=
+                                              (SELECT MAX(a.payment_id) FROM supplier_payment_allocations a WHERE a.grn_id=g.id)
+                                       WHERE g.supplier_id=@s AND g.status='confirmed'
+                                         AND TRIM(g.invoice_no)=@n COLLATE NOCASE ORDER BY g.id",
+                        r => new { id = r.Int(0), invoice_date = r.Str(1), paid_cents = r.Num(2), paid_method = r.Str(3), cheque_no = r.Str(4) },
                         ("@s", rc.QInt("supplier_id")), ("@n", rc.Q("invoice_no").Trim()))
                 };
         }

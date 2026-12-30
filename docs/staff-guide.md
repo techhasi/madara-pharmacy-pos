@@ -70,10 +70,17 @@ Only the owner and chosen staff add products and receive goods (the owner ticks 
 
 **Purchase / GRN** (owner, chosen staff), when goods arrive
 1. Choose the supplier (or **New supplier**), type the invoice number, date, and the gross, discount and net printed on it.
+   If the invoice shows VAT, type it under **VAT**: the net is gross less discount plus VAT. Tick **Cash bill** if the
+   supplier marked it so (this records the mark only; it pays nothing).
 2. For each invoice line: scan the item or type our code or the supplier's code (**New item** if unknown), **Add line**.
-   Enter the batch from the pack, expiry (MM/YY or dd/mm/yyyy), quantities, price, discount % and printed retail.
+   Enter the batch (type it from the pack if the invoice has none), expiry (MM/YY or dd/mm/yyyy; a month alone means its
+   last day), quantities, price, discount % and printed retail. Free goods go in **Bonus units**, not in Received.
+   For the printed retail choose **per pack** or **per unit**, as the invoice shows it.
    More than one batch on the line: **Add another batch of this line**.
-3. The screen shows any difference from the invoice. When it matches, **Save and add to stock**.
+3. The screen shows any difference from the invoice. If you are paying now, tick **Paid now** and choose cash or
+   cheque (type the cheque number); the invoice is then not shown as owed. Leave it unticked for credit.
+   When it matches, **Save and add to stock**.
+   A return to the supplier is recorded separately, under the supplier's **Return stock**: do not take it off here.
 4. Write the GRN number shown on the invoice (**Print GRN number** if wanted).
 
 Damaged, expired or recalled stock: the owner checks it, then the person who handles goods received takes it off in
@@ -89,7 +96,7 @@ roles sees the screens of both. At least one role must be ticked. Only the owner
 
 ## Reports and exports (owner)
 **Reports**: choose the period, grouping, staff and payment method. Views: sales over time, payment method,
-staff, top items, stock, daily summary. **Export** saves the view as Excel, PDF or CSV.
+staff, top items, stock, purchases (goods received by invoice date, with the VAT total), daily summary. **Export** saves the view as Excel, PDF or CSV.
 
 **Medicine sales**: units and value per medicine by day, week or month, with filters. **Export** saves the list,
 **Export by day/week/month** the units per period.

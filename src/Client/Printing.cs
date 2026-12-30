@@ -138,7 +138,8 @@ namespace Madara.Client
 
         /// <summary>Goes back to the supplier with the goods; the value is credited against what the shop owes.</summary>
         /// <summary>The number to write on the supplier's invoice.</summary>
-        public static List<PrintLine> GrnSlip(int grn, string supplier, string invoiceNo, string invoiceDate, long netCents, ShopDto shop)
+        public static List<PrintLine> GrnSlip(int grn, string supplier, string invoiceNo, string invoiceDate, long netCents, ShopDto shop,
+                                              long vatCents = 0, string paidBy = null)
         {
             var doc = new List<PrintLine> { LogoLine() };
             doc.AddRange(ShopLines(shop));
@@ -146,7 +147,9 @@ namespace Madara.Client
             doc.Add(new PrintLine("GRN " + grn, center: true) { Big = true });
             doc.Add(new PrintLine(supplier));
             doc.Add(new PrintLine("Invoice " + invoiceNo, invoiceDate));
+            if (vatCents != 0) doc.Add(new PrintLine("Includes VAT Rs", Money.Format(vatCents)));
             doc.Add(new PrintLine("Invoice Rs", Money.Format(netCents), bold: true));
+            if (paidBy != null) doc.Add(new PrintLine("PAID by " + paidBy, bold: true));
             return doc;
         }
 

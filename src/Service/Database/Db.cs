@@ -158,6 +158,7 @@ namespace Madara.Service
                 if (conn.Long("PRAGMA user_version") < 5) UpgradeToVersion5(conn);
                 if (conn.Long("PRAGMA user_version") < 6) UpgradeToVersion6(conn);
                 if (conn.Long("PRAGMA user_version") < 7) UpgradeToVersion7(conn);
+                if (conn.Long("PRAGMA user_version") < 8) UpgradeToVersion8(conn);
                 SeedSettings(conn);
             }
         }
@@ -323,6 +324,26 @@ namespace Madara.Service
                     BEGIN INSERT OR IGNORE INTO user_roles(user_id, role) VALUES (NEW.id, NEW.role); END");
                 conn.Exec("INSERT OR IGNORE INTO user_roles(user_id, role) SELECT id, role FROM users");
                 conn.Exec("PRAGMA user_version = 7");
+                tx.Commit();
+            }
+        }
+
+        /// <summary>VAT and the cash bill mark on goods received, and whether a printed retail price is per unit.</summary>
+        private static void UpgradeToVersion8(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has all of this from schema.sql
+                void Column(string table, string name, string type)
+                {
+                    if (conn.Long($"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{name}'") == 0)
+                        conn.Exec($"ALTER TABLE {table} ADD COLUMN {name} {type}");
+                }
+                Column("grns", "vat_cents", "INTEGER NOT NULL DEFAULT 0");
+                Column("grns", "cash_bill", "INTEGER NOT NULL DEFAULT 0");
+                Column("grn_lines", "retail_per_unit", "INTEGER NOT NULL DEFAULT 0");
+                Column("items", "mrp_per_unit", "INTEGER NOT NULL DEFAULT 0");
+                conn.Exec("PRAGMA user_version = 8");
                 tx.Commit();
             }
         }

@@ -485,11 +485,29 @@ namespace Madara.Service
                     value += (x.Qty - free) * i.Cost;
                 }
                 // as goods received records it: free units cost nothing, and the due date follows the supplier's credit days
-                _conn.Exec(@"UPDATE grns SET invoice_gross_cents=@v, invoice_discount_cents=0, invoice_total_cents=@v,
+                // every fifth invoice shows VAT on top; the cash suppliers (every third) are paid as the goods arrive
+                long vat = _grnCount % 5 == 0 ? value * 18 / 100 : 0;
+                bool paidNow = supplier % 3 == 0;
+                _conn.Exec(@"UPDATE grns SET invoice_gross_cents=@v, invoice_discount_cents=0, invoice_total_cents=@v+@vat,
+                               vat_cents=@vat, cash_bill=@cash,
                                due_date=(SELECT CASE WHEN credit_days>0 THEN date(grns.invoice_date, '+'||credit_days||' days') END
                                          FROM suppliers WHERE id=grns.supplier_id)
-                             WHERE id=@g", ("@v", value), ("@g", grn));
+                             WHERE id=@g", ("@v", value), ("@vat", vat), ("@cash", paidNow && value + vat < 1000000 ? 1 : 0), ("@g", grn));
                 Audit(user, "grn_confirm", "grn", grn, at, new { lines = lines.Count });
+                if (paidNow) PayOnReceipt(_suppliers[supplier], grn, value + vat, _grnCount % 2 == 0, user, at);
+            }
+
+            /// <summary>Same writes as SupplierHandler.PayOnReceipt.</summary>
+            private void PayOnReceipt(long supplier, long grn, long net, bool cheque, long user, DateTime at)
+            {
+                string chequeNo = cheque ? $"{100000 + grn}" : null;
+                long id = _conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,note,paid_by,paid_at,payee)
+                                         VALUES(@s,@a,@m,@cn,@cd,@n,@u,@at,(SELECT cheque_payee FROM suppliers WHERE id=@s AND @m='cheque'))",
+                    ("@s", supplier), ("@a", net), ("@m", cheque ? "cheque" : "cash"), ("@cn", chequeNo), ("@cd", cheque ? Day(at) : null),
+                    ("@n", "Paid on receipt, GRN " + grn), ("@u", user), ("@at", Iso(at)));
+                _conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
+                    ("@p", id), ("@g", grn), ("@a", net));
+                Audit(user, "supplier_payment", "supplier_payment", id, at, new { supplier_id = supplier, amount_cents = net, cheque_no = chequeNo });
             }
 
             // ── day by day trading ───────────────────────────────────────────

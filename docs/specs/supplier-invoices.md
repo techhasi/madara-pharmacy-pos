@@ -90,5 +90,10 @@ selling and wholesale price per unit. Packs use the item's pack size; unit cost 
 - Packs: units per pack is editable per line; loose paid units are charged pro rata of the pack price, half-up.
 - Selling price offered = printed retail per pack / units per pack, cut down to the cent; editable (OQ-71).
 - Expiry: MM/YY, MM/YYYY, dd/mm/yyyy (or yyyy-mm-dd); a month alone is its last day (OQ-72). Batch stays required.
+- Printed retail is per pack or per unit, chosen on the line and remembered per item (OQ-71).
+- Free goods are "Bonus units": stock at no charge.
+- VAT on the invoice is added: net = gross - discount + VAT; it is not part of unit cost (OQ-79, OQ-80).
+- "Paid now" (cash or cheque) records a payment of the net with the confirm, by whoever confirms (OQ-81). "Cash bill" is a
+  mark only; nothing is decided from the amount.
 - The supplier's code and name are learnt per supplier on confirming. Our own code or barcode is matched first.
 - Cheque payee per supplier; GRN number shown large and printable; a repeated invoice number asks before saving.

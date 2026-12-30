@@ -22,7 +22,8 @@ namespace Madara.Service.Handlers
                    ip.cost_cents,
                    COALESCE((SELECT SUM(b.remaining_qty) FROM batches b WHERE b.item_id=i.id AND b.expiry_date >= @today),0)
                  - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr JOIN batches b ON b.id=sr.batch_id
-                              WHERE b.item_id=i.id AND sr.released_at IS NULL AND b.expiry_date >= @today),0)
+                              WHERE b.item_id=i.id AND sr.released_at IS NULL AND b.expiry_date >= @today),0),
+                   i.mrp_per_unit
             FROM items i
             LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) ";
 
@@ -41,7 +42,7 @@ namespace Madara.Service.Handlers
             RackLocation = r.Str(5), PackSize = r.Int(6), UnitName = r.Str(7), IsSchedule3 = r.Int(8) == 1,
             SellingPriceCents = r.Num(9), WholesalePriceCents = r.Num(10), OnHandQty = r.Int(11),
             NearestExpiry = r.Str(12), CostCents = cost && !r.IsDBNull(13) ? r.Num(13) : (long?)null,
-            AvailableQty = Math.Max(0, r.Int(14))
+            AvailableQty = Math.Max(0, r.Int(14)), MrpPerUnit = r.Int(15) == 1
         };
 
         // ── GET /api/v1/items/search ─────────────────────────────────────────
@@ -342,8 +343,8 @@ namespace Madara.Service.Handlers
                 if (!info.HasRole("preparer")) StockAccess.DemandPurchasing(conn, info);
                 return new
                 {
-                    suppliers = conn.Rows("SELECT id,name,phone FROM suppliers WHERE active=1 ORDER BY name",
-                        r => new { id = r.Int(0), name = r.Str(1), phone = r.Str(2) })
+                    suppliers = conn.Rows("SELECT id,name,phone,cheque_payee FROM suppliers WHERE active=1 ORDER BY name",
+                        r => new { id = r.Int(0), name = r.Str(1), phone = r.Str(2), cheque_payee = r.Str(3) })
                 };
             }
         }
