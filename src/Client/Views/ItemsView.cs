@@ -12,6 +12,7 @@ namespace Madara.Client.Views
     public class ItemsView : View
     {
         public override string Title => "Items";
+        public override string MenuText => "Products";
         private const int PageSize = 50;
 
         internal readonly TextBox Search;

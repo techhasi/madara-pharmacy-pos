@@ -8,6 +8,7 @@ namespace Madara.Client.Views
     public class ExpiryView : View
     {
         public override string Title => "Expiring";
+        public override string MenuText => "Expiry notices";
 
         internal readonly TextBox Days;
         internal readonly ListView Batches;

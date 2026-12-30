@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -33,47 +34,70 @@ namespace Madara.Client.Views
         private readonly Timer _debounce = new Timer { Interval = 150 };
         private int _searchNo;
 
+        private readonly CardPanel _results;
+        private readonly Label _expiry, _count, _info;
+
+        public override string MenuText => "Sale";
+
         public SlipView(Api api) : base(api)
         {
-            Search = Make.Box(260, () => Run(ScanOrPick));
+            Search = Make.Box(330, () => Run(ScanOrPick));
             Qty = Make.Box(60, () => Run(AddSelected));
             Qty.Text = "1";
-            Items = Make.Grid("Code:80", "Name:210", "Price:80:r", "Available:90:r", "Rack:60");
-            Cart = Make.Grid("Name:110", "Batch:66", "Qty:84:r", "Unit:60:r", "Amount:75:r");
-            Total = Make.Label("Total Rs 0.00", bold: true);
-            Cart.Columns[2].TextAlign = HorizontalAlignment.Center;
+            Items = Make.Grid("Code:70", "Name:200", "Generic:150", "Price:80:r", "Stock:70:r", "Rack:60", "Expiry:115");
+            Cart = Make.Grid("Code:80", "Description:220", "Batch:70", "Expiry:115", "Qty:85", "Price:85:r", "Amount:100:r");
+            Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
 
-            var find = new CardPanel { Dock = DockStyle.Fill };
-            find.Controls.Add(Items);
-            find.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Search"), Search, Make.Label("Qty"), Qty,
+            // top: who is serving, then the single entry line
+            _info = Make.Label("");
+            _info.ForeColor = Theme.Muted;
+            var entry = new CardPanel { Dock = DockStyle.Top, Height = 108, Padding = new Padding(8, 6, 8, 6) };
+            entry.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Item code or name  F3"), Search, Make.Label("Qty"), Qty,
                 Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen)));
+            entry.Controls.Add(Make.Row(DockStyle.Top, _info, Make.Button("Patient / prescription  F1", () => Run(AddPrescription))));
 
-            var confirm = Make.Button("Confirm slip   F5", () => Run(Confirm), Color.SteelBlue);
-            confirm.Dock = DockStyle.Top;
-            confirm.MinimumSize = new Size(0, 46);
-            Total.Dock = DockStyle.Top;
+            // middle: matches appear above the bill lines while you search
+            _results = new CardPanel { Dock = DockStyle.Top, Height = 190, Visible = false };
+            _results.Controls.Add(Items);
+
+            _expiry = Make.Label("", bold: true);
+            _expiry.Dock = DockStyle.Bottom;
+            _expiry.AutoSize = false;
+            _expiry.Height = 30;
+            _expiry.TextAlign = ContentAlignment.MiddleLeft;
+            var lines = new CardPanel { Dock = DockStyle.Fill };
+            lines.Controls.Add(Cart);
+            lines.Controls.Add(_expiry);
+
+            // bottom: item count and actions on the left, the total and save on the right
+            var confirm = Make.Button("Save slip   F5", () => Run(Confirm), Color.SteelBlue);
+            confirm.AutoSize = false;
+            confirm.Dock = DockStyle.Right;
+            confirm.Width = 190;
+            Total = Make.Label("Total Rs 0.00", bold: true);
+            Total.Dock = DockStyle.Fill;
             Total.AutoSize = false;
-            Total.Height = 58;
             Total.Font = Theme.Figure;
             Total.TextAlign = ContentAlignment.MiddleRight;
+            _count = Make.Label("Number of items: 0");
+            _count.ForeColor = Theme.Muted;
+            var actions = Make.Row(DockStyle.Top, Make.Button("Remove  Del", RemoveSelected), Make.Button("New sale  Esc", Clear));
+            if (api.Role != "preparer") actions.Controls.Add(Make.Button("Return  F9", () => Go("Returns")));
+            var left = new Panel { Dock = DockStyle.Left, Width = 370 };
+            left.Controls.Add(actions);
+            left.Controls.Add(_count);
+            _count.Dock = DockStyle.Top;
+            var bottom = new CardPanel { Dock = DockStyle.Bottom, Height = 88 };
+            bottom.Controls.Add(Total);
+            bottom.Controls.Add(confirm);
+            bottom.Controls.Add(left);
 
-            var cart = new CardPanel { Dock = DockStyle.Right, Width = 430 };
-            cart.Controls.Add(Cart);
-            var heading = Make.Label("Current slip", bold: true);
-            heading.Dock = DockStyle.Top;
-            heading.AutoSize = false;
-            heading.Height = 40;
-            cart.Controls.Add(heading);
-            var actions = new Panel { Dock = DockStyle.Bottom, Height = 156 };
-            actions.Controls.Add(confirm);
-            actions.Controls.Add(Total);
-            actions.Controls.Add(Make.Row(DockStyle.Bottom, Make.Button("Remove  Del", RemoveSelected),
-                Make.Button("Prescription", () => Run(AddPrescription)), Make.Button("Clear  Esc", Clear)));
-            cart.Controls.Add(actions);
-
-            Controls.Add(find);
-            Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
-            Controls.Add(cart);
+            Controls.Add(lines);
+            Controls.Add(_results);
+            Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
+            Controls.Add(entry);
+            Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 8 });
+            Controls.Add(bottom);
 
             Search.TextChanged += (s, e) => { _debounce.Stop(); _debounce.Start(); };
             _debounce.Tick += async (s, e) =>
@@ -83,17 +107,25 @@ namespace Madara.Client.Views
                 catch (ApiException ex) { Say(ex.Message); }
             };
             Items.ItemActivate += (s, e) => Run(AddSelected);
+            Cart.SelectedIndexChanged += (s, e) => ShowExpiry(Cart.Selected<CartLine>());
             Cart.MouseClick += (s, e) => CartClicked(e.Location);
             Cart.MouseDoubleClick += (s, e) => CartClicked(e.Location);      // a fast second click counts too
             Disposed += (s, e) => _debounce.Dispose();
         }
 
-        public override void Activated() => Search.Focus();
+        public override void Activated()
+        {
+            _info.Text = $"{Api.DisplayName}   |   {Api.Station}   |   {DateTime.Now:ddd d MMM yyyy}";
+            Search.Focus();
+        }
 
         public override bool HandleKey(Keys key)
         {
-            if (key == Keys.F2) Run(AddSelected);
+            if (key == Keys.F1) Run(AddPrescription);
+            else if (key == Keys.F2) Run(AddSelected);
+            else if (key == Keys.F3) { Search.Focus(); Search.SelectAll(); }
             else if (key == Keys.F5) Run(Confirm);
+            else if (key == Keys.F9) Go("Returns");
             else if (key == Keys.Escape) Clear();
             else if (key == Keys.Delete && Cart.Focused) RemoveSelected();
             else if (Cart.Focused && Cart.Selected<CartLine>() is CartLine more && (key == Keys.Add || key == Keys.Oemplus)) Run(() => Change(more, 1));
@@ -102,17 +134,41 @@ namespace Madara.Client.Views
             return true;
         }
 
+        private void HideResults()
+        {
+            Items.Items.Clear();
+            _results.Visible = false;
+        }
+
+        /// <summary>"Expires 2027-03-01: in 2 months and 2 days", coloured like the expiry lists.</summary>
+        private void ShowExpiry(CartLine line)
+        {
+            if (line == null || !DateTime.TryParseExact(line.Expiry, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                _expiry.Text = "";
+                return;
+            }
+            int months = (date.Year - DateTime.Today.Year) * 12 + date.Month - DateTime.Today.Month;
+            if (DateTime.Today.AddMonths(months) > date) months--;
+            int days = (date - DateTime.Today.AddMonths(Math.Max(0, months))).Days;
+            string left = date < DateTime.Today ? "expired" : $"in {months} month(s) and {days} day(s)";
+            _expiry.Text = $"{line.Name}  -  expires {line.Expiry}, {left}";
+            var colour = Fmt.ExpiryColor(line.Expiry);
+            _expiry.ForeColor = colour == SystemColors.WindowText ? Theme.Good : colour;
+        }
+
         internal async Task<ItemSearchResponse> DoSearch(string q)
         {
             int no = ++_searchNo;
-            if (q.Length == 0) { Items.Items.Clear(); return null; }
+            if (q.Length == 0) { HideResults(); return null; }
             var found = await Api.Get<ItemSearchResponse>("items/search?limit=50&q=" + Uri.EscapeDataString(q));
             if (no != _searchNo) return null;       // a newer search has overtaken this one
 
             Items.Items.Clear();
+            _results.Visible = found.Items.Count > 0;
             foreach (var item in found.Items)
             {
-                var row = Items.Add(item, item.Code, item.Name, Money.Format(item.SellingPriceCents), item.AvailableQty, item.RackLocation);
+                var row = Items.Add(item, item.Code, item.Name, item.GenericName, Money.Format(item.SellingPriceCents), item.AvailableQty, item.RackLocation, item.NearestExpiry);
                 if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
             }
             if (Items.Items.Count > 0) Items.Items[0].Selected = true;
@@ -129,7 +185,7 @@ namespace Madara.Client.Views
             var scanned = found.BarcodeItemId == null ? null : found.Items.FirstOrDefault(i => i.Id == found.BarcodeItemId);
             if (scanned != null)
             {
-                if (await Add(scanned, 1)) { Search.Clear(); Items.Items.Clear(); }
+                if (await Add(scanned, 1)) { Search.Clear(); HideResults(); }
             }
             else if (found.Items.Count == 1) { Qty.Focus(); Qty.SelectAll(); }
             else Items.Focus();
@@ -140,7 +196,7 @@ namespace Madara.Client.Views
             var item = Items.Selected<ItemDto>();
             if (item == null) return;
             if (!int.TryParse(Qty.Text.Trim(), out int qty) || qty <= 0) { Ui.Error("Quantity must be a whole number above zero."); return; }
-            if (await Add(item, qty)) { Qty.Text = "1"; Search.Focus(); Search.SelectAll(); }
+            if (await Add(item, qty)) { Qty.Text = "1"; Search.Clear(); HideResults(); Search.Focus(); }
         }
 
         /// <summary>Takes stock from the batch that expires first, moving to the next when it runs out.</summary>
@@ -171,13 +227,16 @@ namespace Madara.Client.Views
                 else Lines.Add(line);
             }
             ShowCart();
+            ShowExpiry(Lines.First(l => l.BatchId == take.Last().BatchId));
             return true;
         }
 
         private void ShowCart()
         {
             Cart.Items.Clear();
-            foreach (var l in Lines) Cart.Add(l, l.Name, l.BatchNo, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
+            foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
+            _count.Text = "Number of items: " + Lines.Count;
+            if (Lines.Count == 0) _expiry.Text = "";
             Total.Text = "Total Rs " + Money.Format(Lines.Sum(l => l.Price * l.Qty))
                        + (PrescriptionId == null ? "" : $"   (Rx {PrescriptionId})");
         }
@@ -200,7 +259,7 @@ namespace Madara.Client.Views
         {
             var hit = Cart.HitTest(at);
             var line = hit.Item?.Tag as CartLine;
-            if (line == null || hit.SubItem != hit.Item.SubItems[2]) return;
+            if (line == null || hit.SubItem != hit.Item.SubItems[4]) return;
             var cell = hit.SubItem.Bounds;
             int middle = cell.Left + cell.Width / 2;
             if (at.X < middle - 8) Run(() => Change(line, -1));
@@ -221,6 +280,7 @@ namespace Madara.Client.Views
             PrescriptionId = null;
             ShowCart();
             Search.Clear();
+            HideResults();
             Search.Focus();
         }
 

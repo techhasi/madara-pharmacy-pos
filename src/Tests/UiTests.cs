@@ -133,6 +133,8 @@ namespace Madara.Tests
             Answer(("float", "1000"));
             await cashier.OpenShift();
             Assert.NotNull(cashier.ShiftId);
+            await cashier.RefreshWaiting();
+            Assert.Equal(slipNo, Assert.Single(cashier.Waiting.Items.Cast<ListViewItem>()).Text);
             cashier.SlipNo.Text = slipNo;
             await cashier.LoadSlip();
             Assert.Equal(1, cashier.Lines.Items.Count);
@@ -161,6 +163,27 @@ namespace Madara.Tests
             await cashier.CloseShift();
             Assert.Contains("Variance: Rs 0.00", _infos.Last());
             Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Counting_notes_fills_the_closing_figure() => Sta(async () =>
+        {
+            var cashier = new CashierView(await SignIn("cashier", "C1"));
+            Answer(("float", "1000"));
+            await cashier.OpenShift();
+            var counts = new long[] { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 }
+                .Select(n => (n.ToString(), "")).ToArray();
+            counts[2] = ("100000", "1");            // one Rs 1,000 note
+            counts[12] = ("25", "4");               // four 25 cent coins
+            Answer(counts);
+            Answer(("counted", "1001"), ("notes", ""));
+            string filled = null;
+            var ask = Ui.Ask;
+            Ui.Ask = (title, fields) => { filled = fields.FirstOrDefault(f => f.Name == "counted")?.Value ?? filled; return ask(title, fields); };
+            try { await cashier.CountCash(); }
+            finally { Ui.Ask = ask; }
+            Assert.Equal("1001.00", filled);
+            Assert.Null(cashier.ShiftId);
         });
 
         [Fact]
@@ -314,11 +337,11 @@ namespace Madara.Tests
             Assert.Equal("Total Rs 51.00", slips.Total.Text);
             Shot(f0, "13-cart-buttons");
             // a real click on the "+" and then the "-" drawn in the quantity cell
-            var cell = slips.Cart.Items[0].SubItems[2].Bounds;
+            var cell = slips.Cart.Items[0].SubItems[4].Bounds;
             slips.CartClicked(new Point(cell.Left + cell.Width / 2 + 18, cell.Top + cell.Height / 2));
             await slips.Pending;
             Assert.Equal(3, slips.Lines.Single().Qty);
-            cell = slips.Cart.Items[0].SubItems[2].Bounds;
+            cell = slips.Cart.Items[0].SubItems[4].Bounds;
             slips.CartClicked(new Point(cell.Left + cell.Width / 2 - 18, cell.Top + cell.Height / 2));
             await slips.Pending;
             Assert.Equal(2, slips.Lines.Single().Qty);

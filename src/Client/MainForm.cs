@@ -85,7 +85,7 @@ namespace Madara.Client
                 var place = Place(view);
                 if (place.Group != group)
                     menu.Controls.Add(new Label { Text = group = place.Group, Width = 180, Height = 19, Font = new Font("Segoe UI", 7.5f, FontStyle.Bold), ForeColor = Color.FromArgb(122, 154, 158), TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(8, 0, 0, 1) });
-                var button = new FlatButton { Text = view.Title, Icon = place.Icon, Kind = ButtonKind.Navigation, Width = 180, MinimumSize = new Size(0, 30), Height = 30, Margin = new Padding(0, 1, 0, 1) };
+                var button = new FlatButton { Text = view.MenuText, Icon = place.Icon, Kind = ButtonKind.Navigation, Width = 180, MinimumSize = new Size(0, 30), Height = 30, Margin = new Padding(0, 1, 0, 1) };
                 button.Click += (s, e) => Open(view);
                 menu.Controls.Add(button);
                 _pages.Add((view, button));
@@ -140,7 +140,7 @@ namespace Madara.Client
         {
             _current = view;
             foreach (var page in _pages) { page.Button.Current = page.View == view; page.View.Visible = page.View == view; }
-            _heading.Text = view.Title;
+            _heading.Text = view.MenuText;
             view.Activated();
         }
 

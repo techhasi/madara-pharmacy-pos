@@ -12,6 +12,7 @@ namespace Madara.Client.Views
     public class BillsView : View
     {
         public override string Title => "Bills";
+        public override string MenuText => "Bills / reprint";
 
         internal readonly TextBox From, To, Number;
         internal readonly ListView List;

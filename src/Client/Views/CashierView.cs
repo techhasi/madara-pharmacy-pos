@@ -13,12 +13,13 @@ namespace Madara.Client.Views
     public class CashierView : View
     {
         public override string Title => "Cashier";
+        public override string MenuText => "Cashier menu";
 
         private static readonly string[] OtherMethods = { "card", "lankaQR", "transfer", "wallet", "voucher", "cheque", "credit" };
 
         internal readonly TextBox SlipNo, DiscountValue, DiscountReason, Cash, Other, CardLast4, Reference;
         internal readonly ComboBox DiscountType, Method;
-        internal readonly ListView Lines;
+        internal readonly ListView Lines, Waiting;
         internal readonly Label Totals, Change, Shift;
         internal SlipResponse Slip;
         internal int? ShiftId;
@@ -35,9 +36,10 @@ namespace Madara.Client.Views
             Totals = Make.Label("", bold: true);
             Cash = Make.Box(100, () => Run(Pay));
             Other = Make.Box(100, () => Run(Pay));
-            Method = Make.Combo(90);
+            Method = Make.Combo(90);           // not shown: the payment tiles choose it
             Method.Items.AddRange(OtherMethods);
             Method.SelectedIndex = 0;
+            Waiting = Make.Grid("Slip no:100", "Amount:90:r", "User:160", "Time:140");
             CardLast4 = Make.Box(50);
             CardLast4.MaxLength = 4;           // never the full card number
             Reference = Make.Box(110);
@@ -63,19 +65,44 @@ namespace Madara.Client.Views
                 pay.Controls.Add(input);
             }
 
-            Wide(Make.Label("To pay"));
+            FlowLayoutPanel Two(Control a, Control b)
+            {
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                a.Margin = new Padding(0, 0, 6, 0);
+                b.Margin = new Padding(0);
+                row.Controls.Add(a);
+                row.Controls.Add(b);
+                return row;
+            }
+
             Totals.AutoSize = false;
-            Totals.Height = 62;
+            Totals.Height = 56;
             Totals.TextAlign = ContentAlignment.MiddleLeft;
             Wide(Totals);
-            Pair("Discount", DiscountType);
-            Pair("Value", DiscountValue);
+            Pair("Discount", Two(DiscountType, DiscountValue));
             Pair("Reason", DiscountReason);
             Pair("Cash Rs", Cash);
-            Pair("Other", Method);
+
+            var quick = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            quick.Controls.Add(Tile("Exact", 62, ExactCash));
+            foreach (int rupees in new[] { 500, 1000, 5000 }) quick.Controls.Add(Tile("+" + rupees, 62, () => AddCash(rupees * 100L)));
+            Wide(quick);
+
+            var methods = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(316, 0), Margin = new Padding(0) };   // four tiles a row
+            var tiles = new List<FlatButton>();
+            foreach (var (name, method) in new[] { ("Card", "card"), ("LankaQR", "lankaQR"), ("Transfer", "transfer"), ("Wallet", "wallet"), ("Voucher", "voucher"), ("Cheque", "cheque"), ("Credit", "credit") })
+            {
+                var tile = Tile(name, 70, () => { Method.SelectedItem = method; Other.Focus(); });
+                tile.Tag = method;
+                tiles.Add(tile);
+                methods.Controls.Add(tile);
+            }
+            void Mark() { foreach (var t in tiles) t.Kind = (string)t.Tag == (string)Method.SelectedItem ? ButtonKind.Primary : ButtonKind.Secondary; methods.Invalidate(true); }
+            Method.SelectedIndexChanged += (s, e) => Mark();
+            Mark();
+            Wide(methods);
             Pair("Amount", Other);
-            Pair("Card last 4", CardLast4);
-            Pair("Reference", Reference);
+            Pair("Last 4 / ref", Two(CardLast4, Reference));
             Change.AutoSize = false;
             Change.Dock = DockStyle.Top;
             Change.Height = 34;
@@ -87,20 +114,36 @@ namespace Madara.Client.Views
             footer.Controls.Add(Change);
             footer.Controls.Add(save);
 
-            var side = new CardPanel { Dock = DockStyle.Right, Width = 320, Padding = new Padding(12, 6, 12, 8) };
+            var side = new CardPanel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(12, 6, 12, 8) };
             side.Controls.Add(pay);
             side.Controls.Add(footer);
+            var waiting = new CardPanel { Dock = DockStyle.Top, Height = 180 };
+            waiting.Controls.Add(Waiting);
+            var chosen = new CardPanel { Dock = DockStyle.Fill };
+            chosen.Controls.Add(Lines);
             var main = new Panel { Dock = DockStyle.Fill };
-            main.Controls.Add(Make.Fill(Lines));
-            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Slip no / barcode"), SlipNo,
-                Make.Button("Load", () => Run(LoadSlip), Color.SteelBlue)));
+            main.Controls.Add(chosen);
+            main.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
+            main.Controls.Add(waiting);
+            main.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Bill / slip no  F2"), SlipNo,
+                Make.Button("Payment", () => Run(LoadSlip), Color.SteelBlue), Make.Button("Refresh  F3", () => Run(RefreshWaiting))));
+            Waiting.SelectedIndexChanged += (s, e) =>
+            {
+                var no = Waiting.Selected<string>();
+                if (no == null || no == Slip?.SlipNo) return;
+                SlipNo.Text = no;
+                Run(LoadSlip);
+            };
 
             Controls.Add(main);
             Controls.Add(new Panel { Dock = DockStyle.Right, Width = 12 });
             Controls.Add(side);
-            Controls.Add(Make.Row(DockStyle.Top, Shift, Make.Button("Open shift", () => Run(OpenShift)),
-                Make.Button("Cash in / out", () => Run(CashMovement)), Make.Button("Shift summary", () => Run(Summary)),
-                Make.Button("Close shift", () => Run(CloseShift))));
+            var actions = Make.Row(DockStyle.Bottom, Make.Button("Cashier opening", () => Run(OpenShift)),
+                Make.Button("Paid in / out", () => Run(CashMovement)), Make.Button("Shift summary", () => Run(Summary)),
+                Make.Button("Count cash", () => Run(CountCash)), Make.Button("Cashier close", () => Run(() => CloseShift())),
+                Make.Button("Customer return", () => Go("Returns")), Make.Button("Bill reprint", () => Go("Bills")));
+            Controls.Add(actions);
+            Controls.Add(Make.Row(DockStyle.Top, Shift));
 
             foreach (var box in new[] { DiscountValue, Cash, Other }) box.TextChanged += (s, e) => Recalculate();
             DiscountType.SelectedIndexChanged += (s, e) => Recalculate();
@@ -110,15 +153,65 @@ namespace Madara.Client.Views
         public override void Activated()
         {
             SlipNo.Focus();
-            Run(RefreshShift);
+            Run(async () => { await RefreshShift(); await RefreshWaiting(); });
         }
 
         public override bool HandleKey(Keys key)
         {
             if (key == Keys.F5) Run(Pay);
+            else if (key == Keys.F2) { SlipNo.Focus(); SlipNo.SelectAll(); }
+            else if (key == Keys.F3) Run(RefreshWaiting);
             else if (key == Keys.Escape) Clear();
             else return false;
             return true;
+        }
+
+        private static FlatButton Tile(string text, int width, Action click)
+        {
+            var tile = new FlatButton { Text = text, Width = width, MinimumSize = new Size(width, 32), Height = 32, Margin = new Padding(2), Padding = new Padding(0), Font = Theme.Small };
+            tile.Click += (s, e) => click();
+            return tile;
+        }
+
+        private void ExactCash()
+        {
+            Money.TryParse(Other.Text, out long other);
+            if (TryDiscount(out _, out _, out long off)) Cash.Text = Money.Format(Math.Max(0, Gross - off - other)).Replace(",", "");
+        }
+
+        private void AddCash(long cents)
+        {
+            Money.TryParse(Cash.Text, out long cash);
+            Cash.Text = Money.Format(cash + cents).Replace(",", "");
+        }
+
+        /// <summary>Slips printed and not yet paid. Picking one loads it for payment.</summary>
+        internal async Task RefreshWaiting()
+        {
+            var list = await Api.Get<JObject>("slips?status=open");
+            Waiting.Items.Clear();
+            foreach (var s in (JArray)list["slips"])
+                Waiting.Add((string)s["slip_no"], (string)s["slip_no"], Money.Format((long)s["total_cents"]), (string)s["created_by"], Fmt.Time((string)s["created_at"]));
+        }
+
+        private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 };
+
+        /// <summary>Adds up the drawer note by note, then closes the shift with that figure filled in.</summary>
+        internal async Task CountCash()
+        {
+            if (ShiftId == null) { Ui.Error("No shift open."); return; }
+            var v = Ui.Ask("Cashier counted cash - how many of each?",
+                Notes.Select(n => Field.Text(n.ToString(), "Rs " + Money.Format(n))).ToArray());
+            if (v == null) return;
+            long total = 0;
+            foreach (long note in Notes)
+            {
+                string text = v[note.ToString()].Trim();
+                if (text == "") continue;
+                if (!int.TryParse(text, out int count) || count < 0) { Ui.Error("Counts must be whole numbers."); return; }
+                total += note * count;
+            }
+            await CloseShift(total);
         }
 
         // ── shift ────────────────────────────────────────────────────────────
@@ -167,10 +260,10 @@ namespace Madara.Client.Views
                     $"Cash taken: Rs {Money.Format((long)s["cash_in_cents"])}\nCard: Rs {Money.Format((long)s["card_in_cents"])}");
         }
 
-        internal async Task CloseShift()
+        internal async Task CloseShift(long? already = null)
         {
             if (ShiftId == null) { Ui.Error("No shift open."); return; }
-            var v = Ui.Ask("Close shift", new[] { Field.Text("counted", "Cash counted (Rs)"), Field.Text("notes", "Notes") });
+            var v = Ui.Ask("Close shift", new[] { Field.Text("counted", "Cash counted (Rs)", already == null ? "" : Money.Format(already.Value).Replace(",", "")), Field.Text("notes", "Notes") });
             if (v == null) return;
             if (!Money.TryParse(v["counted"], out long cents)) { Ui.Error("Enter the counted amount."); return; }
             var r = await Api.Post<JObject>($"shifts/{ShiftId}/close", new CloseShiftRequest { CountedCashCents = cents, Notes = v["notes"] });
@@ -277,6 +370,7 @@ namespace Madara.Client.Views
             SlipNo.Clear();
             SlipNo.Focus();
             Say($"Bill {bill.BillNo} saved. Change Rs {Money.Format(bill.ChangeCents)}");
+            await RefreshWaiting();
             try { Printing.Print("Receipt " + bill.BillNo, Printing.Receipt(await Api.Get<BillDetail>("bills/" + bill.Id))); }
             catch (ApiException ex) { Ui.Error($"Bill {bill.BillNo} is saved but the receipt could not be loaded: {ex.Message}"); }
             Ui.Info($"Bill {bill.BillNo} saved.\nChange: Rs {Money.Format(bill.ChangeCents)}");

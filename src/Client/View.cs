@@ -10,6 +10,9 @@ namespace Madara.Client
         protected Api Api { get; }
         public abstract string Title { get; }
 
+        /// <summary>What the side menu and page heading call this screen.</summary>
+        public virtual string MenuText => Title;
+
         /// <summary>The last action started by a button or key; tests await it.</summary>
         internal Task Pending { get; private set; } = Task.CompletedTask;
         private bool _busy;

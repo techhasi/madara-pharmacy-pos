@@ -27,6 +27,7 @@ namespace Madara.Client.Views
     public class GrnView : View
     {
         public override string Title => "Goods received";
+        public override string MenuText => "Purchase / GRN";
 
         internal readonly ComboBox Suppliers;
         internal readonly TextBox InvoiceNo, InvoiceDate, Item;

@@ -18,6 +18,7 @@ namespace Madara.Client.Views
     public class CreditNoteView : View
     {
         public override string Title => "Returns";
+        public override string MenuText => "Customer return";
 
         internal readonly TextBox BillNo, Item, Reason;
         internal readonly ListView BillLines, Returns;

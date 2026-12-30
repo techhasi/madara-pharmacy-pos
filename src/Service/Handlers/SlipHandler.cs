@@ -81,10 +81,12 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
                 return new
                 {
-                    slips = conn.Rows(@"SELECT id,slip_no,status,expires_at FROM slips
-                                        WHERE (@st='' OR status=@st) AND (@no='' OR slip_no=@no COLLATE NOCASE)
-                                        ORDER BY id DESC LIMIT 100",
-                        r => new { id = r.Int(0), slip_no = r.Str(1), status = r.Str(2), expires_at = r.Str(3) },
+                    slips = conn.Rows(@"SELECT s.id,s.slip_no,s.status,s.expires_at,s.created_at,u.display_name,
+                                               COALESCE((SELECT SUM(l.qty*l.unit_price_cents) FROM slip_lines l WHERE l.slip_id=s.id),0)
+                                        FROM slips s JOIN users u ON u.id=s.created_by
+                                        WHERE (@st='' OR s.status=@st) AND (@no='' OR s.slip_no=@no COLLATE NOCASE)
+                                        ORDER BY s.id DESC LIMIT 100",
+                        r => new { id = r.Int(0), slip_no = r.Str(1), status = r.Str(2), expires_at = r.Str(3), created_at = r.Str(4), created_by = r.Str(5), total_cents = r.Num(6) },
                         ("@st", rc.Q("status")), ("@no", rc.Q("slip_no").Trim()))
                 };
         }

@@ -66,6 +66,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 ### GET /slips?status=open&cashier=unassigned
 - Role: cashier | owner
 - Response 200: `{ slips: [...] }`
+- Each slip: `id`, `slip_no`, `status`, `expires_at`, `created_at`, `created_by` (display name), `total_cents`. Newest first, at most 100.
 
 ### POST /slips/{id}/cancel
 - Role: preparer | cashier | owner

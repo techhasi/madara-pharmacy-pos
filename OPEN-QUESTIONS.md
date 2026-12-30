@@ -72,6 +72,10 @@ Deferred to Release 3 in the prompt.
 
 ---
 
+**OQ-32 — Features of the old system**
+The videos show screens we have not built (see TODO.md, section 3). Which does the shop use every
+day and need before switching? The old system buttons alone do not tell us their rules.
+
 ## Data migration
 
 **OQ-16 — Glenzsoft backup format**
