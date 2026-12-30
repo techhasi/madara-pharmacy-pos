@@ -208,8 +208,17 @@ namespace Madara.Service
 
             private DateTime FirstDay => _today.AddDays(1 - _days);
 
+            /// <summary>As the shop prints them on its own report header.</summary>
+            private void SetShopDetails()
+            {
+                foreach (var (key, value) in new[] { ("shop_name", "MADARA PHARMACY"), ("shop_address", "NO. 19, HETTIPOLA ROAD, KULIYAPITIYA."),
+                                                     ("shop_phone", "0372281340"), ("shop_email", "madarapharmacy@gmail.com") })
+                    _conn.Exec("UPDATE settings SET value=@v WHERE key=@k", ("@v", value), ("@k", key));
+            }
+
             public void Run()
             {
+                SetShopDetails();
                 CreateUsers();
                 CreateSuppliers();
                 BuildItems();
@@ -639,8 +648,9 @@ namespace Madara.Service
                 long tendered = payments.Sum(p => p.Amount), change = tendered - net;
                 long id = _conn.Insert(@"
                     INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,gross_cents,discount_type,
-                                      discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,created_at)
-                    VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,@at,@iso)",
+                                      discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,created_at,order_no)
+                    VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,@at,@iso,
+                           (SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE shift_id=@sh))",
                     ("@sl", slip.Id), ("@ca", cashier), ("@sh", shift), ("@g", gross), ("@dt", type), ("@dv", value), ("@dr", reason),
                     ("@n", net), ("@p", tendered), ("@c", change), ("@at", Sql(paid)), ("@iso", Iso(paid)));
                 string billNo = $"BL{id:D6}";

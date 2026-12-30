@@ -32,6 +32,9 @@ namespace Madara.Client.Views
         internal readonly Button AllMedicines, ExportByPeriod;
         internal readonly Label Note = new Label { Dock = DockStyle.Fill, Margin = new Padding(0), ForeColor = Theme.Muted, Font = Theme.Small, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
 
+        internal bool IncludeChart;
+        private ShopDto _shop;
+        private string _filters;                        // in words, for exports
         private MedicineReportDto _report, _one;        // _one: the chosen medicine alone
         private int _picked;                            // 0 = all medicines
         private string _query;                          // the filters of the figures on the screen
@@ -104,8 +107,8 @@ namespace Madara.Client.Views
             NetSales = Tile("Net, Rs");
 
             AllMedicines = Make.Button("All medicines", () => Pick(0));
-            ExportByPeriod = Make.Button("Export by day", () => Run(() => Then(ExportPivot)));
-            var export = Make.Button("Export CSV", () => Run(() => Then(ExportTable)));
+            ExportByPeriod = ReportExport.Button("Export by day", type => Run(() => Then(() => ExportPivot(type))), on => IncludeChart = on);
+            var export = ReportExport.Button("Export", type => Run(() => Then(() => ExportTable(type))), on => IncludeChart = on);
             var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, Margin = new Padding(0) };
             head.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -194,6 +197,7 @@ namespace Madara.Client.Views
         /// <summary>The filter lists and everything shown.</summary>
         internal async Task LoadData()
         {
+            _shop = null;       // asked again, in case the settings changed
             await LoadChoices();
             await LoadReport();
         }
@@ -246,18 +250,21 @@ namespace Madara.Client.Views
 
         private async Task LoadReport()
         {
-            string query;
+            _shop = _shop ?? await Api.Get<ShopDto>("shop");
+            string query, filters;
             MedicineReportDto report, one;
             do
             {
                 _stale = false;
                 query = Query();
+                filters = Words();
                 report = await Api.Get<MedicineReportDto>(query);
                 one = _picked == 0 ? null : await Api.Get<MedicineReportDto>(query + "&item_id=" + _picked);
             }
             while (_stale);         // a filter moved while we were asking
 
             _query = query;
+            _filters = filters;
             _report = report;
             _one = one;
             if (_one != null && _one.Total == 0) { _one = null; _picked = 0; }     // the filters no longer include it
@@ -352,54 +359,88 @@ namespace Madara.Client.Views
 
         // ── export ───────────────────────────────────────────────────────────
         /// <summary>The table with every row the filters give, not only those on the screen.</summary>
-        internal async Task ExportTable()
+        internal async Task ExportTable(string type = "xlsx")
         {
             if (_query == null) return;             // nothing loaded yet
-            string path = ReportView.PickFile($"medicines-{_report.From}_{_report.To}.csv");
+            string path = ReportView.PickFile($"medicines-{_report.From}_{_report.To}.{type}");
             if (path == null) return;
             string query = _query;
-            var csv = new StringBuilder();
-            Line(csv, "Code", "Medicine", "Generic name", "Manufacturer", "Units", "Returned", "Net, Rs", "Bills", "Avg/day", "In stock", "Last sold");
+            var doc = Document("MEDICINE SALES REPORT", "Medicine sales");
+            doc.Columns = new[] { "Code", "Medicine", "Generic name", "Manufacturer", "Units", "Returned", "Net, Rs", "Bills", "Avg/day", "In stock", "Last sold" };
+            doc.Right = doc.Columns.Select((c, i) => i >= 4 && i <= 9).ToArray();
+            doc.KeyColumns = 2;
+            var totals = _report.Totals;
             for (int offset = 0, total = 1; offset < total; offset += PageSize)
             {
                 var page = await Api.Get<MedicineReportDto>($"{query}&limit={PageSize}&offset={offset}");
                 total = page.Total;
+                totals = page.Totals;
                 foreach (var r in page.Items)
-                    Line(csv, r.Code, r.Name, r.GenericName, r.Manufacturer, Number(r.Qty), Number(r.ReturnedQty),
-                        Money.Format(r.NetCents).Replace(",", ""), Number(r.Bills), r.AveragePerDay.ToString("0.##", CultureInfo.InvariantCulture),
-                        Number(r.OnHandQty), r.LastSold ?? "never");
+                    doc.Rows.Add(new object[] { r.Code, r.Name, r.GenericName, r.Manufacturer, r.Qty, r.ReturnedQty,
+                        new Cents(r.NetCents), r.Bills, r.AveragePerDay, r.OnHandQty, r.LastSold ?? "never" });
             }
-            if (ReportView.Save(path, csv)) Say("Saved " + path);
+            if (doc.Rows.Count > 0)
+                doc.Totals = new object[] { "Total", null, null, null, totals.Qty, totals.ReturnedQty, new Cents(totals.NetCents), totals.Bills, null, null, null };
+            if (ReportExport.Save(doc, path)) Say("Saved " + path);
         }
 
         /// <summary>Units of each medicine in each day, week or month.</summary>
-        internal async Task ExportPivot()
+        internal async Task ExportPivot(string type = "xlsx")
         {
             if (_query == null) return;
             var (from, to, group) = (_report.From, _report.To, _report.Group);
-            string path = ReportView.PickFile($"medicines-by-{group}-{from}_{to}.csv");
+            string path = ReportView.PickFile($"medicines-by-{group}-{from}_{to}.{type}");
             if (path == null) return;
             string query = _query;
-            var csv = new StringBuilder();
+            var doc = Document($"MEDICINE UNITS BY {group.ToUpperInvariant()} REPORT", "Units by " + group);
+            doc.KeyColumns = 2;
             for (int offset = 0, total = 1; offset < total; offset += PageSize)
             {
                 var page = await Api.Get<MedicinePivotDto>($"{query}&format=pivot&limit={PageSize}&offset={offset}");
                 total = page.Total;
                 if (offset == 0)
-                    Line(csv, new[] { "Code", "Medicine" }
+                {
+                    doc.Columns = new[] { "Code", "Medicine" }
                         .Concat(page.Columns.Select(c => group == "month" ? c.Substring(0, 7) : group == "week" ? "Week " + c : c))
-                        .Concat(new[] { "Total" }).ToArray());
+                        .Concat(new[] { "Total" }).ToArray();
+                    doc.Right = doc.Columns.Select((c, i) => i >= 2).ToArray();
+                }
                 foreach (var r in page.Rows)
-                    Line(csv, new[] { r.Code, r.Name }.Concat(r.Values.Select(Number)).Concat(new[] { Number(r.Total) }).ToArray());
+                    doc.Rows.Add(new object[] { r.Code, r.Name }.Concat(r.Values.Cast<object>()).Concat(new object[] { r.Total }).ToArray());
             }
-            if (ReportView.Save(path, csv)) Say("Saved " + path);
+            if (doc.Rows.Count > 0)
+                doc.Totals = doc.Columns.Select((c, i) => i == 0 ? "Total" : i == 1 ? null : (object)doc.Rows.Sum(r => (long)r[i])).ToArray();
+            if (ReportExport.Save(doc, path)) Say("Saved " + path);
         }
 
-        private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
-        private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+        /// <summary>Title block for the figures now on the screen.</summary>
+        private ReportDocument Document(string title, string sheet)
+        {
+            var doc = new ReportDocument
+            {
+                Title = title, Sheet = sheet, Shop = _shop, Filters = _filters,
+                Period = ReportExport.Dates(_report.From, _report.To)
+            };
+            if (IncludeChart)
+            {
+                doc.Chart = Chart.Png();
+                doc.ChartCaption = $"{(_one != null ? _one.Items[0].Name : "All listed medicines")}: {Measure.SelectedItem} per {_report.Group}";
+            }
+            return doc;
+        }
 
-        private static void Line(StringBuilder csv, params string[] cells)
-            => csv.Append(string.Join(",", cells.Select(c => ReportView.Cell(c ?? "")))).Append("\r\n");
+        /// <summary>The filters in words, leaving out those that keep everything.</summary>
+        private string Words()
+        {
+            var parts = new List<string> { $"Group by: {GroupBy.SelectedItem}", $"Staff: {Staff.SelectedItem}", $"Payment: {Method.SelectedItem}" };
+            if (Search.Text.Trim() != "") parts.Add("Search: " + Search.Text.Trim());
+            foreach (var (name, combo) in new[] { ("Manufacturer", Manufacturer), ("Supplier", Supplier), ("Rack", Rack) })
+                if (((Choice)combo.SelectedItem).Value != "") parts.Add($"{name}: {combo.SelectedItem}");
+            if (Schedule3.Checked) parts.Add("Schedule III only");
+            parts.Add("Show: " + Show.SelectedItem);
+            parts.Add("Sort by: " + Sort.SelectedItem);
+            return string.Join("  |  ", parts);
+        }
 
         // ── period ───────────────────────────────────────────────────────────
         private void ApplyPeriod()

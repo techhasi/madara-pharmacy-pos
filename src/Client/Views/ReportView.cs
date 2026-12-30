@@ -26,9 +26,22 @@ namespace Madara.Client.Views
         /// <summary>Asks where to save an export; null when cancelled. Tests answer it.</summary>
         internal static Func<string, string> PickFile = name =>
         {
-            using (var dialog = new SaveFileDialog { FileName = name, Filter = "CSV files (*.csv)|*.csv", DefaultExt = "csv" })
+            string type = Path.GetExtension(name).TrimStart('.');
+            using (var dialog = new SaveFileDialog
+            {
+                FileName = name, Filter = "Excel workbook (*.xlsx)|*.xlsx|PDF (*.pdf)|*.pdf|CSV files (*.csv)|*.csv",
+                FilterIndex = type == "pdf" ? 2 : type == "csv" ? 3 : 1, DefaultExt = type
+            })
                 return dialog.ShowDialog() == DialogResult.OK ? dialog.FileName : null;
         };
+
+        /// <summary>Draw the chart on the first page of a PDF.</summary>
+        internal bool IncludeChart;
+        private ShopDto _shop;
+        // the rows behind each table, with numbers still as numbers
+        private readonly Dictionary<string, List<object[]>> _rows = new Dictionary<string, List<object[]>>();
+        private string _salesFilters;
+        private JObject _daily;
 
         // filters
         internal readonly ComboBox Period, GroupBy, Staff, Method, ChartType;
@@ -134,7 +147,7 @@ namespace Madara.Client.Views
                 Render();
             };
             _chartLabel = new Label { Text = "Chart", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Right };
-            var export = Make.Button("Export CSV", Export);
+            var export = ReportExport.Button("Export", type => Export(type), on => IncludeChart = on);
             export.Anchor = AnchorStyles.Right;
 
             var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0) };
@@ -194,7 +207,7 @@ namespace Madara.Client.Views
             var day = new Panel { Dock = DockStyle.Fill, Visible = false };
             day.Controls.Add(Make.Fill(Summary));
             day.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Make.Button("Show", () => Run(() => Then(LoadDay))),
-                Make.Button("Back up now", () => Run(() => Then(BackUp)))));
+                Make.Button("Back up now", () => Run(() => Then(BackUp))), ReportExport.Button("Export", type => Export(type), null)));
             day.Controls.Add(Make.Row(DockStyle.Bottom, Make.Label("Cancel bill (within 24 h)"), BillNo,
                 Make.Button("Cancel bill", () => Run(() => Then(CancelBill)), Color.Firebrick)));
             _dayPage = day;
@@ -241,6 +254,7 @@ namespace Madara.Client.Views
         /// <summary>Everything on the screen, for the filters now chosen.</summary>
         internal async Task LoadData()
         {
+            _shop = null;       // asked again, in case the settings changed
             await LoadStaff();
             await LoadSales();
             _stock = null;
@@ -252,6 +266,7 @@ namespace Madara.Client.Views
 
         private async Task LoadStaff()
         {
+            _shop = _shop ?? await Api.Get<ShopDto>("shop");
             if (_staffLoaded) return;
             var r = await Api.Get<JObject>("users");
             _filling = true;
@@ -264,13 +279,14 @@ namespace Madara.Client.Views
         private async Task LoadSales()
         {
             SalesReportDto sales;
-            string range;
+            string range, filters;
             do
             {
                 _stale = false;
                 ApplyPeriod();
                 string from = Iso(From.Value), to = Iso(To.Value);
                 range = $"{from}_{to}";
+                filters = $"Group by: {GroupBy.SelectedItem}  |  Staff: {Staff.SelectedItem}  |  Payment: {Method.SelectedItem}";
                 string path = $"reports/sales?from={from}&to={to}&group={((Choice)GroupBy.SelectedItem).Value}" +
                               $"&user_id={((Choice)Staff.SelectedItem).Value}&method={((Choice)Method.SelectedItem).Value}";
                 sales = await Api.Get<SalesReportDto>(path);
@@ -279,6 +295,7 @@ namespace Madara.Client.Views
 
             _sales = sales;
             _salesRange = range;
+            _salesFilters = filters;
             var t = _sales.Totals;
             NetSales.Text = Money.Format(t.NetCents);
             BillCount.Text = t.Bills.ToString("#,##0", CultureInfo.InvariantCulture);
@@ -298,7 +315,9 @@ namespace Madara.Client.Views
 
         internal async Task LoadDay()
         {
+            _shop = _shop ?? await Api.Get<ShopDto>("shop");
             var r = await Api.Get<JObject>("reports/daily-summary?date=" + Uri.EscapeDataString(Date.Text.Trim()));
+            _daily = r;
             string Rs(string key) => "Rs " + Money.Format((long)r[key]);
             var text = new StringBuilder()
                 .AppendLine($"Sales for {r["date"]}").AppendLine()
@@ -394,17 +413,17 @@ namespace Madara.Client.Views
         {
             if (_sales != null)
             {
-                FillTable("", _sales.Series.Select(b => new object[] { BucketName(b.Start, full: true), b.Bills, Money.Format(b.NetCents) }));
-                FillTable("method", _sales.Methods.Select(m => new object[] { MethodName(m.Method), m.Bills, Money.Format(m.AmountCents) }));
+                FillTable("", _sales.Series.Select(b => new object[] { BucketName(b.Start, full: true), b.Bills, new Cents(b.NetCents) }));
+                FillTable("method", _sales.Methods.Select(m => new object[] { MethodName(m.Method), m.Bills, new Cents(m.AmountCents) }));
                 FillTable("staff", _sales.Staff.Select(s => new object[]
                 {
-                    s.Name, s.Bills, Money.Format(s.GrossCents), Money.Format(s.DiscountCents), Money.Format(s.NetCents),
-                    Money.Format(s.AverageCents), Money.Format(s.ReturnsCents)
+                    s.Name, s.Bills, new Cents(s.GrossCents), new Cents(s.DiscountCents), new Cents(s.NetCents),
+                    new Cents(s.AverageCents), new Cents(s.ReturnsCents)
                 }));
-                FillTable("items", _sales.TopItems.Select(i => new object[] { i.Name, i.Qty, Money.Format(i.SalesCents) }));
+                FillTable("items", _sales.TopItems.Select(i => new object[] { i.Name, i.Qty, new Cents(i.SalesCents) }));
             }
             if (_stock != null)
-                FillTable("stock", _stock.Expiry.Select(m => new object[] { MonthName(m.Month), m.Batches, m.Qty, Money.Format(m.CostCents) }));
+                FillTable("stock", _stock.Expiry.Select(m => new object[] { MonthName(m.Month), m.Batches, m.Qty, new Cents(m.CostCents) }));
             Render();
         }
 
@@ -413,7 +432,7 @@ namespace Madara.Client.Views
             var table = _tables[tab];
             table.BeginUpdate();
             table.Items.Clear();
-            foreach (var row in rows) table.Add(null, row);
+            foreach (var row in _rows[tab] = rows.ToList()) table.Add(null, row.Select(v => (object)ReportExport.Text(v)).ToArray());
             table.EndUpdate();
             Theme.FitColumns(table);
         }
@@ -497,40 +516,79 @@ namespace Madara.Client.Views
         }
 
         // ── export ───────────────────────────────────────────────────────────
-        internal void Export()
+        /// <summary>The tab on the screen, with the filters its figures were loaded for.</summary>
+        internal void Export(string type = "xlsx")
         {
-            var table = Table;
-            if (table == null) return;
-            string tab = Tabs.Current == "" ? "sales" : Tabs.Current;
-            string range = tab == "stock" ? _stockDay : _salesRange;
-            if (range == null) return;              // nothing loaded yet
-            string path = PickFile($"{tab}-{range}.csv");
+            string tab = Tabs.Current;
+            string name = tab == "" ? "sales" : tab == "day" ? "daily-summary" : tab;
+            string range = tab == "stock" ? _stockDay : tab == "day" ? (string)_daily?["date"] : _salesRange;
+            if (range == null || _shop == null) return;              // nothing loaded yet
+            string path = PickFile($"{name}-{range}.{type}");
             if (path == null) return;
-
-            var columns = table.Columns.Cast<ColumnHeader>().ToArray();
-            var csv = new StringBuilder();
-            csv.Append(string.Join(",", columns.Select(c => Cell(c.Text)))).Append("\r\n");
-            foreach (ListViewItem row in table.Items)
-                csv.Append(string.Join(",", columns.Select((c, i) => Cell(c.TextAlign == HorizontalAlignment.Right
-                    ? row.SubItems[i].Text.Replace(",", "") : row.SubItems[i].Text)))).Append("\r\n");
-            if (Save(path, csv)) Say("Saved " + path);
+            if (ReportExport.Save(Document(tab), path)) Say("Saved " + path);
         }
 
-        internal static bool Save(string path, StringBuilder csv)
+        private ReportDocument Document(string tab)
         {
-            try { File.WriteAllText(path, csv.ToString(), new UTF8Encoding(true)); return true; }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            string title = tab == "method" ? "PAYMENT METHOD REPORT" : tab == "staff" ? "STAFF SALES REPORT" : tab == "items" ? "TOP ITEMS REPORT"
+                : tab == "stock" ? "STOCK EXPIRY REPORT" : tab == "day" ? "DAILY SUMMARY REPORT" : "SALES REPORT";
+            var doc = new ReportDocument
             {
-                Ui.Error("Could not save the file: " + ex.Message);
-                return false;
+                Title = title, Sheet = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(title.ToLowerInvariant()), Shop = _shop
+            };
+            if (tab == "day")
+            {
+                string date = (string)_daily["date"];
+                doc.Period = ReportExport.Dates(date, date);
+                doc.Filters = "All bills of the day; the filters do not apply";
+                doc.Columns = new[] { "Figure", "Value" };
+                doc.Right = new[] { false, true };
+                Cents Rs(JToken of, string key) => new Cents((long)of[key]);
+                doc.Rows.Add(new object[] { "Bills", (int)_daily["bills_count"] });
+                doc.Rows.Add(new object[] { "Gross, Rs", Rs(_daily, "gross_cents") });
+                doc.Rows.Add(new object[] { "Discount, Rs", Rs(_daily, "discount_cents") });
+                doc.Rows.Add(new object[] { "Net, Rs", Rs(_daily, "net_cents") });
+                doc.Rows.Add(new object[] { "Returns, Rs", Rs(_daily, "returns_cents") });
+                foreach (var m in _daily["by_payment_method"])
+                    doc.Rows.Add(new object[] { $"Paid by {MethodName((string)m["method"])}, Rs", Rs(m, "amount_cents") });
+                return doc;
             }
+
+            var columns = _tables[tab].Columns.Cast<ColumnHeader>().ToArray();
+            doc.Columns = columns.Select(c => c.Text).ToArray();
+            doc.Right = columns.Select(c => c.TextAlign == HorizontalAlignment.Right).ToArray();
+            doc.Rows = _rows.TryGetValue(tab, out var rows) ? rows : new List<object[]>();
+            if (tab == "stock")
+            {
+                doc.Period = "AS AT " + ReportExport.Day(_stockDay);
+                doc.Filters = "Stock now; the filters do not apply";
+            }
+            else
+            {
+                doc.Period = ReportExport.Dates(_sales.From, _sales.To);
+                doc.Filters = _salesFilters;
+            }
+            doc.Totals = Totals(tab, doc.Rows);
+            if (IncludeChart) { doc.Chart = Chart.Png(); doc.ChartCaption = "Chart"; }
+            return doc;
         }
 
-        internal static string Cell(string value)
+        private object[] Totals(string tab, List<object[]> rows)
         {
-            // a name starting like this would run as a formula in a spreadsheet
-            if (value.Length > 0 && "=+-@\t\r".IndexOf(value[0]) >= 0) value = "'" + value;
-            return value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) < 0 ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+            if (rows.Count == 0) return null;
+            Cents Sum(int column) => new Cents(rows.Sum(r => ((Cents)r[column]).Value));
+            var t = _sales?.Totals;
+            switch (tab)
+            {
+                case "": return new object[] { "Total", t.Bills, new Cents(t.NetCents) };
+                // a split payment is one bill under two methods, so the bills do not add up
+                case "method": return new object[] { "Total", null, Sum(2) };
+                case "staff":
+                    return new object[] { "Total", t.Bills, new Cents(t.GrossCents), new Cents(t.DiscountCents), new Cents(t.NetCents),
+                                          new Cents(t.AverageCents), new Cents(t.ReturnsCents) };
+                case "items": return new object[] { "Total of those listed", rows.Sum(r => (long)r[1]), Sum(2) };
+                default: return new object[] { "Total of those listed", rows.Sum(r => (int)r[1]), rows.Sum(r => (long)r[2]), Sum(3) };
+            }
         }
 
         // ── backup and cancellation ──────────────────────────────────────────

@@ -116,6 +116,15 @@ namespace Madara.Tests
             return port;
         }
 
+        /// <summary>Stops the service and starts it again on the same data.</summary>
+        public void Restart()
+        {
+            _host.Dispose();
+            SQLiteConnection.ClearAllPools();
+            _host = new ServiceHost();
+            _host.Start(DataDir, Url + "/", workers: false);
+        }
+
         public Session Anonymous(string station = "T1") => new Session(Url, station);
 
         public Session Login(string username, string station = "T1", string pin = null)
@@ -124,6 +133,15 @@ namespace Madara.Tests
             var body = s.Ok("auth/login", new { username, pin = pin ?? Pins[username], station });
             s.Token = (string)body["token"];
             s.UserId = (int)body["user"]["id"];
+            return s;
+        }
+
+        /// <summary>A signed-in seller with a shift open, as a bill needs one.</summary>
+        public Session Till(string station = "T1", string user = "cashier")
+        {
+            var s = Login(user, station);
+            var r = s.Post("shifts/open", new { opening_cash_cents = 0 });
+            Assert.True(r.Status == 201 || r.Status == 409, $"shifts/open -> {r.Status} {r.Body}");     // 409: already open
             return s;
         }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Data.SQLite;
 using System.Text.RegularExpressions;
 using Madara.Shared;
 
@@ -12,9 +13,22 @@ namespace Madara.Service.Handlers
             { "slip_expiry_minutes", @"^([1-9]\d{0,3})$" },
             { "expiry_alert_days", @"^([1-9]\d{0,3})$" },
             { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },
-            { "require_rx_for_schedule3", "^[01]$" },
             { "assistant_can_create_credit_notes", "^[01]$" },
             { "backup_rclone_remote", @"^$|^[A-Za-z0-9_][A-Za-z0-9_-]*:[A-Za-z0-9_./ -]*$" },
+        };
+
+        // ── GET /api/v1/shop ─────────────────────────────────────────────────
+        /// <summary>What is printed about the shop. Any signed-in user, as cashiers cannot read settings.</summary>
+        public static object Shop(RequestContext rc)
+        {
+            rc.Auth();
+            using (var conn = Db.Open()) return ShopDetails(conn);
+        }
+
+        internal static ShopDto ShopDetails(SQLiteConnection conn) => new ShopDto
+        {
+            Name = Db.GetSetting(conn, "shop_name"), Address = Db.GetSetting(conn, "shop_address"),
+            Phone = Db.GetSetting(conn, "shop_phone"), Email = Db.GetSetting(conn, "shop_email")
         };
 
         public static object GetAll(RequestContext rc)

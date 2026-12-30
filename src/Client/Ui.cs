@@ -29,6 +29,33 @@ namespace Madara.Client
         public static Func<string, bool> Confirm = m =>
             MessageBox.Show(m, "Madara POS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 
+        /// <summary>A warning with one named action and Cancel. True when the action was chosen.</summary>
+        public static Func<string, string, bool> Warn = ShowWarning;
+
+        private static bool ShowWarning(string message, string action)
+        {
+            using (var form = new Form
+            {
+                Text = "Madara POS", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false, MinimizeBox = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Theme.Card, ForeColor = Theme.Ink, Font = Theme.Body
+            })
+            {
+                var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(20) };
+                table.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(360, 0), Margin = new Padding(3, 3, 3, 14) });
+                var ok = new FlatButton { Text = action, DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 130 };
+                var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 100 };
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
+                buttons.Controls.Add(cancel);
+                buttons.Controls.Add(ok);
+                table.Controls.Add(buttons);
+                form.Controls.Add(table);
+                form.AcceptButton = ok;
+                form.CancelButton = cancel;
+                return form.ShowDialog() == DialogResult.OK;
+            }
+        }
+
         /// <summary>Returns the entered values by name, or null when the user cancels.</summary>
         public static Func<string, Field[], Dictionary<string, string>> Ask = ShowForm;
 

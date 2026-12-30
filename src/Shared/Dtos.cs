@@ -46,6 +46,7 @@ namespace Madara.Shared
     {
         public int Id; [JsonProperty("bill_no")] public string BillNo; public string Status; [JsonProperty("paid_at")] public string PaidAt;
         [JsonProperty("net_cents")] public long NetCents; public string Cashier; public int Units; public string Methods;
+        [JsonProperty("order_no")] public int? OrderNo;
     }
     public class BillListResponse { public List<BillRow> Bills = new List<BillRow>(); public Dictionary<string, int> Counts = new Dictionary<string, int>(); }
 
@@ -94,7 +95,7 @@ namespace Madara.Shared
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
     }
     public class PaymentRequest { public string Method; [JsonProperty("amount_cents")] public long AmountCents; public string Reference; [JsonProperty("card_last4")] public string CardLast4; }
-    public class BillResponse   { public int Id; [JsonProperty("bill_no")] public string BillNo; public string Status; [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("net_cents")] public long NetCents; [JsonProperty("change_cents")] public long ChangeCents; [JsonProperty("paid_at")] public string PaidAt; }
+    public class BillResponse   { public int Id; [JsonProperty("bill_no")] public string BillNo; public string Status; [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("net_cents")] public long NetCents; [JsonProperty("change_cents")] public long ChangeCents; [JsonProperty("paid_at")] public string PaidAt; [JsonProperty("order_no")] public int? OrderNo; }
     public class DispenseRequest  { public string Notes; }
     public class DispenseResponse { public int Id; public string Status; [JsonProperty("dispensed_at")] public string DispensedAt; [JsonProperty("pharmacist_id")] public int PharmacistId; }
     public class BillCancelRequest { public string Reason; [JsonProperty("return_to_stock")] public bool ReturnToStock; }
@@ -109,6 +110,12 @@ namespace Madara.Shared
         [JsonProperty("receipt_footer")] public string ReceiptFooter;
         public List<BillLineDto> Lines = new List<BillLineDto>();
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
+        public ShopDto Shop;
+    }
+    public class ShopDto
+    {
+        [JsonProperty("shop_name")] public string Name; [JsonProperty("shop_address")] public string Address;
+        [JsonProperty("shop_phone")] public string Phone; [JsonProperty("shop_email")] public string Email;
     }
     public class BillLineDto
     {

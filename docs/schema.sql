@@ -323,8 +323,10 @@ CREATE TABLE bills (
     discount_reason      TEXT,
     net_cents            INTEGER NOT NULL CHECK (net_cents >= 0),
     paid_cents           INTEGER NOT NULL CHECK (paid_cents >= 0),
-    change_cents         INTEGER NOT NULL DEFAULT 0 CHECK (change_cents >= 0)
+    change_cents         INTEGER NOT NULL DEFAULT 0 CHECK (change_cents >= 0),
+    order_no             INTEGER          -- 1, 2, 3... within the shift; NULL only on bills from before shifts were required
 );
+CREATE UNIQUE INDEX idx_bills_shift_order ON bills(shift_id, order_no);
 CREATE INDEX idx_bills_slip ON bills(slip_id);
 CREATE INDEX idx_bills_shift ON bills(shift_id);
 CREATE INDEX idx_bills_cashier ON bills(cashier_id);

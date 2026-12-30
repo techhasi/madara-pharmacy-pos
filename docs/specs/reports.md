@@ -6,7 +6,7 @@ Owner only. Endpoints: `docs/api-contract.md` section 13.
 - Filter row: period (Today, Yesterday, Last 7 days, This month, Last month, Custom with From/To),
   group by day/week/month, staff, payment method, Refresh.
 - Tiles for the filtered range: net sales, bills, average bill, discounts, returns.
-- Views, each a chart with a table of the same numbers and Export CSV:
+- Views, each a chart with a table of the same numbers and Export (see below):
   sales over time (column, line, area), payment method (bar, doughnut), staff (bar),
   top items (bar), stock value expiring by month (column; filters do not apply).
 - Daily summary view: the earlier daily report, Back up now, and bill cancellation (US-06, US-14).
@@ -39,7 +39,7 @@ Owner only, its own menu entry. Endpoints: `docs/api-contract.md` section 13.
 - One chart of units or rupees per day, week or month for the listed medicines. Clicking a row shows that
   medicine's chart; "All medicines" goes back.
 - Table: medicine, units, net, bills, average per day, in stock, last sold, returned, code, generic name.
-- Export CSV (the table, every row) and Export by day/week/month (units, one column per period).
+- Export (the table, every row) and Export by day/week/month (units, one column per period).
 
 ## Acceptance criteria
 1. Units, net and bills per medicine equal the lines of the bills paid in the range; cancelled bills are
@@ -56,3 +56,20 @@ Owner only, its own menu entry. Endpoints: `docs/api-contract.md` section 13.
 9. With 9,000 items and 20,000 bills every request answers within 1 second.
 
 Choices still to be confirmed by the owner: OQ-39 to OQ-41.
+
+# Export (both report screens)
+
+The Export buttons offer Excel (.xlsx), PDF and CSV. Code: `src/Client/ReportExport.cs`.
+
+## Acceptance criteria
+1. The file holds the current tab (Reports) or the listed medicines, every page of them (Medicine sales), with
+   the filters and period of the figures on the screen. The by-day/week/month export has one column per period.
+2. CSV is the table only, as before.
+3. Excel: title block (shop, address, phone, email, report, period, filters, printed on), bold frozen header,
+   numbers as numbers (money `#,##0.00`), a totals row, the sheet named after the report.
+4. PDF: A4, landscape when the columns need it. Every page has the shop name and report title, a dotted rule,
+   address, "TP:", email, "FROM .. TO .." (stock: "AS AT"), "Printed On", the filters, and "Page n of m".
+   The table has a "#" column and a totals row. A wide day-by-day export is split into several tables.
+5. "Include chart in PDF" adds the chart on the screen to the first page.
+6. Text that a spreadsheet would read as a formula stays text in Excel and CSV.
+7. Everything works offline; no native files. A file that is open elsewhere gives a message, not a crash.

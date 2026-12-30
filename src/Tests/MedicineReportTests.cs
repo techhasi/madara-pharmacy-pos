@@ -42,7 +42,7 @@ namespace Madara.Tests
             var b = _t.Stock(qty: 50);
             _t.Stock(qty: 7);                                   // never sold
             _t.Stock(qty: 3, expiryDays: -1);                   // only expired stock
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, "cash", (a, 4), (b, 1));
             Sell(cashier, "card", (a, 2));
 
@@ -70,7 +70,7 @@ namespace Madara.Tests
         {
             var a = _t.Stock(qty: 50);
             var b = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Backdate(Sell(cashier, "cash", (a, 1)), "2026-03-01 00:30");
             Backdate(Sell(cashier, "cash", (a, 2), (b, 5)), "2026-04-10 23:30");
             Backdate(Sell(cashier, "cash", (a, 4)), "2026-04-11 12:00");      // after the range
@@ -126,7 +126,7 @@ namespace Madara.Tests
             Assert.Equal("", Codes("?manufacturer=GSK&rack=B2"));
 
             // the series and totals follow the item filters
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, "cash", (a, 3), (c, 2));
             var one = Report("?item_id=" + a.Item);
             Assert.Equal(3, N(one["series"][0], "qty"));
@@ -145,8 +145,8 @@ namespace Madara.Tests
         public void Staff_and_payment_filters_cover_returns_too()
         {
             var a = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
-            var owner = _t.Login("owner", "O2");
+            var cashier = _t.Till("C1");
+            var owner = _t.Till("O2", "owner");
             Sell(cashier, "cash", (a, 2));
             var card = Sell(cashier, "card", (a, 3));
             Sell(owner, "card", (a, 1));
@@ -174,7 +174,7 @@ namespace Madara.Tests
         public void Cancelled_bills_are_neither_sold_nor_returned()
         {
             var a = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, "cash", (a, 2));
             var wrong = Sell(cashier, "cash", (a, 4));
             _t.Login("owner").Ok($"bills/{wrong["id"]}/cancel", new { reason = "wrong", return_to_stock = true });
@@ -191,7 +191,7 @@ namespace Madara.Tests
             _t.Stock(qty: 50);
             var gone = _t.Stock(qty: 50);
             _t.Sql($"UPDATE items SET active=0 WHERE id={gone.Item}");
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, "cash", (b, 3));
             Sell(cashier, "cash", (a, 1));
 

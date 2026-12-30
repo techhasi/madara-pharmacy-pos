@@ -95,6 +95,7 @@ namespace Madara.Service
             r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/cash-movements", ShiftHandler.AddCashMovement, 201);
             r.Add("GET", "/api/v1/shifts/current", ShiftHandler.Current);
 
+            r.Add("GET", "/api/v1/shop", SettingsHandler.Shop);
             r.Add("GET", "/api/v1/settings", SettingsHandler.GetAll);
             r.Add("PUT", @"/api/v1/settings/(?<key>[^/]+)", SettingsHandler.Put);
 

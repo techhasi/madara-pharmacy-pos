@@ -77,9 +77,12 @@ namespace Madara.Client.Views
         {
             ("Sales rules", "slip_expiry_minutes", "Minutes an unpaid slip holds stock"),
             ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
-            ("Sales rules", "require_rx_for_schedule3", "Schedule III needs a prescription (1 = yes)"),
             ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
             ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
+            ("Receipt", "shop_name", "Shop name"),
+            ("Receipt", "shop_address", "Shop address"),
+            ("Receipt", "shop_phone", "Shop telephone"),
+            ("Receipt", "shop_email", "Shop email"),
             ("Receipt", "receipt_header", "Heading on the receipt"),
             ("Receipt", "receipt_footer", "Last line on the receipt"),
             ("Backup", "backup_rclone_remote", "Online backup folder (blank = this PC only)"),

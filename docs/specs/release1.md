@@ -91,10 +91,15 @@ As a **cashier**, I open my shift with a cash float and close it with a counted 
 3. `POST /shifts/{id}/close` computes `expected_cash_cents` = opening + cash payments + paid_in - paid_out - petty - expense.
 4. `variance_cents = counted_cash_cents - expected_cash_cents` is shown and stored in notes if non-zero.
 5. Closing a shift locks it; further bills/cash_movements for that shift return 409.
+6. Each bill in a shift has an order number: 1, 2, 3... from the start of the shift No bill is saved without the cashier's
+   open shift (409 `shift_required`); the Cashier screen warns and offers "Start shift", then saves the bill.
+7. The bill number is shown as "Invoice no". The receipt prints the logo, shop details, order number, piece count,
+   the saving (bill discount, only when above zero) and the invoice number as a Code 39 barcode.
 
 ### US-09 Prescription register entry
-As an **assistant/pharmacist**, I record a prescription for Schedule III items.
-1. Items with `is_schedule3=1` on a slip require a `prescription_id` before the bill can be paid (422 otherwise).
+As a **pharmacist/owner**, I can keep an optional prescription record.
+1. Owner rule (2026-12-30): the system does not request prescriptions. The pharmacist handles them outside it, and
+   Schedule III items are sold and dispensed like any other.
 2. `patient_name` and `notes` are stored only as AES-256-GCM ciphertext in `_enc` columns.
 3. Only pharmacist/owner can decrypt via `GET /prescriptions/{id}`.
 4. Prescription list can be filtered by `slmc_no` and date range by owner.

@@ -63,7 +63,7 @@ namespace Madara.Tests
 
         private JObject Sell((int Item, int Batch) s, int qty)
         {
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             var slip = cashier.Ok("slips", new { lines = new[] { Line(s, qty) } });
             return cashier.Ok("bills", new { slip_id = (int)slip["id"], type = "retail", payments = Cash(2500 * qty + 500) });
         }

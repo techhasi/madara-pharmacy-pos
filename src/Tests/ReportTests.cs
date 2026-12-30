@@ -46,10 +46,10 @@ namespace Madara.Tests
         {
             var a = _t.Stock(qty: 50);
             var b = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, a, 4, discount: 1000);                       // 10000 - 1000
             Sell(cashier, b, 2, "card");                               // 5000
-            Sell(_t.Login("owner", "O2"), a, 1);                       // 2500
+            Sell(_t.Till("O2", "owner"), a, 1);                       // 2500
 
             var r = Report();
             var t = r["totals"];
@@ -74,7 +74,7 @@ namespace Madara.Tests
         public void Buckets_by_day_week_and_month_using_the_local_date()
         {
             var a = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Backdate(Sell(cashier, a, 1), "2026-03-01 00:30");     // Sunday, still February in UTC east of Greenwich
             Backdate(Sell(cashier, a, 2), "2026-03-02 12:00");     // Monday
             Backdate(Sell(cashier, a, 3), "2026-04-10 23:30");
@@ -102,8 +102,8 @@ namespace Madara.Tests
         public void Filters_by_staff_and_payment_method()
         {
             var a = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
-            var owner = _t.Login("owner", "O2");
+            var cashier = _t.Till("C1");
+            var owner = _t.Till("O2", "owner");
             Sell(cashier, a, 2);
             var card = Sell(cashier, a, 3, "card");
             Sell(owner, a, 1, "card");
@@ -135,7 +135,7 @@ namespace Madara.Tests
         public void A_sale_counts_for_the_cashier_who_took_the_payment_not_who_made_the_slip()      // OQ-32
         {
             var a = _t.Stock(qty: 10);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, a, 2);                                    // the assistant makes the slip
 
             var row = Assert.Single(Report()["staff"]);
@@ -147,7 +147,7 @@ namespace Madara.Tests
         public void Cancelled_bills_stay_in_sales_and_their_refund_shows_as_returns()
         {
             var a = _t.Stock(qty: 50);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, a, 2);
             var wrong = Sell(cashier, a, 4);
             _t.Login("owner").Ok($"bills/{wrong["id"]}/cancel", new { reason = "wrong", return_to_stock = true });
@@ -167,7 +167,7 @@ namespace Madara.Tests
         public void Average_bill_rounds_half_a_cent_up()
         {
             var a = _t.Stock(qty: 10);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             Sell(cashier, a, 1);                       // 2500
             Sell(cashier, a, 1, discount: 1);          // 2499, so the average is 2499.5
             Assert.Equal(2500, N(Report()["totals"], "average_cents"));
@@ -177,10 +177,10 @@ namespace Madara.Tests
         public void A_refund_counts_on_the_day_of_the_credit_note_even_if_the_sale_was_earlier()
         {
             var a = _t.Stock(qty: 10);
-            var cashier = _t.Login("cashier", "C1");
+            var cashier = _t.Till("C1");
             var bill = Sell(cashier, a, 2);
             Backdate(bill, TestService.Date(-5) + " 12:00");
-            _t.Login("owner", "O2").Ok("credit-notes", new
+            _t.Till("O2", "owner").Ok("credit-notes", new
             {
                 original_bill_id = (int)bill["id"], reason = "back",
                 lines = new[] { new { item_id = a.Item, batch_id = a.Batch, qty = 1, unit_price_cents = 2500, return_stock = true } }
@@ -202,7 +202,7 @@ namespace Madara.Tests
             var slip = _t.Login("assistant", "A1").Ok("slips", new { lines = new[] { Line(a) } });
             Assert.Equal(409, _t.Login("assistant", "A2").Post("slips", new { lines = new[] { Line(a) } }).Status);
 
-            var counters = new[] { _t.Login("cashier", "C1"), _t.Login("owner", "O2") };
+            var counters = new[] { _t.Till("C1"), _t.Till("O2", "owner") };
             var body = new { slip_id = (int)slip["id"], type = "retail", payments = Cash(2500) };
             var replies = System.Threading.Tasks.Task.WhenAll(counters.Select(c =>
                 System.Threading.Tasks.Task.Run(() => c.Post("bills", body).Status))).GetAwaiter().GetResult();

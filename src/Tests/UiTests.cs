@@ -18,7 +18,7 @@ namespace Madara.Tests
     /// The real screens against a real service. Pop-ups are answered by the test and printouts captured.
     /// Set MADARA_SHOTS to a folder to get a PNG of each screen.
     /// </summary>
-    public sealed class UiTests : IDisposable
+    public sealed partial class UiTests : IDisposable
     {
         private readonly TestService _t = new TestService();
         private readonly List<string> _errors = new List<string>(), _infos = new List<string>();
@@ -72,6 +72,9 @@ namespace Madara.Tests
             return api;
         }
 
+        private static Task OpenShift(Api api)
+            => api.Post<Newtonsoft.Json.Linq.JObject>("shifts/open", new OpenShiftRequest { OpeningCashCents = 0 });
+
         private static Form Host(Control view)
         {
             var form = new Form { ClientSize = new Size(1000, 590), StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
@@ -113,6 +116,7 @@ namespace Madara.Tests
         {
             var assistant = await SignIn("assistant", "A1");
             var cashier = await SignIn("cashier", "C1");
+            await OpenShift(cashier);
             for (int i = 0; i < 10; i++)
             {
                 var s = _t.Stock(qty: 5, price: 100000000);
@@ -284,6 +288,8 @@ namespace Madara.Tests
             var cashier = new CashierView(await SignIn("cashier", "C1"));
             var form = Host(cashier);
             await cashier.RefreshShift();
+            Answer(("float", "0"));
+            await cashier.OpenShift();
             cashier.SlipNo.Text = slip.SlipNo.ToLowerInvariant();
             await cashier.LoadSlip();
             cashier.DiscountType.SelectedItem = "percent";
@@ -302,24 +308,95 @@ namespace Madara.Tests
         });
 
         [Fact]
-        public void Schedule_III_slip_records_the_prescription() => Sta(async () =>
+        public void Schedule_III_slip_asks_for_no_prescription() => Sta(async () =>
         {
             _t.Stock(schedule3: true, barcode: "555");
+            Ui.Confirm = question => throw new Xunit.Sdk.XunitException("unexpected question: " + question);
             var slips = new SlipView(await SignIn("assistant", "S1"));
             var form = Host(slips);
             slips.Search.Text = "555";
             await slips.ScanOrPick();
-            Answer(("patient", "Test Patient"), ("age", "40"), ("doctor", "Dr A"), ("slmc", "123"), ("dose0", "1 bd"), ("days0", "5"));
-            await slips.Confirm();
-            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM slips WHERE prescription_id IS NOT NULL"));
+            Assert.DoesNotContain(Find<Button>(slips), b => b.Text.Contains("prescription"));
+            Assert.False(slips.HandleKey(Keys.F1));
+            await slips.Confirm();                      // an unexpected pop-up fails the test
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM slips"));
 
+            // the register stays as an optional record for the pharmacist and owner
             var register = new PrescriptionView(await SignIn("pharmacist", "P1"));
             var f2 = Host(register);
-            await register.Search();
+            Answer(("patient", "Test Patient"), ("age", "40"), ("doctor", "Dr A"), ("slmc", "123"));
+            await register.New();
             register.Entries.Items[0].Selected = true;
             await register.Open();
             Assert.Contains("Test Patient", _infos.Last());
             Shot(f2, "6-prescriptions");
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Saving_without_a_shift_offers_to_start_one() => Sta(async () =>
+        {
+            var x = _t.Stock();
+            var seller = await SignIn("assistant", "S1");
+            var slip = await seller.Post<SlipResponse>("slips", new CreateSlipRequest
+            { Lines = { new SlipLineRequest { ItemId = x.Item, BatchId = x.Batch, Qty = 1, UnitPriceCents = 2500 } } });
+            var cashier = new CashierView(await SignIn("cashier", "C1"));
+            var form = Host(cashier);
+            cashier.SlipNo.Text = slip.SlipNo;
+            await cashier.LoadSlip();
+            cashier.Cash.Text = "25";
+
+            var offered = new List<string>();
+            Ui.Warn = (message, action) => { offered.Add(action); return false; };
+            await cashier.Pay();                        // Cancel: nothing saved, the slip stays loaded
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM bills"));
+            Assert.NotNull(cashier.Slip);
+
+            Ui.Warn = (message, action) => { offered.Add(action); return true; };
+            Answer(("float", "1000"));
+            await cashier.Pay();                        // Start shift: opens it, then saves
+            Assert.Equal(new[] { "Start shift", "Start shift" }, offered);
+            Assert.Equal(1, _t.Count("SELECT order_no FROM bills"));
+            Assert.Equal(100000, _t.Count("SELECT opening_cash_cents FROM shifts"));
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Receipt_shows_logo_order_number_saving_and_barcode() => Sta(async () =>
+        {
+            var x = _t.Stock(qty: 20, price: 2037, discountBps: 2000);
+            var owner = await SignIn("owner", "O1");
+            foreach (var (key, value) in new[] { ("shop_address", "NO. 19, HETTIPOLA ROAD, KULIYAPITIYA."), ("shop_phone", "0372281340") })
+                await owner.Put<Newtonsoft.Json.Linq.JObject>("settings/" + key, new UpdateSettingRequest { Value = value });
+            var seller = await SignIn("assistant", "S1");
+            var slip = await seller.Post<SlipResponse>("slips", new CreateSlipRequest
+            { Lines = { new SlipLineRequest { ItemId = x.Item, BatchId = x.Batch, Qty = 10, UnitPriceCents = 2037 } } });
+            Shot(Printing.Slip(slip), "2b-slip-ticket-logo");
+
+            var cashier = new CashierView(await SignIn("cashier", "C1"));
+            var form = Host(cashier);
+            Answer(("float", "1000"));
+            await cashier.OpenShift();
+            cashier.SlipNo.Text = slip.SlipNo;
+            await cashier.LoadSlip();
+            cashier.DiscountType.SelectedItem = "percent";
+            cashier.DiscountValue.Text = "20";
+            cashier.DiscountReason.Text = "regular";
+            cashier.Cash.Text = "200";
+            await cashier.Pay();
+
+            var receipt = _printed.Single().Doc;
+            Assert.NotNull(receipt[0].Image);
+            Assert.Contains(receipt, l => l.Left == "Order no 1" && l.Big);
+            Assert.Contains(receipt, l => l.Left == "Tel: 0372281340");
+            Assert.Contains(receipt, l => l.Left == "10 pieces");
+            Assert.Contains(receipt, l => l.Left == "Your total saving: Rs 40.74");
+            var barcode = receipt.Single(l => l.Barcode != null).Barcode;
+            Assert.Contains(receipt, l => l.Left == "Invoice no " + barcode);
+            Assert.Contains("Order no 1", _infos.Last());
+            Shot(receipt, "4b-receipt-saving");
+            Shot(form, "3c-cashier-saved");
+            Shot(Printing.CreditVoucher(new CreditNoteResponse { CnNo = "CN000001", TotalCents = 2037 }, "Returned", "owner"), "9b-credit-voucher");
             Assert.Empty(_errors);
         });
 
@@ -359,6 +436,7 @@ namespace Madara.Tests
 
             var counter = await SignIn("cashier", "C1");
             var item = (int)_t.Count("SELECT id FROM items");
+            await OpenShift(counter);
             var batch = (int)_t.Count("SELECT id FROM batches");
             var slip = await counter.Post<SlipResponse>("slips", new CreateSlipRequest
             { Lines = { new SlipLineRequest { ItemId = item, BatchId = batch, Qty = 5, UnitPriceCents = 325 } } });
@@ -398,6 +476,8 @@ namespace Madara.Tests
             }).ToArray();
             var cashier = await SignIn("cashier", "C1");
             var assistant = await SignIn("assistant", "A1");
+            await OpenShift(cashier);
+            await OpenShift(owner);
             var methods = new[] { "cash", "card", "lankaQR", "cash", "transfer", "cash", "cheque" };
             for (int i = 0; i < 14; i++)
             {
@@ -478,6 +558,7 @@ namespace Madara.Tests
                 return s;
             }).ToArray();
             var cashier = await SignIn("cashier", "C1");
+            await OpenShift(cashier);
             var assistant = await SignIn("assistant", "A1");
             for (int i = 0; i < 14; i++)
             {
@@ -647,6 +728,7 @@ namespace Madara.Tests
             var counter = await SignIn("cashier", "C1");
             var slip = await counter.Post<SlipResponse>("slips", new CreateSlipRequest
             { Lines = { new SlipLineRequest { ItemId = x.Item, BatchId = x.Batch, Qty = 3, UnitPriceCents = 2550 } } });
+            await OpenShift(counter);
             await counter.Post<BillResponse>("bills", new CreateBillRequest
             { SlipId = slip.Id, Type = "retail", Payments = { new PaymentRequest { Method = "cash", AmountCents = 7650 } } });
 
@@ -689,7 +771,7 @@ namespace Madara.Tests
             await settings.LoadData();
             Shot(f4, "17-settings");
             settings.Sections.Single(b => b.Text == "Receipt").PerformClick();
-            Assert.Equal(2, settings.Settings.Items.Count);
+            Assert.Equal(6, settings.Settings.Items.Count);      // shop details, heading, footer
             Assert.Empty(_errors);
         });
 
@@ -771,8 +853,8 @@ namespace Madara.Tests
         });
 
         [Theory]
-        [InlineData("assistant", "Slip,Returns,Prescriptions")]
-        [InlineData("preparer", "Slip,Items,Goods received,Expiring,Prescriptions")]
+        [InlineData("assistant", "Slip,Returns")]
+        [InlineData("preparer", "Slip,Items,Goods received,Expiring")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
         [InlineData("pharmacist", "Dispense,Bills,Items,Expiring,Prescriptions")]
         [InlineData("owner", "Dashboard,Cashier,Dispense,Returns,Bills,Items,Goods received,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]

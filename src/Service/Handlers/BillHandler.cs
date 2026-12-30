@@ -32,28 +32,24 @@ namespace Madara.Service.Handlers
                 BillResponse result = null;
                 Db.WithImmediate(conn, () =>
                 {
-                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now'), prescription_id FROM slips WHERE id=@id",
-                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1, Prescription = r.Str(2) }, ("@id", req.SlipId))
+                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now') FROM slips WHERE id=@id",
+                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1 }, ("@id", req.SlipId))
                         .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
                     if (slip.Status != "open" || slip.Expired) throw new HttpException(409, "slip is not open or has expired");
 
                     var lines = conn.Rows(@"
-                        SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,b.expiry_date,i.is_schedule3,
+                        SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,b.expiry_date,
                                COALESCE((SELECT allowed_discount_pct FROM item_prices WHERE item_id=l.item_id ORDER BY id DESC LIMIT 1),0)
-                        FROM slip_lines l JOIN batches b ON b.id=l.batch_id JOIN items i ON i.id=l.item_id
+                        FROM slip_lines l JOIN batches b ON b.id=l.batch_id
                         WHERE l.slip_id=@id ORDER BY l.id",
                         r => new
                         {
                             Id = r.Int(0), ItemId = r.Int(1), BatchId = r.Int(2), Qty = r.Int(3), Price = r.Num(4),
-                            Expiry = r.Str(5), Schedule3 = r.Int(6) == 1, DiscountLimit = r.Num(7)
+                            Expiry = r.Str(5), DiscountLimit = r.Num(6)
                         }, ("@id", req.SlipId));
 
                     if (lines.Any(l => string.CompareOrdinal(l.Expiry, Db.Today) < 0))
                         throw new HttpException(422, "expired batch");
-                    if (slip.Prescription == null && lines.Any(l => l.Schedule3) &&
-                        Db.GetSetting(conn, "require_rx_for_schedule3", "1") == "1")
-                        throw new HttpException(422, "prescription required for schedule III items", "prescription_required");
-
                     long gross = lines.Sum(l => checked(l.Price * l.Qty));
                     long discount = req.DiscountType == "percent" ? gross * req.DiscountValue / 10000
                                   : req.DiscountType == "fixed" ? req.DiscountValue : 0;
@@ -79,12 +75,16 @@ namespace Madara.Service.Handlers
                     if (other > net) throw new HttpException(422, "non-cash payment exceeds the amount due", "overpaid");
                     long change = cash + other - net;
 
-                    var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId));
+                    // owner rule, 2026-12-30: no sale outside a shift, so every bill has an order number
+                    var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
+                                ?? throw new HttpException(409, "open a shift before saving the bill", "shift_required");
 
                     long billId = conn.Insert(@"
                         INSERT INTO bills(bill_no,slip_id,cashier_id,shift_id,type,status,gross_cents,discount_type,
-                                          discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at)
-                        VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'))",
+                                          discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,order_no)
+                        VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,'normal','paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'),
+                               -- numbered under the write lock, so two counters on one shift never share a number
+                               (SELECT COALESCE(MAX(order_no),0)+1 FROM bills WHERE shift_id=@sh))",
                         ("@sl", req.SlipId), ("@ca", info.UserId), ("@sh", shift), ("@g", gross),
                         ("@dt", discount == 0 ? "none" : req.DiscountType == "percent" ? "pct" : "amount"),
                         ("@dv", discount == 0 ? 0 : req.DiscountValue), ("@dr", reason), ("@n", net), ("@p", cash + other), ("@c", change));
@@ -113,6 +113,7 @@ namespace Madara.Service.Handlers
 
                     result = new BillResponse
                     {
+                        OrderNo = OrderNo(conn, billId),
                         Id = (int)billId, BillNo = billNo, Status = "paid", GrossCents = gross, NetCents = net,
                         ChangeCents = change, PaidAt = conn.Text("SELECT paid_at FROM bills WHERE id=@id", ("@id", billId))
                     };
@@ -120,6 +121,9 @@ namespace Madara.Service.Handlers
                 return result;
             }
         }
+
+        private static int? OrderNo(SQLiteConnection conn, long billId)
+            => conn.Scalar("SELECT order_no FROM bills WHERE id=@id", ("@id", billId)) is object no ? Convert.ToInt32(no) : (int?)null;
 
         private static void Validate(CreateBillRequest req)
         {
@@ -242,13 +246,14 @@ namespace Madara.Service.Handlers
                 r => new { Status = r.Str(0), Count = r.Int(1) }, p).ToDictionary(x => x.Status, x => x.Count);
             var rows = conn.Rows(@"SELECT b.id, b.bill_no, b.status, b.paid_at, b.net_cents, u.display_name,
                                           (SELECT SUM(qty) FROM bill_lines WHERE bill_id=b.id),
-                                          (SELECT GROUP_CONCAT(DISTINCT method) FROM bill_payments WHERE bill_id=b.id)
+                                          (SELECT GROUP_CONCAT(DISTINCT method) FROM bill_payments WHERE bill_id=b.id),
+                                          b.order_no
                                    FROM bills b JOIN users u ON u.id=b.cashier_id" + where +
                                  "AND (@status='' OR b.status=@status) ORDER BY b.id DESC LIMIT 200",
                 r => new BillRow
                 {
                     Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), PaidAt = r.Str(3), NetCents = r.Num(4),
-                    Cashier = r.Str(5), Units = r.Int(6), Methods = r.Str(7)
+                    Cashier = r.Str(5), Units = r.Int(6), Methods = r.Str(7), OrderNo = r.IsDBNull(8) ? (int?)null : r.Int(8)
                 }, p);
             return new BillListResponse { Bills = rows, Counts = counts };
         }
@@ -264,6 +269,8 @@ namespace Madara.Service.Handlers
                     PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9)
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "bill not found");
             bill.DiscountCents = bill.GrossCents - bill.NetCents;
+            bill.OrderNo = OrderNo(conn, id);
+            bill.Shop = SettingsHandler.ShopDetails(conn);
             bill.ReceiptHeader = Db.GetSetting(conn, "receipt_header");     // cashiers cannot read settings directly
             bill.ReceiptFooter = Db.GetSetting(conn, "receipt_footer");
             bill.Lines = conn.Rows(@"

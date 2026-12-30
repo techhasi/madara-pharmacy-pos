@@ -45,7 +45,7 @@ namespace Madara.Tests
         [Fact] public void Daily_summary_shows_cash_net_of_change()
         {
             var x = _t.Stock();
-            Sell(_t.Login("cashier"), x, 5000);
+            Sell(_t.Till(), x, 5000);
             var r = _t.Login("owner").Get("reports/daily-summary").Body;
             Assert.Equal(1, (int)r["bills_count"]);
             Assert.Equal(2500, (long)r["net_cents"]);

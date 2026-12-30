@@ -7,7 +7,7 @@ The old Glenzsoft counter screens set the order of work; the look is our own.
   name, price, stock, rack and nearest expiry.
 - Bill lines in the middle. The added or selected line shows how long until it expires.
 - Bottom: number of items, Remove, New sale, Return, the total and Save slip.
-- Keys: F1 prescription, F2 add, F3 item box, F5 save, F9 return, Esc new sale, Del remove.
+- Keys: F2 add, F3 item box, F5 save, F9 return, Esc new sale, Del remove.
 
 ## Cashier menu
 - Slips waiting for payment are listed; picking one (or scanning it, F2) loads it. F3 refreshes.

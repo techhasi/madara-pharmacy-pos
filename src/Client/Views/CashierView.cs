@@ -504,6 +504,7 @@ namespace Madara.Client.Views
         /// <summary>The loaded slip set out like the printed receipt.</summary>
         private void ShowReceipt(long discount, long cash, long other)
         {
+            // no logo while the bill is being made up: the lines and total need the room
             var doc = new List<PrintLine> { new PrintLine("Madara Pharmacy", bold: true, center: true) };
             if (Slip == null)
             {
@@ -527,6 +528,8 @@ namespace Madara.Client.Views
             if (other > 0) doc.Add(new PrintLine("Paid " + Method.SelectedItem, Money.Format(other)));
             long balance = cash + other - (Gross - discount);
             if (cash + other > 0) doc.Add(new PrintLine(balance >= 0 ? "Change" : "Still due", Money.Format(Math.Abs(balance))));
+            doc.Add(new PrintLine(Printing.Pieces(Slip.Lines.Sum(l => l.Qty)), center: true));
+            if (discount > 0) doc.Add(new PrintLine("Your total saving: Rs " + Money.Format(discount), bold: true, center: true));
             _preview.Show(doc);
         }
 
@@ -550,7 +553,13 @@ namespace Madara.Client.Views
                 payments.Add(payment);
             }
             if (payments.Count == 0) { Ui.Error("Enter the payment."); return; }
-            if (ShiftId == null && !Ui.Confirm("No shift is open, so this cash will not be counted in any shift. Continue?")) return;
+            await RefreshShift();               // it may have been opened or closed at another counter
+            if (ShiftId == null)
+            {
+                if (!Ui.Warn("No shift is open. Start your shift to save this bill.", "Start shift")) return;
+                await OpenShift();
+                if (ShiftId == null) return;
+            }
 
             var request = new CreateBillRequest
             {
@@ -572,11 +581,18 @@ namespace Madara.Client.Views
             Clear();
             SlipNo.Clear();
             SlipNo.Focus();
-            Say($"Bill {bill.BillNo} saved. Change Rs {Money.Format(bill.ChangeCents)}");
+            string order = bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}. ";
+            Say($"{order}Invoice no {bill.BillNo} saved. Change Rs {Money.Format(bill.ChangeCents)}");
             await RefreshWaiting();
-            try { Printing.Print("Receipt " + bill.BillNo, Printing.Receipt(await Api.Get<BillDetail>("bills/" + bill.Id))); }
-            catch (ApiException ex) { Ui.Error($"Bill {bill.BillNo} is saved but the receipt could not be loaded: {ex.Message}"); }
-            Ui.Info($"Bill {bill.BillNo} saved.\nChange: Rs {Money.Format(bill.ChangeCents)}");
+            try
+            {
+                var detail = await Api.Get<BillDetail>("bills/" + bill.Id);
+                Printing.Print("Receipt " + bill.BillNo, Printing.Receipt(detail));
+                detail.Shop = null;             // the screen leaves the address out
+                _preview.Show(Printing.Receipt(detail));    // stays up, order number and all, until the next slip
+            }
+            catch (ApiException ex) { Ui.Error($"Invoice {bill.BillNo} is saved but the receipt could not be loaded: {ex.Message}"); }
+            Ui.Info((bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") + $"Invoice no {bill.BillNo} saved.\nChange: Rs {Money.Format(bill.ChangeCents)}");
         }
 
         private void Clear()

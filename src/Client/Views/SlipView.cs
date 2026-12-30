@@ -17,7 +17,6 @@ namespace Madara.Client.Views
         public int ItemId, BatchId, Qty;
         public long Price;
         public string Name, BatchNo, Expiry;
-        public bool Schedule3;
         public ItemDto Item;
     }
 
@@ -30,7 +29,6 @@ namespace Madara.Client.Views
         internal readonly ListView Items, Cart;
         internal readonly Label Total;
         internal readonly List<CartLine> Lines = new List<CartLine>();
-        internal int? PrescriptionId;
         private readonly Timer _debounce = new Timer { Interval = 150 };
         private int _searchNo;
 
@@ -56,8 +54,7 @@ namespace Madara.Client.Views
             var find = Make.Field("Item code or name  F3", Search, 300);
             var add = Make.Button("Add  F2", () => Run(AddSelected), Color.ForestGreen);
             add.MinimumSize = new Size(100, 36);
-            var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add,
-                Make.Button("Patient / prescription  F1", () => Run(AddPrescription)));
+            var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add);
             var entry = new CardPanel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(8, 8, 8, 6) };
             entry.Controls.Add(row);
             // the search box takes what the other controls leave
@@ -135,8 +132,7 @@ namespace Madara.Client.Views
 
         public override bool HandleKey(Keys key)
         {
-            if (key == Keys.F1) Run(AddPrescription);
-            else if (key == Keys.F2) Run(AddSelected);
+            if (key == Keys.F2) Run(AddSelected);
             else if (key == Keys.F3) { Search.Focus(); Search.SelectAll(); }
             else if (key == Keys.F5) Run(Confirm);
             else if (key == Keys.F9) Go("Returns");
@@ -227,7 +223,7 @@ namespace Madara.Client.Views
                 take.Add(new CartLine
                 {
                     ItemId = item.Id, BatchId = b.Id, Qty = n, Price = item.SellingPriceCents, Name = item.Name,
-                    BatchNo = b.BatchNo, Expiry = b.ExpiryDate, Schedule3 = item.IsSchedule3, Item = item
+                    BatchNo = b.BatchNo, Expiry = b.ExpiryDate, Item = item
                 });
                 wanted -= n;
                 if (wanted == 0) break;
@@ -251,8 +247,7 @@ namespace Madara.Client.Views
             foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
             _count.Text = "Number of items: " + Lines.Count;
             if (Lines.Count == 0) _expiry.Text = "";
-            Total.Text = "Total Rs " + Money.Format(Lines.Sum(l => l.Price * l.Qty))
-                       + (PrescriptionId == null ? "" : $"   (Rx {PrescriptionId})");
+            Total.Text = "Total Rs " + Money.Format(Lines.Sum(l => l.Price * l.Qty));
         }
 
         /// <summary>One more (from the earliest batch with stock) or one fewer of a line on the slip.</summary>
@@ -291,35 +286,18 @@ namespace Madara.Client.Views
         private void Clear()
         {
             Lines.Clear();
-            PrescriptionId = null;
             ShowCart();
             Search.Clear();
             HideResults();
             Search.Focus();
         }
 
-        internal async Task AddPrescription()
-        {
-            if (Api.Role == "cashier") { Ui.Error("Prescriptions are recorded by the assistant or pharmacist."); return; }
-            var medicines = Lines.Where(l => l.Schedule3).Select(l => (l.ItemId, l.Name)).Distinct().ToList();
-            var id = await PrescriptionView.Record(Api, medicines);
-            if (id != null) { PrescriptionId = id; ShowCart(); }
-        }
-
         internal async Task Confirm()
         {
             if (Lines.Count == 0) { Ui.Error("Add items first."); return; }
-            if (PrescriptionId == null && Lines.Any(l => l.Schedule3))
-            {
-                if (Api.Role != "cashier") await AddPrescription();
-                if (PrescriptionId == null &&
-                    !Ui.Confirm("This slip has Schedule III medicine and no prescription. The cashier may not be able to take payment. Create it anyway?"))
-                    return;
-            }
 
             var request = new CreateSlipRequest
             {
-                PrescriptionId = PrescriptionId,
                 Lines = Lines.Select(l => new SlipLineRequest { ItemId = l.ItemId, BatchId = l.BatchId, Qty = l.Qty, UnitPriceCents = l.Price }).ToList()
             };
             var slip = await Api.Post<SlipResponse>("slips", request);

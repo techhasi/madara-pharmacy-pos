@@ -3,7 +3,7 @@
 Base URL: `http://<main-pc>:5100/api/v1` (on the main PC itself, `http://localhost:5100/api/v1`)
 Transport: HTTP/JSON. Run by hand the service listens on localhost only; the installer opens it to the LAN.
 Auth: `Authorization: Bearer <token>` plus `X-Station: <station>` on every call after login; the token works only with the station that signed in. Tokens are held in memory, so a service restart signs everyone out.
-Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `prescription_required`, `discount_override_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`.
+Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `discount_override_required`, `shift_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`.
 Money: all `_cents` fields are `INTEGER` (LKR x 100). Percent fields are basis points (`2000` = 20.00%).
 Timestamps: ISO-8601 UTC strings, e.g. `2026-12-30T07:15:21.123Z`.
 Common errors: `400` validation, `401` missing/invalid token, `403` role denied, `404` not found, `409` concurrency/stock conflict, `422` business rule violation, `500` internal.
@@ -248,7 +248,11 @@ Where this section differs from the text above, this section is what the service
   `dispensed_at`, `receipt_header`, `receipt_footer`, `lines`, `payments`.
 - `POST /credit-notes` also allows assistant when the setting `assistant_can_create_credit_notes` is `1`.
 - `POST /shifts/{id}/cash-movements` (cashier, owner): `{ type: paid_in|paid_out|petty|expense, amount_cents, reason }`
-- `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner).
+- `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner). Prescriptions are an optional record; no sale needs one.
+- `GET /shop` (any signed-in role): `{ shop_name, shop_address, shop_phone, shop_email }`.
+- `POST /bills`, `GET /bills/{id}` and each row of `GET /bills` return `order_no` (int; null only on bills made before shifts
+  were required). `POST /bills` answers 409 `shift_required` when the caller has no open shift.
+  A single bill also returns `shop` with the four fields above.
 - `GET /backup/status` (any signed-in user), `POST /backup/run` (owner).
   `GET /reports/daily-summary` also returns `backup_status`.
 - `GET /items?filter=all|low|out|expiring|expired&q=&limit=50&offset=` (preparer, pharmacist, owner):

@@ -26,11 +26,11 @@ namespace Madara.Client.Views
             To = Make.Box(96, () => Run(LoadData));
             From.Text = To.Text = today;
             Number = Make.Box(120, () => Run(LoadData));
-            List = Make.Grid("Bill:100", "Paid at:140", "Cashier:150", "Units:65:r", "Paid by:110", "Net Rs:100:r", "Status:90");
+            List = Make.Grid("Invoice no:100", "Order:55:r", "Paid at:140", "Cashier:150", "Units:65:r", "Paid by:110", "Net Rs:100:r", "Status:90");
             Summary = Make.Label("");
             Filters = new FilterBar(() => Run(LoadData), ("", "All"), ("paid", "To dispense"), ("dispensed", "Dispensed"), ("cancelled", "Cancelled"));
 
-            var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To), Make.Field("Bill no", Number),
+            var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To), Make.Field("Invoice no", Number),
                 Make.Button("Show", () => Run(LoadData), Theme.Accent), Make.Button("Details", () => Run(Details)));
             if (api.Role != "pharmacist") top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
 
@@ -52,7 +52,7 @@ namespace Madara.Client.Views
             List.Items.Clear();
             foreach (var b in r.Bills)
             {
-                var row = List.Add(b, b.BillNo, Fmt.Time(b.PaidAt), b.Cashier, b.Units, b.Methods, Money.Format(b.NetCents), b.Status);
+                var row = List.Add(b, b.BillNo, b.OrderNo, Fmt.Time(b.PaidAt), b.Cashier, b.Units, b.Methods, Money.Format(b.NetCents), b.Status);
                 if (b.Status == "cancelled") row.ForeColor = Theme.Muted;
             }
             long total = r.Bills.Where(b => b.Status != "cancelled").Sum(b => b.NetCents);
@@ -72,7 +72,8 @@ namespace Madara.Client.Views
             var bill = await Load();
             if (bill == null) return;
             var lines = bill.Lines.Select(l => $"{l.Qty} x {l.Name} (batch {l.BatchNo})   {Money.Format(l.LineTotalCents)}");
-            Ui.Info($"{bill.BillNo} - {bill.Status}\n{Fmt.Time(bill.PaidAt)}, cashier {bill.Cashier}\n\n{string.Join("\n", lines)}\n\n" +
+            Ui.Info($"Invoice no {bill.BillNo} - {bill.Status}\n" + (bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") +
+                    $"{Fmt.Time(bill.PaidAt)}, cashier {bill.Cashier}\n\n{string.Join("\n", lines)}\n\n" +
                     (bill.DiscountCents > 0 ? $"Discount {Money.Format(bill.DiscountCents)} {bill.DiscountReason}\n" : "") +
                     $"Net Rs {Money.Format(bill.NetCents)}");
         }

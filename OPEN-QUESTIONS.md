@@ -163,6 +163,19 @@ just the amount taken by that method. Is this right?
 Gross profit is not shown: the cost of a batch can change when it is received again, and cost may be
 missing. Top items are valued before the bill discount, which is not split over lines. Is profit needed?
 
+**OQ-36 — Prescriptions (decided 2026-12-30)**
+The owner said the system must not request prescriptions; the pharmacist handles them. The Schedule III rule and
+its setting are removed. The Prescriptions screen stays as an optional record for pharmacist and owner. Should it
+be removed altogether? (Replaces the assumption in OQ-07.)
+
+**OQ-37 — Order numbers (no-shift case decided 2026-12-30)**
+No bill can be saved without an open shift; the Cashier screen offers "Start shift". Still to confirm: the number
+runs per cashier shift, so two cashiers each have their own "Order no 1", and a cancelled bill keeps its number.
+
+**OQ-38 — Invoice number**
+The invoice number is the existing bill number (BL000001), not the "INV" style of the old system's receipt.
+The Cashier box labelled "Bill no" takes a slip number; should it be called "Slip no"?
+
 **OQ-39 — What "net" means per medicine**
 Medicine sales are valued like Top items: line totals, with cancelled bills left out. Bill discounts are not
 split over the lines, so the medicines add up to more than net sales when discounts were given. Returns are

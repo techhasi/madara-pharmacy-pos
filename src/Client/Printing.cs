@@ -11,7 +11,9 @@ namespace Madara.Client
     public class PrintLine
     {
         public string Left = "", Right, Barcode;
+        public Image Image;         // centred, ImageWidth wide
         public bool Bold, Center;
+        public bool Big;            // large and bold, for the order number
         public Color? Colour;       // screen preview only; the roll prints black
         public bool Rule;           // a dashed line across, for the screen preview
         public PrintLine() { }
@@ -24,6 +26,8 @@ namespace Madara.Client
     {
         public const int Width = 280;       // hundredths of an inch, the printable width of 80 mm paper
 
+        private const int ImageWidth = 177; // 45 mm
+
         /// <summary>Replaced in tests.</summary>
         public static Action<string, List<PrintLine>> Print = ToPrinter;
 
@@ -31,6 +35,7 @@ namespace Madara.Client
         {
             var doc = new List<PrintLine>
             {
+                LogoLine(),
                 new PrintLine("Madara Pharmacy", bold: true, center: true),
                 new PrintLine("PAYMENT SLIP " + slip.SlipNo, bold: true, center: true),
                 new PrintLine { Barcode = slip.SlipNo }
@@ -45,34 +50,56 @@ namespace Madara.Client
             return doc;
         }
 
+        public static PrintLine LogoLine() => new PrintLine { Image = Brand.Print };
+
+        /// <summary>Address, telephone and email, each only when the owner has filled it in.</summary>
+        public static IEnumerable<PrintLine> ShopLines(ShopDto shop)
+        {
+            if (!string.IsNullOrWhiteSpace(shop?.Address)) yield return new PrintLine(shop.Address, center: true);
+            if (!string.IsNullOrWhiteSpace(shop?.Phone)) yield return new PrintLine("Tel: " + shop.Phone, center: true);
+            if (!string.IsNullOrWhiteSpace(shop?.Email)) yield return new PrintLine(shop.Email, center: true);
+        }
+
+        public static string Pieces(int count) => count == 1 ? "1 piece" : count + " pieces";
+
         /// <summary>A reprint says so, so it cannot pass for a second sale.</summary>
         public static List<PrintLine> Receipt(BillDetail bill, bool copy = false)
         {
             var doc = new List<PrintLine>
             {
-                new PrintLine(string.IsNullOrEmpty(bill.ReceiptHeader) ? "Madara Pharmacy" : bill.ReceiptHeader, bold: true, center: true),
-                new PrintLine("Bill " + bill.BillNo, Fmt.Time(bill.PaidAt)),
-                new PrintLine("Cashier: " + bill.Cashier),
-                new PrintLine { Barcode = bill.BillNo }
+                LogoLine(),
+                new PrintLine(string.IsNullOrEmpty(bill.ReceiptHeader) ? "Madara Pharmacy" : bill.ReceiptHeader, bold: true, center: true)
             };
-            if (copy) doc.Insert(1, new PrintLine("*** COPY ***", bold: true, center: true));
-            if (bill.Status == "cancelled") doc.Insert(1, new PrintLine("*** CANCELLED ***", bold: true, center: true));
+            doc.AddRange(ShopLines(bill.Shop));
+            if (bill.Status == "cancelled") doc.Add(new PrintLine("*** CANCELLED ***", bold: true, center: true));
+            if (copy) doc.Add(new PrintLine("*** COPY ***", bold: true, center: true));
+            if (bill.OrderNo != null) doc.Add(new PrintLine("Order no " + bill.OrderNo, center: true) { Big = true });
+            doc.Add(new PrintLine("Invoice no " + bill.BillNo, Fmt.Time(bill.PaidAt)));
+            doc.Add(new PrintLine("Cashier: " + bill.Cashier));
+            doc.Add(new PrintLine { Rule = true });
             foreach (var l in bill.Lines)
             {
                 doc.Add(new PrintLine(l.Name));
                 doc.Add(new PrintLine($"  {l.Qty} x {Money.Format(l.UnitPriceCents)}", Money.Format(l.LineTotalCents)));
             }
+            doc.Add(new PrintLine { Rule = true });
             doc.Add(new PrintLine("Gross", Money.Format(bill.GrossCents)));
             if (bill.DiscountCents > 0) doc.Add(new PrintLine("Discount", "-" + Money.Format(bill.DiscountCents)));
             doc.Add(new PrintLine("NET Rs", Money.Format(bill.NetCents), bold: true));
             foreach (var p in bill.Payments) doc.Add(new PrintLine("Paid " + p.Method, Money.Format(p.AmountCents)));
             if (bill.ChangeCents > 0) doc.Add(new PrintLine("Change", Money.Format(bill.ChangeCents)));
+            doc.Add(new PrintLine(Pieces(bill.Lines.Sum(l => l.Qty)), center: true));
+            if (bill.DiscountCents > 0)
+                doc.Add(new PrintLine("Your total saving: Rs " + Money.Format(bill.DiscountCents), center: true) { Big = true });
             if (!string.IsNullOrEmpty(bill.ReceiptFooter)) doc.Add(new PrintLine(bill.ReceiptFooter, center: true));
+            doc.Add(new PrintLine { Barcode = bill.BillNo });
+            doc.Add(new PrintLine("*" + bill.BillNo + "*", center: true));
             return doc;
         }
 
         public static List<PrintLine> CreditVoucher(CreditNoteResponse note, string reason, string issuedBy) => new List<PrintLine>
         {
+            LogoLine(),
             new PrintLine("Madara Pharmacy", bold: true, center: true),
             new PrintLine("CREDIT NOTE " + note.CnNo, bold: true, center: true),
             new PrintLine { Barcode = note.CnNo },
@@ -88,17 +115,25 @@ namespace Madara.Client
             float y = 0;
             using (var normal = new Font("Arial", 8.5f))
             using (var bold = new Font("Arial", 9.5f, FontStyle.Bold))
+            using (var big = new Font("Arial", 13f, FontStyle.Bold))
             {
                 foreach (var line in doc)
                 {
-                    if (line.Barcode != null) { y += DrawBarcode(g, line.Barcode, y); continue; }
+                    if (line.Barcode != null) { y += DrawBarcode(g, line.Barcode, y, width); continue; }
+                    if (line.Image != null)
+                    {
+                        float wide = Math.Min(ImageWidth, width), high = wide * line.Image.Height / line.Image.Width;
+                        g.DrawImage(line.Image, (width - wide) / 2, y, wide, high);
+                        y += high + 6;
+                        continue;
+                    }
                     if (line.Rule)
                     {
                         using (var dash = new Pen(Color.Silver) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) g.DrawLine(dash, 0, y + 4, width, y + 4);
                         y += 9;
                         continue;
                     }
-                    var font = line.Bold ? bold : normal;
+                    var font = line.Big ? big : line.Bold ? bold : normal;
                     float rightWidth = line.Right == null ? 0 : g.MeasureString(line.Right, font).Width;
                     var format = new StringFormat { Alignment = line.Center ? StringAlignment.Center : StringAlignment.Near };
                     var size = g.MeasureString(line.Left, font, (int)(width - rightWidth), format);
@@ -112,11 +147,12 @@ namespace Madara.Client
             return y;
         }
 
-        private static float DrawBarcode(Graphics g, string text, float y)
+        private static float DrawBarcode(Graphics g, string text, float y, int width)
         {
-            const float narrow = 1.5f, height = 45;
+            const float height = 45;
             var runs = Code39.Encode(text).ToList();
-            float x = Math.Max(0, (Width - runs.Sum(r => r.Width) * narrow) / 2);
+            float units = runs.Sum(r => r.Width), narrow = Math.Min(1.5f, width / units);   // the preview can be narrower
+            float x = Math.Max(0, (width - units * narrow) / 2);
             foreach (var run in runs)
             {
                 if (run.Bar) g.FillRectangle(Brushes.Black, x, y + 4, run.Width * narrow, height);

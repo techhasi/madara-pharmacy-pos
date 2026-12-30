@@ -168,6 +168,17 @@ namespace Madara.Client
             Controls.Add(_empty);
         }
 
+        /// <summary>The chart as a picture for an export; null while the empty message shows.</summary>
+        public byte[] Png()
+        {
+            if (PointCount == 0) return null;
+            using (var png = new System.IO.MemoryStream())
+            {
+                _chart.SaveImage(png, Charting.ChartImageFormat.Png);
+                return png.ToArray();
+            }
+        }
+
         /// <param name="colours">One per point, for the doughnut only.</param>
         /// <param name="units">The amounts are counts, not cents.</param>
         public void Draw(ReportChartKind kind, IList<ChartPoint> points, string empty, IList<Color> colours = null, bool units = false)

@@ -43,7 +43,7 @@ namespace Madara.Client
             if (Is("preparer", "pharmacist", "owner")) yield return new ItemsView(api);
             if (Is("preparer", "owner")) yield return new GrnView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
-            if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new PrescriptionView(api);
+            if (Is("pharmacist", "owner")) yield return new PrescriptionView(api);
             if (Is("owner"))
             {
                 yield return new ReportView(api);

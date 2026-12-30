@@ -139,7 +139,23 @@ namespace Madara.Service
                         tx.Commit();
                     }
                 }
+                if (conn.Long("PRAGMA user_version") < 2) UpgradeToVersion2(conn);
                 SeedSettings(conn);
+            }
+        }
+
+        /// <summary>Order numbers on bills, and the Schedule III prescription rule withdrawn by the owner.</summary>
+        private static void UpgradeToVersion2(SQLiteConnection conn)
+        {
+            using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))
+            {
+                // a new database already has the column from schema.sql
+                if (conn.Long("SELECT COUNT(*) FROM pragma_table_info('bills') WHERE name='order_no'") == 0)
+                    conn.Exec("ALTER TABLE bills ADD COLUMN order_no INTEGER");
+                conn.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_shift_order ON bills(shift_id, order_no)");
+                conn.Exec("DELETE FROM settings WHERE key='require_rx_for_schedule3'");
+                conn.Exec("PRAGMA user_version = 2");
+                tx.Commit();
             }
         }
 
@@ -198,10 +214,13 @@ namespace Madara.Service
             {
                 ("slip_expiry_minutes", "30"),
                 ("expiry_alert_days", "30"),
+                ("shop_name", "Madara Pharmacy"),
+                ("shop_address", ""),
+                ("shop_phone", ""),
+                ("shop_email", ""),
                 ("receipt_header", "Madara Pharmacy"),
                 ("receipt_footer", "Thank you for your visit"),
                 ("max_discount_pct_bps", "500"),            // used when an item has no own limit
-                ("require_rx_for_schedule3", "1"),
                 ("assistant_can_create_credit_notes", "0"),
                 ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)
             };
