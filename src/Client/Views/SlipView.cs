@@ -28,6 +28,7 @@ namespace Madara.Client.Views
         internal readonly TextBox Search, Qty;
         internal readonly ListView Items, Cart;
         internal readonly Label Total;
+        internal readonly CustomerPicker Customer;
         internal readonly List<CartLine> Lines = new List<CartLine>();
         private readonly Timer _debounce = new Timer { Interval = 150 };
         private int _searchNo;
@@ -56,7 +57,8 @@ namespace Madara.Client.Views
             var find = Make.Field("Item code or name  F3", Search, 300);
             var add = Theme.KeyHint(Make.Button("Add", () => Run(AddSelected), Color.ForestGreen), "F2");
             add.MinimumSize = new Size(100, 36);
-            var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add);
+            Customer = new CustomerPicker(api, a => Run(a), 210);
+            var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add, Customer.Panel);
             var entry = new CardPanel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(8, 8, 8, 6) };
             entry.Controls.Add(row);
             // the search box takes what the other controls leave
@@ -160,6 +162,7 @@ namespace Madara.Client.Views
         {
             if (key == Keys.F2) Run(AddSelected);
             else if (key == Keys.F3) { Search.Focus(); Search.SelectAll(); }
+            else if (key == (Keys.Control | Keys.U)) Customer.Focus();
             else if (key == Keys.F5) Run(Confirm);
             else if (key == Keys.F4) Run(Alternatives);
             else if (key == Keys.F6) Run(Hold);
@@ -360,6 +363,7 @@ namespace Madara.Client.Views
             if (_resumed != null) Release(_resumed.Id);
             _resumed = null;
             Lines.Clear();
+            Customer.Set(null);
             SetWholesale(false, null);
             ShowCart();
             Search.Clear();
@@ -370,6 +374,7 @@ namespace Madara.Client.Views
         internal async Task Confirm()
         {
             if (Lines.Count == 0) { Ui.Error("Add items first."); return; }
+            if (!Customer.Resolved()) return;
 
             var slip = await Api.Post<SlipResponse>("slips", SaleRequest());
             _resumed = null;        // replaced by the new slip; nothing to release

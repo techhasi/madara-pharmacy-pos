@@ -43,7 +43,7 @@ namespace Madara.Client.Views
             Balance = Make.Label("");
             Balance.MaximumSize = new Size(720, 0);         // the reason for a cap wraps
             // figures belong to the number they were loaded for
-            CnNo.TextChanged += (s, e) => { Note = null; Balance.Text = ""; };
+            CnNo.TextChanged += (s, e) => { Note = null; Balance.Text = ""; _apply.Visible = false; };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 10 };
             split.Panel1.Controls.Add(Make.Fill(BillLines));
@@ -56,6 +56,9 @@ namespace Madara.Client.Views
                 Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear), Total));
             var money = Make.Row(DockStyle.Bottom, Make.Field("Credit note no", CnNo), Make.Button("Find", () => Run(LoadNote)));
             if (api.Is("cashier", "owner")) money.Controls.Add(Make.Button("Refund cash", () => Run(Refund), Color.DarkGreen));
+            _apply = Theme.KeyHint(Make.Button("Apply to account", () => Run(ApplyToAccount), Color.SteelBlue), "F8");
+            _apply.Visible = false;
+            money.Controls.Add(_apply);
             money.Controls.Add(Balance);
             Controls.Add(money);
             BillLines.ItemActivate += (s, e) => Run(AddFromBill);
@@ -76,8 +79,32 @@ namespace Madara.Client.Views
             Note = note;
             Balance.Text = $"Amount Rs {Money.Format(note.TotalCents)}    Already refunded Rs {Money.Format(note.RefundedCents)}    " +
                            $"Balance Rs {Money.Format(note.BalanceCents)}" +
+                           (note.AppliedCents == 0 ? "" : $"    Taken off account Rs {Money.Format(note.AppliedCents)}") +
                            (note.CapReason == null ? "" : "\n" + note.CapReason) + (note.Warning == null ? "" : "\n" + note.Warning);
             Balance.ForeColor = note.CapReason == null && note.Warning == null ? Theme.Muted : Theme.Danger;
+            _apply.Visible = note.CanApplyCents > 0 && Api.Is("cashier", "owner");
+        }
+
+        private readonly Button _apply;
+
+        /// <summary>A note on a pay later bill comes off what the customer owes, instead of cash.</summary>
+        internal async Task ApplyToAccount()
+        {
+            if (Note == null) await LoadNote();
+            if (Note == null) { Ui.Error("Enter the credit note number."); return; }
+            if (Note.CanApplyCents <= 0) { Ui.Error("Nothing on this note can be applied to an account."); return; }
+            if (!Ui.Confirm($"Take Rs {Money.Format(Note.CanApplyCents)} off the customer's pay later account?\nNo cash is given for this amount.")) return;
+            long cents = Note.CanApplyCents;
+            var after = await Api.Post<CreditNoteDetail>($"credit-notes/{Note.Id}/apply-to-account", new { });
+            Show(after);
+            Say($"Rs {Money.Format(cents)} taken off the account from {Note.CnNo}");
+        }
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.F8 || !_apply.Visible) return false;
+            Run(ApplyToAccount);
+            return true;
         }
 
         internal async Task Refund()

@@ -54,6 +54,14 @@ namespace Madara.Service
             }
         }
 
+        /// <summary>A blind index for exact phone lookup: HMAC-SHA256 under a key derived from the data key.</summary>
+        public static string PhoneHash(string normalised)
+        {
+            using (var root = new HMACSHA256(_key))
+            using (var h = new HMACSHA256(root.ComputeHash(Encoding.ASCII.GetBytes("madara-phone"))))
+                return Convert.ToBase64String(h.ComputeHash(Encoding.ASCII.GetBytes(normalised)));
+        }
+
         // ── the data key under an owner's PIN (OwnerKeys) ──
         /// <summary>Names the data key without revealing it, to tell which key a backup needs.</summary>
         public static string KeyId
@@ -102,6 +110,39 @@ namespace Madara.Service
         public static string Decrypt(byte[] blob)
             => blob == null ? null : Encoding.UTF8.GetString(Open(blob, _encKey, _macKey));
 
+        /// <summary>
+        /// Many values of the _enc columns at once, for a search through names. Same checks as <see cref="Decrypt"/>;
+        /// the HMAC and AES objects are made once, which is most of the cost for short values.
+        /// </summary>
+        public static string[] DecryptAll(System.Collections.Generic.IReadOnlyList<byte[]> blobs)
+        {
+            var result = new string[blobs.Count];
+            using (var h = new HMACSHA256(_macKey))
+            using (var aes = new AesManaged { Key = _encKey })
+                for (int n = 0; n < blobs.Count; n++)
+                {
+                    var blob = blobs[n];
+                    int len = Verify(blob, h);
+                    var iv = new byte[16];
+                    Buffer.BlockCopy(blob, 0, iv, 0, 16);
+                    using (var t = aes.CreateDecryptor(_encKey, iv))
+                        result[n] = Encoding.UTF8.GetString(t.TransformFinalBlock(blob, 16, len));
+                }
+            return result;
+        }
+
+        /// <summary>The length of the cipher text, once the tag has been checked.</summary>
+        private static int Verify(byte[] blob, HMACSHA256 h)
+        {
+            if (blob.Length < 16 + 16 + 32) throw new CryptographicException("ciphertext too short");
+            int len = blob.Length - 48;
+            byte[] tag = h.ComputeHash(blob, 0, 16 + len);
+            int diff = 0;
+            for (int i = 0; i < 32; i++) diff |= tag[i] ^ blob[16 + len + i];   // constant time
+            if (diff != 0) throw new CryptographicException("data was altered or the key is wrong");
+            return len;
+        }
+
         /// <summary>Same key and format as the _enc columns, for backup files.</summary>
         public static byte[] EncryptBytes(byte[] plain) => Seal(plain, _encKey, _macKey);
         public static byte[] DecryptBytes(byte[] blob) => Open(blob, _encKey, _macKey);
@@ -149,13 +190,8 @@ namespace Madara.Service
 
         private static byte[] Open(byte[] blob, byte[] encKey, byte[] macKey)
         {
-            if (blob.Length < 16 + 16 + 32) throw new CryptographicException("ciphertext too short");
-            int len = blob.Length - 48;
-            byte[] tag;
-            using (var h = new HMACSHA256(macKey)) tag = h.ComputeHash(blob, 0, 16 + len);
-            int diff = 0;
-            for (int i = 0; i < 32; i++) diff |= tag[i] ^ blob[16 + len + i];   // constant time
-            if (diff != 0) throw new CryptographicException("data was altered or the key is wrong");
+            int len;
+            using (var h = new HMACSHA256(macKey)) len = Verify(blob, h);
 
             var iv = new byte[16];
             Buffer.BlockCopy(blob, 0, iv, 0, 16);

@@ -622,3 +622,35 @@ stock count cannot raise a batch above 10,000,000 units (as import), and commas 
 
 **OQ-193 - Item codes that already differ only in letter case** New ones are refused; existing pairs are left as they are.
 Should they be renamed?
+
+
+## Customers and pay later (WP-A, OQ-131 to OQ-139)
+
+**OQ-131 - Who sees money on a customer** Assumed: assistants and preparers see names and phones but no balance, limit or points;
+assistants may add and edit customers, preparers only look them up.
+
+**OQ-132 - Withdrawn history consent** Assumed: the history screen is refused and the customer can no longer be put on a bill; the
+pay later statement stays (it is the shop's account).
+
+**OQ-133 - Cancel or return after the account was settled** Assumed: the account never goes below zero. What was already paid stays
+as value on the credit note; it can be applied to a later pay later debt but is not refunded in cash (OQ-99). Should the owner be
+able to pay it out?
+
+**OQ-134 - Pay later with change** Assumed: the pay later part can never exceed what is still due, so no change is given on credit.
+
+**OQ-135 - Points and discounts** Assumed: points are the bill's one discount (not combined with a percent or rupee discount) and are
+not used on wholesale bills. Returned points follow the value of the units returned.
+
+**OQ-136 - Owner-only tier** Assumed: only the owner sets the tier (preferred), the pay later flag and limit, and deactivates.
+
+**OQ-137 - Card settlements and the shift close** Card money taken against an account is recorded but is not in the shift close card
+totals (those count bills only). Should it be listed there?
+
+**OQ-138 - Terminal at settlement** Assumed: settlements by card are entered by hand; the terminal is used for bills only.
+
+**OQ-139 - Consent date per choice** Assumed: the date of each consent choice and who last recorded one are kept (not a full history;
+the audit log records each change).
+
+**OQ-200 - Returns on a bill discounted by points** Assumed: the points used come back as points in proportion to the value
+returned, and the money credited for those units is their share of what was paid (net / gross), never the full price. Ordinary
+discounts are unchanged (OQ-98). Should the customer instead get the full price back and lose the points?

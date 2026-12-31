@@ -79,6 +79,9 @@ namespace Madara.Service.Handlers
                             throw new HttpException(422, "price differs from the current selling price", "price_mismatch");
                     }
 
+                    int? customer = req.CustomerId > 0 ? req.CustomerId : null;
+                    if (customer != null) CustomerHandler.ForBill(conn, customer.Value);
+
                     string expiry = $"+{Db.GetIntSetting(conn, "slip_expiry_minutes", 30)} minutes";
                     slipId = conn.Insert(@"INSERT INTO slips(slip_no,prescription_id,status,created_by,expires_at,sale_type,buyer_name)
                                            VALUES('tmp-'||hex(randomblob(8)),@rx,'open',@u,datetime('now',@e),@t,@bn)",
@@ -87,6 +90,7 @@ namespace Madara.Service.Handlers
                     string slipNo = $"SL{slipId:D6}";
                     conn.Exec("UPDATE slips SET slip_no=@n, held_name=@h WHERE id=@id",
                         ("@n", slipNo), ("@h", held == "" ? slipNo : held), ("@id", slipId));
+                    if (customer != null) conn.Exec("UPDATE slips SET customer_id=@c WHERE id=@id", ("@c", customer), ("@id", slipId));
 
                     foreach (var l in req.Lines)
                     {
@@ -264,6 +268,11 @@ namespace Madara.Service.Handlers
                     Wholesale = r.Str(4) == "wholesale", BuyerName = r.Str(5)
                 }, ("@id", id))
                 .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
+            if (conn.Scalar("SELECT customer_id FROM slips WHERE id=@id", ("@id", id)) is object customer)
+            {
+                slip.CustomerId = Convert.ToInt32(customer);
+                slip.CustomerName = CustomerHandler.Name(conn, slip.CustomerId.Value);
+            }
             slip.Lines = conn.Rows(@"
                 SELECT l.id,l.item_id,l.batch_id,l.qty,l.unit_price_cents,i.name,b.batch_no,b.expiry_date
                 FROM slip_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id

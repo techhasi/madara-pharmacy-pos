@@ -77,6 +77,7 @@ namespace Madara.Client
             if (bill.OrderNo != null) doc.Add(new PrintLine("Order no " + bill.OrderNo, center: true) { Big = true });
             doc.Add(new PrintLine("Invoice no " + bill.BillNo, Fmt.Time(bill.PaidAt)));
             doc.Add(new PrintLine("Cashier: " + bill.Cashier));
+            if (!string.IsNullOrEmpty(bill.CustomerName)) doc.Add(new PrintLine("Customer: " + bill.CustomerName));
             if (bill.Type == "wholesale") doc.AddRange(Wholesale("WHOLESALE INVOICE", bill.BuyerName));
             doc.Add(new PrintLine { Rule = true });
             foreach (var l in bill.Lines)
@@ -88,7 +89,8 @@ namespace Madara.Client
             doc.Add(new PrintLine("Gross", Money.Format(bill.GrossCents)));
             if (bill.DiscountCents > 0) doc.Add(new PrintLine("Discount", "-" + Money.Format(bill.DiscountCents)));
             doc.Add(new PrintLine("NET Rs", Money.Format(bill.NetCents), bold: true));
-            foreach (var p in bill.Payments) doc.Add(new PrintLine("Paid " + Method(p), Money.Format(p.AmountCents)));
+            foreach (var p in bill.Payments)
+                doc.Add(new PrintLine("Paid " + Method(p) + (p.Method == "credit" && bill.CustomerId == null ? " (no account)" : ""), Money.Format(p.AmountCents)));
             if (bill.ChangeCents > 0) doc.Add(new PrintLine("Change", Money.Format(bill.ChangeCents)));
             doc.Add(new PrintLine(Pieces(bill.Lines.Sum(l => l.Qty)), center: true));
             if (bill.DiscountCents > 0)
@@ -101,7 +103,7 @@ namespace Madara.Client
 
         /// <summary>A card payment names its company.</summary>
         public static string Method(PaymentRequest p)
-            => string.IsNullOrEmpty(p.CardCompany) ? p.Method : $"{p.Method} ({p.CardCompany})";
+            => p.Method == "credit" ? "pay later" : string.IsNullOrEmpty(p.CardCompany) ? p.Method : $"{p.Method} ({p.CardCompany})";
 
         /// <summary>The drawer at the end of a shift, with the card takings of each card company.</summary>
         public static List<PrintLine> ShiftClose(ShiftCloseResponse s)

@@ -49,6 +49,8 @@ namespace Madara.Client
             if (Is("cashier", "pharmacist", "owner")) yield return new BillsView(api);
             if (Is("cashier", "pharmacist", "owner")) yield return new ClaimView(api);
             if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new LabelView(api);
+            if (Is("assistant", "cashier", "pharmacist", "owner")) yield return new CustomersView(api);
+            if (Is("cashier", "pharmacist", "owner")) yield return new CustomerAccountsView(api);
             if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new ItemsView(api);
             if (api.CanManageStock) yield return new StockAdjustmentView(api);
             if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new StockCountView(api);
@@ -84,6 +86,8 @@ namespace Madara.Client
                 case "Returns": return ("SALES", NavIcon.Returns);
                 case "Bills": return ("SALES", NavIcon.Bills);
                 case "Labels": return ("SALES", NavIcon.Labels);
+                case "Customers": return ("SALES", NavIcon.Customers);
+                case "Accounts": return ("SALES", NavIcon.Accounts);
                 case "Items": return ("STOCK", NavIcon.Items);
                 case "Goods received": return ("STOCK", NavIcon.Goods);
                 case "Purchase orders": return ("STOCK", NavIcon.PurchaseOrders);

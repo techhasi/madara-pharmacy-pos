@@ -171,6 +171,7 @@ namespace Madara.Service
             MoneyRoutes.Register(r);
             StaffRoutes.Register(r);
             StockCountRoutes.Register(r);
+            CustomerRoutes.Register(r);
             return r;
         }
     }

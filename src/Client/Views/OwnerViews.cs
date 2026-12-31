@@ -115,6 +115,10 @@ namespace Madara.Client.Views
             ("Stock", "non_moving_days", "Days without a sale before an item is non-moving"),
             // WP-D
             ("Phone", "phone_access_enabled", "Phone pages on the shop network (1 = on, 0 = off)"),
+            // WP-A
+            ("Customers", "loyalty_cents_per_point", "Cents spent to earn 1 point (0 = off)"),
+            ("Customers", "loyalty_point_value_cents", "Value of 1 point, in cents"),
+            ("Customers", "receipt_show_customer", "Customer name on the receipt (1 = yes)"),
         };
         private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
 

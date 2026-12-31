@@ -224,7 +224,7 @@ namespace Madara.Client.Views
         // ── held sales ───────────────────────────────────────────────────────
         private CreateSlipRequest SaleRequest() => new CreateSlipRequest
         {
-            Wholesale = Wholesale, BuyerName = BuyerName, ResumedSlipId = _resumed?.Id,
+            Wholesale = Wholesale, BuyerName = BuyerName, ResumedSlipId = _resumed?.Id, CustomerId = Customer.Chosen?.Id,
             Lines = Lines.Select(l => new SlipLineRequest { ItemId = l.ItemId, BatchId = l.BatchId, Qty = l.Qty, UnitPriceCents = l.Price }).ToList()
         };
 
@@ -232,6 +232,7 @@ namespace Madara.Client.Views
         internal async Task Hold()
         {
             if (Lines.Count == 0) { Ui.Error("Add items first."); return; }
+            if (!Customer.Resolved()) return;
             var v = Ui.Ask("Hold sale", new[] { Field.Text("name", "Name or number (optional)") });
             if (v == null) return;
             var request = SaleRequest();
@@ -266,6 +267,7 @@ namespace Madara.Client.Views
             Clear();
             _resumed = slip;
             SetWholesale(slip.Wholesale, slip.BuyerName);
+            if (slip.CustomerId != null) Customer.Set(await Api.Get<CustomerDto>("customers/" + slip.CustomerId));
             await LoadLines(slip.Lines.Select(l => (l.ItemId, (int?)l.BatchId, l.Qty, l.UnitPriceCents)).ToList());
             Say($"Resumed {hold.Name}. Press F5 to save the slip.");
         }

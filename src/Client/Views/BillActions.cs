@@ -41,7 +41,8 @@ namespace Madara.Client.Views
             text.Append('\n');
             if (bill.DiscountCents > 0) text.Append($"Discount {Money.Format(bill.DiscountCents)} {bill.DiscountReason}\n");
             text.Append($"Net Rs {Money.Format(bill.NetCents)}");
-            foreach (var p in bill.Payments) text.Append($"\nPaid {Printing.Method(p)} {Money.Format(p.AmountCents)}");
+            foreach (var p in bill.Payments)
+                text.Append($"\nPaid {Printing.Method(p)}{(p.Method == "credit" && bill.CustomerId == null ? " (no account)" : "")} {Money.Format(p.AmountCents)}");
             return text.ToString();
         }
 
@@ -63,6 +64,7 @@ namespace Madara.Client.Views
             Printing.Print("Credit note " + note.CnNo, Printing.CreditVoucher(note, v["reason"], api.DisplayName));
             Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
                     (back ? "The items are back in stock.\n" : "The items were not put back into stock.\n") +
+                    ((long?)r["account_reversed_cents"] > 0 ? $"Rs {Money.Format((long)r["account_reversed_cents"])} was taken off the pay later account.\n" : "") +
                     "If you give cash back, refund it against this credit note under Customer return.");
             return true;
         }

@@ -220,8 +220,9 @@ namespace Madara.Tests
                 if (_t.Count($"SELECT COUNT(*) FROM pragma_table_info('customer_payments') WHERE name='{missing.Split(' ')[0]}'") == 0)
                     _t.Sql("ALTER TABLE customer_payments ADD COLUMN " + missing);
             long cashier = _t.Count("SELECT id FROM users WHERE username='cashier'");
-            _t.Sql($@"INSERT INTO customer_payments(method,amount_cents,cheque_no,received_by,paid_at)
-                      VALUES('cheque',3000,'SET1',{cashier},'2026-01-05 10:00:00')");
+            long customer = (int)_t.Login("owner", "O1").Ok("customers", new { name = "Kamal", consent_history = true })["id"];   // customer_payments.customer_id is required (WP-A)
+            _t.Sql($@"INSERT INTO customer_payments(customer_id,method,amount_cents,cheque_no,received_by,paid_at)
+                      VALUES({customer},'cheque',3000,'SET1',{cashier},'2026-01-05 10:00:00')");
             Assert.Single(List()["cheques"]);
             Assert.Equal(1, _t.Count($"SELECT COUNT(*) FROM cheques WHERE created_by={cashier} AND created_at='2026-01-05 10:00:00'"));
         }
@@ -232,7 +233,9 @@ namespace Madara.Tests
             // the columns the customers package is to create
             _t.Sql(@"CREATE TABLE IF NOT EXISTS customer_payments (id INTEGER PRIMARY KEY, customer_id INTEGER, method TEXT,
                      amount_cents INTEGER, cheque_no TEXT, cheque_date TEXT, bank TEXT, shift_id INTEGER)");
-            _t.Sql($"INSERT INTO customer_payments(method,amount_cents,cheque_no,cheque_date,bank) VALUES('cheque',3000,'SET1','{Date(2)}','HNB'),('cash',100,NULL,NULL,NULL)");
+            long customer = (int)_t.Login("owner", "O1").Ok("customers", new { name = "Kamal", consent_history = true })["id"];   // customer_payments.customer_id and received_by are required (WP-A)
+            long cashier = _t.Count("SELECT id FROM users WHERE username='cashier'");
+            _t.Sql($"INSERT INTO customer_payments(customer_id,received_by,method,amount_cents,cheque_no,cheque_date,bank) VALUES({customer},{cashier},'cheque',3000,'SET1','{Date(2)}','HNB'),({customer},{cashier},'cash',100,NULL,NULL,NULL)");
             var row = Assert.Single(List()["cheques"]);
             Assert.Equal(("received", "SET1", "HNB", Date(2), 3000L),
                 ((string)row["direction"], (string)row["cheque_no"], (string)row["bank"], (string)row["due_date"], (long)row["amount_cents"]));

@@ -557,15 +557,27 @@ CREATE INDEX idx_fridge_log_logged_at ON fridge_log(logged_at);
 
 CREATE TABLE customers (
     id                   INTEGER PRIMARY KEY,
-    name_enc             BLOB    NOT NULL,       -- AES-256-GCM ciphertext
-    phone_enc            BLOB,                   -- AES-256-GCM ciphertext
-    dob                  TEXT,
+    name_enc             BLOB    NOT NULL,       -- AES-256-CBC + HMAC-SHA256 (Crypto.cs)
+    phone_enc            BLOB,                   -- AES-256-CBC + HMAC-SHA256
+    dob                  TEXT,                   -- not used: the date of birth is in dob_enc
     consent_history      INTEGER NOT NULL DEFAULT 0 CHECK (consent_history IN (0,1)),
     consent_refill       INTEGER NOT NULL DEFAULT 0 CHECK (consent_refill IN (0,1)),
     consent_promo        INTEGER NOT NULL DEFAULT 0 CHECK (consent_promo IN (0,1)),
     loyalty_points       INTEGER NOT NULL DEFAULT 0,
     tier                 TEXT    NOT NULL DEFAULT 'standard' CHECK (tier IN ('standard','silver','gold','preferred')),
-    created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    -- user_version 11
+    phone_hash           TEXT,                   -- HMAC-SHA256 of the normalised phone, for exact lookup
+    dob_enc              BLOB,
+    address_enc          BLOB,
+    active               INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    credit_allowed       INTEGER NOT NULL DEFAULT 0 CHECK (credit_allowed IN (0,1)),
+    credit_limit_cents   INTEGER NOT NULL DEFAULT 0 CHECK (credit_limit_cents >= 0),
+    consent_history_at   TEXT,
+    consent_refill_at    TEXT,
+    consent_promo_at     TEXT,
+    consent_by           INTEGER REFERENCES users(id),
+    anonymised_at        TEXT
 );
 CREATE INDEX idx_customers_tier ON customers(tier);
 CREATE INDEX idx_customers_created_at ON customers(created_at);
@@ -787,3 +799,39 @@ CREATE TABLE IF NOT EXISTS stock_count_lines (
     adjustment_id      INTEGER REFERENCES stock_adjustments(id),
     UNIQUE (count_id, batch_id)
 );
+
+-- R2/R3 WP-A (user_version 11): the customer on slips and bills, pay later and loyalty ledgers.
+-- Service/Database/Upgrade11.cs does the same for an existing database.
+ALTER TABLE slips ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+ALTER TABLE bills ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+CREATE INDEX idx_bills_customer ON bills(customer_id);
+CREATE INDEX idx_customers_phone_hash ON customers(phone_hash);
+-- what a customer owes = SUM(amount_cents); bills are positive, everything else negative
+CREATE TABLE customer_payments (
+    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    method TEXT NOT NULL CHECK (method IN ('cash','card','cheque','transfer')),
+    cheque_no TEXT, cheque_date TEXT, bank TEXT, reference TEXT,
+    card_last4 TEXT CHECK (card_last4 IS NULL OR length(card_last4) = 4), card_company TEXT,
+    shift_id INTEGER REFERENCES shifts(id), received_by INTEGER NOT NULL REFERENCES users(id),
+    paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    request_id TEXT UNIQUE);
+CREATE INDEX idx_customer_payments_customer ON customer_payments(customer_id);
+CREATE TABLE customer_ledger (
+    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    type TEXT NOT NULL CHECK (type IN ('bill','payment','cancel','return')),
+    amount_cents INTEGER NOT NULL,
+    bill_id INTEGER REFERENCES bills(id), payment_id INTEGER REFERENCES customer_payments(id),
+    credit_note_id INTEGER REFERENCES credit_notes(id), by_user_id INTEGER NOT NULL REFERENCES users(id),
+    at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX idx_customer_ledger_customer ON customer_ledger(customer_id);
+CREATE INDEX idx_customer_ledger_credit_note ON customer_ledger(credit_note_id);
+CREATE TABLE loyalty_ledger (
+    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    type TEXT NOT NULL CHECK (type IN ('earn','redeem','earn_reversal','redeem_reversal')),
+    points INTEGER NOT NULL,
+    bill_id INTEGER REFERENCES bills(id), credit_note_id INTEGER REFERENCES credit_notes(id),
+    by_user_id INTEGER NOT NULL REFERENCES users(id),
+    at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+CREATE INDEX idx_loyalty_ledger_customer ON loyalty_ledger(customer_id);
+CREATE INDEX idx_loyalty_ledger_bill ON loyalty_ledger(bill_id);

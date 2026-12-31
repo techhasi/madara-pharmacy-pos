@@ -75,8 +75,11 @@ namespace Madara.Service.Handlers
                                 throw new HttpException(422, "return stock only to the batch it was sold from", "wrong_batch");
                         }
 
-                    long total = req.Lines.Sum(l => checked(l.UnitPriceCents * l.Qty));
-                    result = Issue(conn, info.UserId, req.OriginalBillId, req.Reason.Trim(), total, req.Lines);
+                    // what points paid for comes back as points, not as money (OQ-200)
+                    var lines = req.OriginalBillId.HasValue ? Loyalty.LessPoints(conn, req.OriginalBillId.Value, req.Lines) : req.Lines;
+                    long total = lines.Sum(l => checked(l.UnitPriceCents * l.Qty));
+                    result = Issue(conn, info.UserId, req.OriginalBillId, req.Reason.Trim(), total, lines);
+                    if (req.OriginalBillId.HasValue) Loyalty.Return(conn, info.UserId, req.OriginalBillId.Value, result.Id);
                     Audit.Write(conn, info.UserId, "credit_note_create", "credit_note", result.Id,
                         after: new { result.CnNo, total_cents = total, original_bill_id = req.OriginalBillId, reason = req.Reason });
                 });
@@ -153,6 +156,34 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── POST /api/v1/credit-notes/{id}/apply-to-account ──────────────────
+        /// <summary>
+        /// Takes a note on a pay later bill off what the customer owes, instead of cash. It applies as much as the
+        /// note, the account and the bill allow, so a repeat finds nothing left to do.
+        /// </summary>
+        public static object ApplyToAccount(RequestContext rc)
+        {
+            var info = rc.Auth("cashier", "owner");
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                CreditNoteDetail result = null;
+                Db.WithImmediate(conn, () =>
+                {
+                    var note = Load(conn, id, info.HasRole("owner"));
+                    if (note.Status == "cancelled") throw new HttpException(409, "credit note was cancelled");
+                    if (note.CanApplyCents <= 0) throw new HttpException(409, "nothing on this note can be applied to an account", "nothing_to_apply");
+                    long billId = conn.Long("SELECT original_bill_id FROM credit_notes WHERE id=@id", ("@id", id));
+                    int customer = (int)conn.Long("SELECT customer_id FROM bills WHERE id=@id", ("@id", billId));
+                    CustomerCredit.Add(conn, info.UserId, customer, "return", -note.CanApplyCents, billId: billId, creditNoteId: id);
+                    Audit.Write(conn, info.UserId, "credit_note_apply", "credit_note", id,
+                        after: new { note.CnNo, amount_cents = note.CanApplyCents, customer_id = customer });
+                    result = Load(conn, id, info.HasRole("owner"));
+                });
+                return result;
+            }
+        }
+
         private static CreditNoteDetail Load(SQLiteConnection conn, long id, bool owner)
         {
             long? billId = null;
@@ -171,9 +202,14 @@ namespace Madara.Service.Handlers
                                        JOIN users u ON u.id=m.by_user_id WHERE m.credit_note_id=@id ORDER BY m.id",
                 r => new CreditRefund { AmountCents = r.Num(0), By = r.Str(1), At = r.Str(2) }, ("@id", id));
             note.RefundedCents = note.Refunds.Sum(r => r.AmountCents);
-            note.BalanceCents = note.TotalCents - note.RefundedCents;
+            note.AppliedCents = CustomerCredit.Applied(conn, id);
+            note.BalanceCents = note.TotalCents - note.RefundedCents - note.AppliedCents;
             note.RefundableCents = note.BalanceCents;
-            if (billId != null) CapToReceived(conn, note, billId.Value);
+            if (billId != null)
+            {
+                CapToReceived(conn, note, billId.Value);
+                note.CanApplyCents = CustomerCredit.CanApply(conn, note, billId.Value);
+            }
 
             // notes from before refund tracking may have been paid out by hand, so only the owner refunds them
             if (note.BalanceCents > 0 && conn.Long(@"SELECT COUNT(*) FROM audit_log
@@ -189,7 +225,10 @@ namespace Madara.Service.Handlers
             return note;
         }
 
-        /// <summary>Cash back is limited to the money the bill took (every method but credit), over all its notes together (OQ-99).</summary>
+        /// <summary>
+        /// Cash back is limited to the money the bill took (every method but credit), over all its notes together (OQ-99),
+        /// and cash and pay later account together never give back more than the bill's net.
+        /// </summary>
         private static void CapToReceived(SQLiteConnection conn, CreditNoteDetail note, long billId)
         {
             long received = conn.Long(@"SELECT COALESCE((SELECT SUM(amount_cents) FROM bill_payments
@@ -198,12 +237,16 @@ namespace Madara.Service.Handlers
             long refunded = conn.Long(@"SELECT COALESCE(SUM(m.amount_cents),0) FROM credit_notes c
                                         JOIN cash_movements m ON m.credit_note_id=c.id
                                         WHERE c.original_bill_id=@b", ("@b", billId));
-            long left = Math.Max(0, received - refunded);
+            long applied = -conn.Long(@"SELECT COALESCE(SUM(l.amount_cents),0) FROM customer_ledger l
+                                        JOIN credit_notes c ON c.id=l.credit_note_id WHERE c.original_bill_id=@b", ("@b", billId));
+            long worth = Math.Max(0, conn.Long("SELECT net_cents FROM bills WHERE id=@b", ("@b", billId)) - refunded - applied);
+            long left = Math.Max(0, Math.Min(received - refunded, worth));
             if (left >= note.BalanceCents) return;
             note.RefundableCents = left;
             note.CapReason = $"Cash refund limited to Rs {Money.Format(left)}: bill {note.BillNo} received " +
                              $"Rs {Money.Format(Math.Max(0, received))} in payments" +
-                             (refunded > 0 ? $", and Rs {Money.Format(refunded)} of it has been refunded." : ".");
+                             (refunded > 0 ? $", and Rs {Money.Format(refunded)} of it has been refunded" : "") +
+                             (applied > 0 ? $"; Rs {Money.Format(applied)} went to the pay later account." : ".");
         }
 
         /// <summary>Audit action that marks a note as issued with refund tracking; needs no column.</summary>

@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 
 namespace Madara.Client
 {
-    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels, StockAdjust, Suppliers, MedicineSales, PurchaseOrders, Reorder, PriceUpdate, Claims, Attendance, Targets, Messages, StockCount }
+    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels, StockAdjust, Suppliers, MedicineSales, PurchaseOrders, Reorder, PriceUpdate, Claims, Attendance, Targets, Messages, StockCount, Customers, Accounts }
 
     /// <summary>Simple line icons on a 16x16 grid. Drawn here because Windows 8.1 has no icon font to rely on.</summary>
     public static class NavIcons
@@ -64,6 +64,8 @@ namespace Madara.Client
                     case NavIcon.Messages: g.DrawPolygon(p, new[] { new PointF(1.5f, 2.5f), new PointF(14.5f, 2.5f), new PointF(14.5f, 11), new PointF(7, 11), new PointF(3.5f, 14.5f), new PointF(3.5f, 11), new PointF(1.5f, 11) }); L(4.5f, 5.5f, 11.5f, 5.5f); L(4.5f, 8, 9, 8); break;
                     case NavIcon.StockCount:      // a clipboard with a tick
                         Box(2.5f, 2.5f, 11, 12.5f); Box(5.5f, 1, 5, 3); L(5, 9.5f, 7, 12); L(7, 12, 11.5f, 6.5f); break;
+                    case NavIcon.Customers: Ring(3.5f, 2, 5, 5); g.DrawArc(p, 1, 9, 10, 10, 180, 180); Ring(10.5f, 3.5f, 3.5f, 3.5f); g.DrawArc(p, 9, 9.5f, 6.5f, 7, 270, 90); break;
+                    case NavIcon.Accounts: Box(1.5f, 4.5f, 13, 9.5f); L(1.5f, 4.5f, 11, 1.5f); L(11, 1.5f, 11, 4.5f); Box(9.5f, 8, 5, 3); break;      // a wallet
                     case NavIcon.FullScreen:
                         L(2, 6, 2, 2); L(2, 2, 6, 2); L(10, 2, 14, 2); L(14, 2, 14, 6);
                         L(14, 10, 14, 14); L(14, 14, 10, 14); L(6, 14, 2, 14); L(2, 14, 2, 10); break;

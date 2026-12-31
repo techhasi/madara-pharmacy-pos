@@ -39,8 +39,8 @@ namespace Madara.Service.Handlers
                 BillResponse result = null;
                 Db.WithImmediate(conn, () =>
                 {
-                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now'), held_name, sale_type FROM slips WHERE id=@id",
-                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1, Held = r.Str(2) != null, Wholesale = r.Str(3) == "wholesale" },
+                    var slip = conn.Rows(@"SELECT status, expires_at <= datetime('now'), held_name, sale_type, customer_id FROM slips WHERE id=@id",
+                        r => new { Status = r.Str(0), Expired = r.Int(1) == 1, Held = r.Str(2) != null, Wholesale = r.Str(3) == "wholesale", Customer = r.Int(4) },
                         ("@id", req.SlipId))
                         .FirstOrDefault() ?? throw new HttpException(404, "slip not found");
                     if (slip.Status != "open" || slip.Expired) throw new HttpException(409, "slip is not open or has expired");
@@ -62,8 +62,12 @@ namespace Madara.Service.Handlers
                     if (lines.Any(l => string.CompareOrdinal(l.Expiry, Db.Today) < 0))
                         throw new HttpException(422, "expired batch");
                     long gross = lines.Sum(l => checked(l.Price * l.Qty));
+                    // the counter may set, change or clear (0) the slip's customer before payment
+                    int customerId = req.CustomerId ?? slip.Customer;
+                    var customer = customerId > 0 ? CustomerHandler.ForBill(conn, customerId) : null;
                     long discount = req.DiscountType == "percent" ? gross * req.DiscountValue / 10000
-                                  : req.DiscountType == "fixed" ? req.DiscountValue : 0;
+                                  : req.DiscountType == "fixed" ? req.DiscountValue
+                                  : req.DiscountType == "loyalty" ? Loyalty.Redeem(conn, customer, slip.Wholesale, req.DiscountValue, gross) : 0;
                     if (discount > gross) throw new HttpException(422, "discount is larger than the bill");
                     long net = gross - discount;
 
@@ -85,6 +89,8 @@ namespace Madara.Service.Handlers
                     if (cash + other < net) throw new HttpException(422, "payment insufficient", "payment_insufficient");
                     if (other > net) throw new HttpException(422, "non-cash payment exceeds the amount due", "overpaid");
                     long change = cash + other - net;
+                    long credit = req.Payments.Where(p => p.Method == "credit").Sum(p => p.AmountCents);
+                    if (credit > 0) CustomerCredit.Require(conn, customer, credit, change);
 
                     // owner rule, 2026-12-30: no sale outside a shift, so every bill has an order number
                     var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
@@ -99,7 +105,7 @@ namespace Madara.Service.Handlers
                                           discount_value,discount_reason,net_cents,paid_cents,change_cents,paid_at,order_date,order_no)
                         VALUES('tmp-'||hex(randomblob(8)),@sl,@ca,@sh,@ty,'paid',@g,@dt,@dv,@dr,@n,@p,@c,datetime('now'),@od,@on)",
                         ("@sl", req.SlipId), ("@ca", info.UserId), ("@sh", shift), ("@g", gross),
-                        ("@dt", discount == 0 ? "none" : req.DiscountType == "percent" ? "pct" : "amount"),
+                        ("@dt", discount == 0 ? "none" : req.DiscountType == "percent" ? "pct" : req.DiscountType == "loyalty" ? "loyalty" : "amount"),
                         ("@dv", discount == 0 ? 0 : req.DiscountValue), ("@dr", reason), ("@n", net), ("@p", cash + other), ("@c", change),
                         ("@ty", slip.Wholesale ? "wholesale" : "normal"), ("@od", day), ("@on", orderNo));
                     string billNo = $"BL{billId:D6}";
@@ -120,10 +126,19 @@ namespace Madara.Service.Handlers
                         conn.Exec("INSERT INTO bill_payments(bill_id,method,amount_cents,reference,card_last4,card_company) VALUES(@b,@m,@a,@r,@c,@co)",
                             ("@b", billId), ("@m", p.Method), ("@a", p.AmountCents), ("@r", p.Reference), ("@c", p.CardLast4), ("@co", p.CardCompany));
 
+                    if (customer != null)
+                    {
+                        conn.Exec("UPDATE bills SET customer_id=@c WHERE id=@id", ("@c", customer.Id), ("@id", billId));
+                        if (credit > 0) CustomerCredit.Add(conn, info.UserId, customer.Id, "bill", credit, billId: billId);
+                        if (req.DiscountType == "loyalty" && discount > 0)
+                            Loyalty.Add(conn, info.UserId, customer.Id, "redeem", -req.DiscountValue, billId);
+                        if (!slip.Wholesale) Loyalty.Earn(conn, info.UserId, customer.Id, billId, net - credit);
+                    }
+
                     SlipHandler.ReleaseReservations(conn, req.SlipId);
                     conn.Exec("UPDATE slips SET status='paid' WHERE id=@id", ("@id", req.SlipId));
                     Audit.Write(conn, info.UserId, "bill_create", "bill", billId,
-                        after: new { bill_no = billNo, net_cents = net, discount_cents = discount, approved_by = approver?.Username });
+                        after: new { bill_no = billNo, net_cents = net, discount_cents = discount, approved_by = approver?.Username, customer_id = customer?.Id });
 
                     result = new BillResponse
                     {
@@ -145,7 +160,7 @@ namespace Madara.Service.Handlers
             if (!string.IsNullOrEmpty(req.Type) && req.Type != "normal" && req.Type != "retail" && req.Type != "wholesale")
                 throw new HttpException(422, "only retail and wholesale bills are supported");
             if (string.IsNullOrEmpty(req.DiscountType) || req.DiscountType == "none") req.DiscountType = null;
-            else if (req.DiscountType != "percent" && req.DiscountType != "fixed") throw new HttpException(400, "unknown discount type");
+            else if (req.DiscountType != "percent" && req.DiscountType != "fixed" && req.DiscountType != "loyalty") throw new HttpException(400, "unknown discount type");
             if (req.DiscountValue < 0 || (req.DiscountType == "percent" && req.DiscountValue > 10000))
                 throw new HttpException(400, "invalid discount value");
             if (req.Payments.Any(p => p == null)) throw new HttpException(400, "a payment is empty");
@@ -219,11 +234,13 @@ namespace Madara.Service.Handlers
                         }, ("@id", id));
                     var note = CreditNoteHandler.Issue(conn, info.UserId, id, req.Reason.Trim(), bill.Net, lines);
 
+                    long reversed = CustomerCredit.Cancel(conn, info.UserId, id, note.Id);
+                    Loyalty.Cancel(conn, info.UserId, id, note.Id);
                     conn.Exec("UPDATE bills SET status='cancelled' WHERE id=@id", ("@id", id));
                     Audit.Write(conn, info.UserId, "bill_cancel", "bill", id,
                         new { bill_no = bill.No, status = bill.Status, net_cents = bill.Net },
                         new { status = "cancelled", credit_note = note.CnNo, reason = req.Reason, returned_to_stock = req.ReturnToStock });
-                    result = new { bill = new { id, status = "cancelled" }, credit_note = note };
+                    result = new { bill = new { id, status = "cancelled" }, credit_note = note, account_reversed_cents = reversed };
                 });
                 return result;
             }
@@ -242,6 +259,9 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
             {
                 if (rc.Request.QueryString["order_no"] != null) return ByOrder(conn, rc);
+                if (rc.Request.QueryString["slip_id"] != null)     // did a save that got no answer go through?
+                    return Load(conn, Convert.ToInt32(conn.Scalar("SELECT id FROM bills WHERE slip_id=@s", ("@s", rc.Q("slip_id")))
+                                      ?? throw new HttpException(404, "no bill for this slip")));
                 if (rc.Request.QueryString["bill_no"] == null) return List(conn, rc);
                 var id = conn.Scalar("SELECT id FROM bills WHERE bill_no=@n COLLATE NOCASE", ("@n", rc.Q("bill_no").Trim()))
                          ?? throw new HttpException(404, "bill not found");
@@ -307,6 +327,11 @@ namespace Madara.Service.Handlers
             bill.Shop = SettingsHandler.ShopDetails(conn);
             bill.ReceiptHeader = Db.GetSetting(conn, "receipt_header");     // cashiers cannot read settings directly
             bill.ReceiptFooter = Db.GetSetting(conn, "receipt_footer");
+            if (conn.Scalar("SELECT customer_id FROM bills WHERE id=@id", ("@id", id)) is object customer)
+            {
+                bill.CustomerId = Convert.ToInt32(customer);
+                if (Db.GetSetting(conn, "receipt_show_customer") == "1") bill.CustomerName = CustomerHandler.Name(conn, bill.CustomerId.Value);
+            }
             bill.Lines = conn.Rows(@"
                 SELECT l.item_id,l.batch_id,i.name,b.batch_no,b.expiry_date,l.qty,l.unit_price_cents,l.line_total_cents
                 FROM bill_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id

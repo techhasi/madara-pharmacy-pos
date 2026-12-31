@@ -32,6 +32,10 @@ namespace Madara.Service.Handlers
             { "reorder_cover_days", @"^[1-9]\d{0,2}$" },
             // WP-D
             { "phone_access_enabled", "^[01]$" },
+            // WP-A
+            { "loyalty_cents_per_point", @"^\d{1,9}$" },
+            { "loyalty_point_value_cents", @"^\d{1,7}$" },
+            { "receipt_show_customer", "^[01]$" },
         };
 
         // ── GET /api/v1/shop ─────────────────────────────────────────────────

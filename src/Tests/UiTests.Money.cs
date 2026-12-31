@@ -153,8 +153,9 @@ namespace Madara.Tests
             await OpenShift(cashier);
             string no = await MoneySlip(x, 1);
             var id = (await cashier.Get<Newtonsoft.Json.Linq.JObject>("slips?slip_no=" + no))["slips"][0].Value<int>("id");
+            // pay later needs a customer account since release 2 (US-24)
             var bill = await cashier.Post<BillResponse>("bills", new CreateBillRequest
-            { SlipId = id, Type = "retail", Payments = { new PaymentRequest { Method = "credit", AmountCents = 2500 } } });
+            { SlipId = id, CustomerId = CustomerTests.Customer(_t, limit: 100000), Type = "retail", Payments = { new PaymentRequest { Method = "credit", AmountCents = 2500 } } });
             var note = await cashier.Post<CreditNoteResponse>("credit-notes", new CreditNoteRequest
             {
                 OriginalBillId = bill.Id, Reason = "back",

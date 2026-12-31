@@ -14,8 +14,8 @@ namespace Madara.Tests
         private readonly TestService _t = new TestService();
         public void Dispose() => _t.Dispose();
 
-        private int Slip((int Item, int Batch) x, int qty = 1)
-            => (int)_t.Login("assistant", "A1").Ok("slips", new { lines = new[] { Line(x, qty) } })["id"];
+        private int Slip((int Item, int Batch) x, int qty = 1, int? customer = null)
+            => (int)_t.Login("assistant", "A1").Ok("slips", new { lines = new[] { Line(x, qty) }, customer_id = customer })["id"];
 
         private static object Pay(int slip, string method, long cents, string company = null)
             => new { slip_id = slip, payments = new[] { new { method, amount_cents = cents, card_company = company } } };
@@ -49,7 +49,9 @@ namespace Madara.Tests
         {
             var x = _t.Stock();
             var till = _t.Till("C1");
-            var onCredit = till.Ok("bills", Pay(Slip(x), "credit", 2500));
+            // pay later needs a customer account since release 2 (US-24)
+            int family = CustomerTests.Customer(_t, limit: 100000);
+            var onCredit = till.Ok("bills", Pay(Slip(x, customer: family), "credit", 2500));
             var owed = ReturnOne(till, onCredit, x);
             var none = Refund(till, owed, 1);
             Assert.Equal(409, none.Status);
@@ -61,7 +63,7 @@ namespace Madara.Tests
             // part card, part credit: Rs 30.00 received, shared by both notes of the bill
             var part = till.Ok("bills", new
             {
-                slip_id = Slip(x, 2),
+                slip_id = Slip(x, 2, family),
                 payments = new object[] { new { method = "card", amount_cents = 3000, card_company = "Visa" }, new { method = "credit", amount_cents = 2000 } }
             });
             JObject first = ReturnOne(till, part, x), second = ReturnOne(till, part, x);

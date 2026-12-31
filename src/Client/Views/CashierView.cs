@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Madara.Client.Payments;
 using Madara.Shared;
 using Newtonsoft.Json.Linq;
 
@@ -22,6 +23,12 @@ namespace Madara.Client.Views
         internal readonly ListView Lines, Waiting;
         internal readonly Label Totals, Change, Shift;
         internal SlipResponse Slip;
+        internal readonly CustomerPicker Customer;
+        internal readonly Button Terminal;
+        /// <summary>A device payment that went through and is not yet on a saved bill.</summary>
+        private (int Slip, string Method, long Cents, TerminalResult Result)? _approved;
+        /// <summary>The device did not answer: this bill's payment is entered by hand.</summary>
+        private bool _byHand;
         internal int? ShiftId;
 
         private readonly FlatButton _cashTile;
@@ -62,6 +69,8 @@ namespace Madara.Client.Views
             CardLast4.MaxLength = 4;           // never the full card number
             Reference = Make.Box(110);
             CardCompany = Make.Combo(110);      // nothing selected until the cashier picks one
+            Customer = new CustomerPicker(api, a => Run(a), 170);
+            Customer.Changed += CustomerChanged;
             Shift = new Label { Text = "Checking shift...", Dock = DockStyle.Bottom, Height = 56, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
             // ── payment: method tiles, figures, discount and keypad ──
@@ -84,13 +93,14 @@ namespace Madara.Client.Views
                 tile.Font = Theme.Small;
                 tile.Dock = DockStyle.None;
                 tile.Size = new Size(88, 28);
+                if (method == "credit") Theme.KeyHint(tile, "F7").Text = "Pay later";
                 _methodTiles.Add(tile);
                 more.Controls.Add(tile);
             }
             more.SizeChanged += (s, e) =>
             {
                 // six in a row when there is room, otherwise three
-                int across = more.Width >= 420 ? 6 : 3;
+                int across = more.Width >= 620 ? 6 : 3;
                 foreach (Control tile in more.Controls) tile.Width = Math.Max(60, more.Width / across - tile.Margin.Horizontal);
             };
 
@@ -229,7 +239,17 @@ namespace Madara.Client.Views
             clear.Height = 36;
             right.Controls.Add(_preview);
             right.Controls.Add(Lines);
+            // above the receipt, which has height to spare; the waiting list on the left has none
+            Customer.Info.Dock = Customer.Panel.Dock = DockStyle.Top;
+            right.Controls.Add(Customer.Info);
+            right.Controls.Add(Customer.Panel);
             right.Controls.Add(heading);
+            Terminal = Theme.KeyHint(Make.Button("Send to terminal", () => Run(SendToTerminal), Color.SteelBlue), "F8");
+            Terminal.AutoSize = false;
+            Terminal.Dock = DockStyle.Bottom;
+            Terminal.Height = 36;
+            Terminal.Visible = false;
+            right.Controls.Add(Terminal);
             right.Controls.Add(save);
             right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6 });
             right.Controls.Add(clear);
@@ -289,6 +309,20 @@ namespace Madara.Client.Views
             return control;
         }
 
+        /// <summary>The bill's customer changed: points can be spent only by a customer who has some.</summary>
+        private void CustomerChanged()
+        {
+            var c = Customer.Chosen;
+            bool points = c != null && c.Points > 0 && c.PointValueCents > 0 && Slip?.Wholesale != true;
+            if (points && !DiscountType.Items.Contains("points")) DiscountType.Items.Add("points");
+            else if (!points && DiscountType.Items.Contains("points"))
+            {
+                if (DiscountType.SelectedIndex == 3) { DiscountType.SelectedIndex = 0; DiscountValue.Clear(); }
+                DiscountType.Items.Remove("points");
+            }
+            Recalculate();
+        }
+
         /// <summary>Cash (null) or one of the other methods, as if its tile was pressed.</summary>
         private void Choose(string method)
         {
@@ -297,6 +331,12 @@ namespace Madara.Client.Views
             Mark();
             _padBox = _cash ? Cash : Other;
             _padBox.Focus();
+            // pay later is normally for what is still due
+            if (method == "credit" && Slip != null && Other.Text.Trim() == "" && TryDiscount(out _, out _, out long off))
+            {
+                Money.TryParse(Cash.Text, out long paid);
+                if (Gross - off > paid) Other.Text = Money.Format(Gross - off - paid).Replace(",", "");
+            }
         }
 
         private void Mark()
@@ -307,6 +347,7 @@ namespace Madara.Client.Views
             _otherRow.Visible = show;
             _companyField.Visible = (string)Method.SelectedItem == "card";
             _middle.RowStyles[4].Height = show ? 60 : 0;
+            ShowTerminal();
         }
 
         /// <summary>One key of the on-screen keypad: a digit, "00", ".", "back" or "clear".</summary>
@@ -365,6 +406,9 @@ namespace Madara.Client.Views
             if (key == Keys.F5) Run(Pay);
             else if (key == Keys.F2) { SlipNo.Focus(); SlipNo.SelectAll(); }
             else if (key == Keys.F3) Run(RefreshWaiting);
+            else if (key == (Keys.Control | Keys.U)) Customer.Focus();
+            else if (key == Keys.F7) Choose("credit");
+            else if (key == Keys.F8 && Terminal.Visible) Run(SendToTerminal);
             else if (key == Keys.Escape) Clear();
             else return false;
             return true;
@@ -488,7 +532,7 @@ namespace Madara.Client.Views
         internal async Task LoadSlip()
         {
             string no = SlipNo.Text.Trim();
-            if (no.Length == 0) return;
+            if (no.Length == 0 || _charging) return;
             Clear();
             await LoadCardCompanies();
             var list = await Api.Get<JObject>("slips?slip_no=" + Uri.EscapeDataString(no));
@@ -504,6 +548,7 @@ namespace Madara.Client.Views
                 row.ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
             }
             Theme.ApplySort(Lines);
+            if (Slip.CustomerId != null) Customer.Set(await Api.Get<CustomerDto>("customers/" + Slip.CustomerId));
             Recalculate();
             Cash.Focus();
             Say($"Slip {Slip.SlipNo} loaded.");
@@ -516,6 +561,14 @@ namespace Madara.Client.Views
         {
             type = null; value = 0; amount = 0;
             if (DiscountType.SelectedIndex == 0) return true;
+            if (DiscountType.SelectedIndex == 3)
+            {
+                if (!int.TryParse(DiscountValue.Text.Trim(), out int points)) return DiscountValue.Text.Trim() == "";
+                long worth = points * (Customer.Chosen?.PointValueCents ?? 0);
+                if (points <= 0 || worth <= 0 || points > Customer.Chosen.Points || worth > Gross) return false;
+                type = "loyalty"; value = points; amount = worth;
+                return true;
+            }
             // two decimals read the same way for percent (to basis points) and rupees (to cents)
             if (!Money.TryParse(DiscountValue.Text, out long parsed)) return DiscountValue.Text.Trim() == "";
             bool percent = DiscountType.SelectedIndex == 1;
@@ -538,6 +591,7 @@ namespace Madara.Client.Views
             Change.Text = Slip == null ? "" : balance >= 0 ? "Change Rs " + Money.Format(balance) : "Still due Rs " + Money.Format(-balance);
             Change.ForeColor = balance >= 0 ? Theme.Good : Theme.Danger;
             ShowReceipt(discountOk ? discount : 0, cash, other);
+            ShowTerminal();
         }
 
         /// <summary>The loaded slip set out like the printed receipt.</summary>
@@ -577,7 +631,8 @@ namespace Madara.Client.Views
         internal async Task Pay()
         {
             if (Slip == null) { Ui.Error("Load a slip first."); return; }
-            if (!TryDiscount(out var type, out int value, out _)) { Ui.Error("Check the discount."); return; }
+            if (!TryDiscount(out var type, out int value, out long discount)) { Ui.Error("Check the discount."); return; }
+            if (!Customer.Resolved()) return;
 
             var payments = new List<PaymentRequest>();
             foreach (var (box, method) in new[] { (Cash, "cash"), (Other, (string)Method.SelectedItem) })
@@ -599,6 +654,7 @@ namespace Madara.Client.Views
                 payments.Add(payment);
             }
             if (payments.Count == 0) { Ui.Error("Enter the payment."); return; }
+            if (payments.Any(p => p.Method == "credit") && Customer.Chosen == null) { Ui.Error("Choose the customer for pay later (Ctrl+U)."); return; }
             await RefreshShift();               // it may have been opened or closed at another counter
             if (ShiftId == null)
             {
@@ -607,23 +663,47 @@ namespace Madara.Client.Views
                 if (ShiftId == null) return;
             }
 
+            // money already taken on the device must be on this bill, or the customer pays twice
+            if (_approved != null && !payments.Any(p => p.Method == _approved.Value.Method && p.AmountCents == _approved.Value.Cents))
+            {
+                Ui.Error($"Rs {Money.Format(_approved.Value.Cents)} was approved on the terminal. Keep that {_approved.Value.Method} payment, " +
+                         "or reverse it on the terminal and press Esc.");
+                return;
+            }
+
+            // the device is asked only for a payment the bill can take
+            var device = payments.FirstOrDefault(p => p.Method == "card" || p.Method == "lankaQR");
+            if (device != null && UsesDevice(device.Method))
+            {
+                long net = Gross - discount;
+                if (payments.Sum(p => p.AmountCents) < net || payments.Where(p => p.Method != "cash").Sum(p => p.AmountCents) > net)
+                { Ui.Error("Check the payment amounts before using the terminal."); return; }
+                var paid = await Charge(device.Method, device.AmountCents);
+                if (paid == null) return;
+                device.Reference = paid.ApprovalCode ?? device.Reference;
+                device.CardLast4 = device.Method == "card" ? paid.CardLast4 ?? device.CardLast4 : device.CardLast4;
+                if (device.Method == "card" && CardCompany.Items.Contains(paid.CardCompany ?? "")) device.CardCompany = paid.CardCompany;
+            }
+
             var request = new CreateBillRequest
             {
+                CustomerId = Customer.Chosen?.Id ?? 0,
                 SlipId = Slip.Id, Type = "retail", DiscountType = type, DiscountValue = value,
                 DiscountReason = DiscountReason.Text.Trim(), Payments = payments
             };
             BillResponse bill;
-            try { bill = await Api.Post<BillResponse>("bills", request); }
+            try { bill = await SaveBill(request); }
             catch (ApiException ex) when (ex.Code == "discount_override_required")
             {
                 var v = Ui.Ask(ex.Message, new[] { Field.Text("user", "Owner username"), Field.Password("pin", "Owner PIN") });
                 if (v == null) return;
                 request.OverrideUsername = v["user"];
                 request.OverridePin = v["pin"];
-                try { bill = await Api.Post<BillResponse>("bills", request); }
+                try { bill = await SaveBill(request); }
                 catch (ApiException bad) when (bad.Status == 401) { Ui.Error("The owner username or PIN is wrong."); return; }
             }
 
+            _approved = null;
             Clear();
             SlipNo.Clear();
             SlipNo.Focus();
@@ -641,9 +721,124 @@ namespace Madara.Client.Views
             Ui.Info((bill.OrderNo == null ? "" : $"Order no {bill.OrderNo}\n") + $"Invoice no {bill.BillNo} saved.\nChange: Rs {Money.Format(bill.ChangeCents)}");
         }
 
+        /// <summary>
+        /// Posts the bill. When money is already taken on the terminal and the post fails (a timeout above all, which does
+        /// not say whether it was saved), the slip's bill is looked for before anyone is told to reverse the payment.
+        /// </summary>
+        private async Task<BillResponse> SaveBill(CreateBillRequest request)
+        {
+            try { return await Api.Post<BillResponse>("bills", request); }
+            catch (ApiException ex) when (_approved != null && ex.Code != "discount_override_required" &&
+                                          !(ex.Status == 401 && request.OverridePin != null))
+            {
+                var paid = _approved.Value;
+                string taken = $"The customer has already paid Rs {Money.Format(paid.Cents)} on the terminal";
+                BillDetail saved = null;
+                try { saved = await Api.Get<BillDetail>("bills?slip_id=" + request.SlipId); }
+                catch (ApiException look) when (look.Status == 404) { }
+                catch (ApiException)
+                {
+                    Ui.Error(taken + ", and it could not be checked whether the bill was saved.\n" +
+                             "Do not reverse the payment until you have looked for the bill under Bills.");
+                    throw ex;
+                }
+                // the slip may have been paid another way at another counter; then this money is on no bill
+                if (saved != null && saved.Payments.Any(p => p.Method == paid.Method && p.AmountCents == paid.Cents)) return saved;
+                Ui.Error(taken + ", but the bill is not saved.\n" +
+                         "Put it right and press Save again (the terminal is not charged twice), or reverse the payment on the terminal.");
+                throw;
+            }
+        }
+
+        private bool UsesDevice(string method)
+            => !_byHand && (method == "card" ? !(PaymentDevices.Card() is ManualTerminal) : method == "lankaQR" && !(PaymentDevices.Qr() is ManualTerminal));
+
+        private void ShowTerminal()
+        {
+            if (Terminal != null) Terminal.Visible = (!_cash || Other.Text.Trim() != "") && Method.SelectedItem is string method && UsesDevice(method);
+        }
+
+        /// <summary>Charges the amount typed, so the approval is on the screen before the bill is saved.</summary>
+        internal async Task SendToTerminal()
+        {
+            string method = (string)Method.SelectedItem;
+            if (Slip == null) { Ui.Error("Load a slip first."); return; }
+            if (!UsesDevice(method)) return;
+            if (!TryDiscount(out _, out _, out long off) || !Money.TryParse(Other.Text, out long cents) || cents <= 0 || cents > Gross - off)
+            { Ui.Error("Enter an amount up to what is due."); return; }
+            var result = await Charge(method, cents);
+            if (result == null) return;
+            Reference.Text = result.ApprovalCode ?? "";
+            if (method == "card")
+            {
+                CardLast4.Text = result.CardLast4 ?? "";
+                if (CardCompany.Items.Contains(result.CardCompany ?? "")) CardCompany.SelectedItem = result.CardCompany;
+            }
+            Say($"Rs {Money.Format(cents)} approved. Press F5 to save the bill.");
+        }
+
+        /// <summary>The approval, or null when nothing was paid. An approval already held for this bill is used again.</summary>
+        private async Task<TerminalResult> Charge(string method, long cents)
+        {
+            if (_approved is var held && held != null && held.Value.Slip == Slip.Id && held.Value.Method == method && held.Value.Cents == cents)
+                return held.Value.Result;
+            if (_approved != null)
+            {
+                Ui.Error($"Rs {Money.Format(_approved.Value.Cents)} was already approved. Keep that amount, or reverse it on the terminal and press Esc.");
+                return null;
+            }
+            var slip = Slip;
+            string billRef = slip.SlipNo;
+            Say("Waiting for the terminal...");
+            _charging = true;       // the slip stays on the screen until the terminal answers
+            try { return await Ask(slip.Id, method, cents, billRef); }
+            finally { _charging = false; }
+        }
+
+        private bool _charging;
+
+        private async Task<TerminalResult> Ask(int slipId, string method, long cents, string billRef)
+        {
+            TerminalResult result;
+            if (method == "card")
+                result = await PaymentDevices.Guard(() => PaymentDevices.Card().Charge(cents, billRef));
+            else
+            {
+                var link = PaymentDevices.Qr();
+                QrRequest request = null;
+                result = await PaymentDevices.Guard(async () => { request = await link.Request(cents, billRef); return new TerminalResult { Status = TerminalStatus.Approved }; });
+                if (result.Status == TerminalStatus.Approved)
+                {
+                    if (!Ui.Confirm($"LankaQR Rs {Money.Format(cents)}, reference {request.Reference}\n{request.Payload}\n\nHas the customer paid?")) return null;
+                    result = await PaymentDevices.Guard(() => link.Check(request));
+                }
+            }
+            if (result.Status == TerminalStatus.Approved)
+            {
+                _approved = (slipId, method, cents, result);
+                return result;
+            }
+            if (result.Status == TerminalStatus.Declined)
+                Ui.Error("The payment was declined. Nothing was saved.");
+            else
+            {
+                _byHand = true;
+                ShowTerminal();
+                Ui.Error("The terminal did not answer. Nothing was saved.\nTo take the payment by hand, check it did not go through, use the terminal, " +
+                         "enter the approval code here and press Save again.");
+            }
+            return null;
+        }
+
         private void Clear()
         {
+            if (_charging) { Say("Waiting for the terminal - finish or cancel it there first."); return; }
+            if (_approved != null)
+                Ui.Info($"Rs {Money.Format(_approved.Value.Cents)} was approved on the terminal and no bill was saved. Reverse it on the terminal.");
+            _approved = null;
+            _byHand = false;
             Slip = null;
+            Customer.Set(null);
             Lines.Items.Clear();
             DiscountType.SelectedIndex = 0;
             foreach (var box in new[] { DiscountValue, DiscountReason, Cash, Other, CardLast4, Reference }) box.Clear();

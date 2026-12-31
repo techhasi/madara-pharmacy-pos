@@ -91,9 +91,10 @@ namespace Madara.Shared
         public bool Hold; [JsonProperty("hold_name")] public string HoldName;
         /// <summary>The held sale this one was resumed from; its reserved stock passes to the new slip.</summary>
         [JsonProperty("resumed_slip_id")] public int? ResumedSlipId;
+        [JsonProperty("customer_id")] public int? CustomerId;
     }
     public class SlipLineRequest    { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }
-    public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName; }
+    public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName; [JsonProperty("customer_id")] public int? CustomerId; [JsonProperty("customer_name")] public string CustomerName; }
     public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; }
     public class CancelRequest      { public string Reason; }
 
@@ -107,6 +108,8 @@ namespace Madara.Shared
         [JsonProperty("discount_reason")] public string DiscountReason;
         [JsonProperty("override_username")] public string OverrideUsername;
         [JsonProperty("override_pin")] public string OverridePin;
+        /// <summary>Left out it is the slip's customer; 0 takes the customer off the bill.</summary>
+        [JsonProperty("customer_id")] public int? CustomerId;
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
     }
     public class PaymentRequest { public string Method; [JsonProperty("amount_cents")] public long AmountCents; public string Reference; [JsonProperty("card_last4")] public string CardLast4; [JsonProperty("card_company")] public string CardCompany; }
@@ -125,6 +128,9 @@ namespace Madara.Shared
         [JsonProperty("buyer_name")] public string BuyerName;
         [JsonProperty("receipt_header")] public string ReceiptHeader;
         [JsonProperty("receipt_footer")] public string ReceiptFooter;
+        [JsonProperty("customer_id")] public int? CustomerId;
+        /// <summary>Only when the owner lets the receipt name the customer.</summary>
+        [JsonProperty("customer_name")] public string CustomerName;
         public List<BillLineDto> Lines = new List<BillLineDto>();
         public List<PaymentRequest> Payments = new List<PaymentRequest>();
         public ShopDto Shop;
@@ -146,7 +152,7 @@ namespace Madara.Shared
     // ── Credit notes ─────────────────────────────────────────────────────────
     public class CreditRefundRequest { [JsonProperty("amount_cents")] public long AmountCents; [JsonProperty("request_id")] public string RequestId; }
     public class CreditRefund { [JsonProperty("amount_cents")] public long AmountCents; public string By; public string At; }
-    public class CreditNoteDetail : CreditNoteResponse
+    public partial class CreditNoteDetail : CreditNoteResponse
     {
         public string Reason;
         [JsonProperty("issued_at")] public string IssuedAt;

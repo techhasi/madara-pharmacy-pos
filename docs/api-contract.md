@@ -589,3 +589,32 @@ held when it was counted, if it was adjusted since it was counted, or if the cha
 `/api` request from a `phone-` station is 403 `phone_off`.
 
 **Sign-in limit (all clients):** 20 refused sign-ins from one address within 10 minutes give 429 `too_many_attempts`.
+
+
+## 15 Customers, pay later and loyalty (WP-A)
+
+Prefix /api/v1. Money in cents. Name, phone, date of birth and address are stored encrypted and never logged.
+Money figures (balance, limit, points) are sent only to cashier, pharmacist and owner; date of birth and address are not sent to a preparer.
+
+| Method and path | Roles | Body / answer |
+|---|---|---|
+| GET /customers/search?q=&all=&accounts=&limit= | all | {total, customers[], no_account_cents, no_account_bills}. A phone number (7+ digits, 94 = 0) matches exactly, other text matches part of the name. accounts=true: pay later accounts only (cashier, pharmacist, owner) |
+| GET /customers/{id} | all | CustomerDto |
+| POST /customers | assistant, cashier, pharmacist, owner | {name, phone, dob, address, consent_history, consent_refill, consent_promo}; 400 consent_required when none is true |
+| PUT /customers/{id} | same | fields left out are unchanged; credit_allowed, credit_limit_cents, tier, active: owner only (403); 400 limit_required |
+| POST /customers/{id}/anonymise | owner | 409 balance_not_zero |
+| GET /customers/{id}/history?offset=&limit= | cashier, pharmacist, owner | {total, bills[]} newest first, no cost; 400 no_consent |
+| GET /customers/{id}/statement?from=&to= | cashier, pharmacist, owner | {customer, opening_cents, entries[], closing_cents}; default this month |
+| POST /customers/{id}/payments | cashier, owner | {amount_cents, method cash/card/cheque/transfer, cheque_no, cheque_date, bank, reference, card_company, card_last4, request_id}; 201 {id, number CP000001, amount_cents, balance_cents}. Cash needs an open shift and is a paid_in of it. 409 over_payment, shift_required, request_reused |
+| POST /customers/{id}/loyalty/redeem-preview | cashier, owner | {gross_cents, points} -> {enabled, balance_points, point_value_cents, max_points, points, discount_cents} |
+| POST /credit-notes/{id}/apply-to-account | cashier, owner | CreditNoteDetail (applied_cents, can_apply_cents); 409 nothing_to_apply |
+| GET /bills?slip_id= | as GET /bills | BillDetail of the slip's bill; 404 if the slip has none |
+
+Changes to earlier endpoints:
+- POST /slips takes customer_id; slip answers carry customer_id and customer_name. 400 no_consent, customer_inactive.
+- POST /bills takes customer_id (left out: the slip's; 0: none) and discount_type "loyalty" with discount_value = points (422 loyalty_off, too_many_points; 409 not_enough_points; the discount limit applies).
+  Payment method credit now needs a customer (400 customer_required) with pay later allowed (400 credit_not_allowed), within the limit (409 credit_limit) and never giving change (422 overpaid).
+- GET /bills/{id} carries customer_id, and customer_name only when setting receipt_show_customer = 1.
+- POST /bills/{id}/cancel also answers account_reversed_cents.
+- Credit note balance = total - cash refunded - applied to the account.
+- Settings: loyalty_cents_per_point, loyalty_point_value_cents, receipt_show_customer (all default 0).

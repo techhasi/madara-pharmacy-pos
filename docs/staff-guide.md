@@ -254,3 +254,16 @@ No SMS or WhatsApp company is connected yet, so the screen says **Provider not s
 
 Put your mobile number in **Settings**, then each time the last shift closes the day's summary is added to the list. On the
 right you can **Show** or **Print** the summary of any date.
+
+
+## Customers and pay later
+
+- **Add a customer** (Customers, F2): ask first, and tick only what they agree to. Without "keep my purchase history" they cannot be put on a bill.
+- **On a sale or at the cashier** press Ctrl+U, type the telephone number or part of the name and press Enter. Clear the box to take the customer off.
+- A **Preferred** customer shows "usual discount 5%". Nothing comes off by itself; enter the discount as usual.
+- **Points** (when the owner has switched them on): choose Discount "points" and enter how many to use.
+- **Pay later** (F7 at the cashier) works only for customers the owner has allowed, up to their limit.
+- **Pay later accounts**: pick the account to see the statement. F5 takes a payment (cash goes into your shift), F6 prints, F7 saves as Excel, PDF or CSV.
+- **A return on a pay later bill**: find the credit note on Customer return and press "Apply to account" (F8). No cash is given.
+- **Card terminal or LankaQR**: if the terminal declines or does not answer, nothing is saved. Take it by hand and enter the approval code.
+- **Owner:** Owner settings (F6) allows pay later, sets the limit and tier; "Remove data" erases a customer's personal details once nothing is owed.
