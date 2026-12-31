@@ -221,6 +221,7 @@ CREATE TABLE batches (
     supplier_id     INTEGER REFERENCES suppliers(id),
     grn_id          INTEGER REFERENCES grns(id),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    free_qty        INTEGER NOT NULL DEFAULT 0 CHECK (free_qty >= 0),       -- free units taken in (user_version 16)
     UNIQUE (item_id, batch_no, expiry_date)
 );
 CREATE INDEX idx_batches_item ON batches(item_id);
@@ -228,6 +229,10 @@ CREATE INDEX idx_batches_supplier ON batches(supplier_id);
 CREATE INDEX idx_batches_grn ON batches(grn_id);
 CREATE INDEX idx_batches_expiry ON batches(expiry_date);
 CREATE INDEX idx_batches_item_expiry ON batches(item_id, expiry_date);
+-- units going out lower the free figure (paid ones first, OQ-220), so units coming back are not free again
+CREATE TRIGGER IF NOT EXISTS trg_batches_free_qty AFTER UPDATE OF remaining_qty ON batches
+WHEN NEW.free_qty > NEW.remaining_qty
+BEGIN UPDATE batches SET free_qty = NEW.remaining_qty WHERE id = NEW.id; END;
 
 CREATE TABLE stock_reservations (
     id              INTEGER PRIMARY KEY,
@@ -758,9 +763,10 @@ CREATE TABLE IF NOT EXISTS insurance_claims (
     id            INTEGER PRIMARY KEY,
     claim_no      TEXT    NOT NULL UNIQUE,      -- CL000001
     bill_id       INTEGER NOT NULL UNIQUE REFERENCES bills(id),
-    insurer_id    INTEGER NOT NULL REFERENCES insurers(id),
-    member_no_enc BLOB    NOT NULL,             -- encrypted (Crypto)
+    insurer_id    INTEGER REFERENCES insurers(id),  -- only on claims made before user_version 16
+    member_no_enc BLOB,                             -- encrypted (Crypto); likewise
     patient_enc   BLOB    NOT NULL,             -- encrypted (Crypto)
+    age_enc       BLOB,                         -- encrypted (Crypto); whole years (user_version 16)
     doctor_enc    BLOB,                         -- encrypted (Crypto)
     print_count   INTEGER NOT NULL DEFAULT 0,
     created_by    INTEGER NOT NULL REFERENCES users(id),
@@ -835,3 +841,22 @@ CREATE TABLE loyalty_ledger (
     at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
 CREATE INDEX idx_loyalty_ledger_customer ON loyalty_ledger(customer_id);
 CREATE INDEX idx_loyalty_ledger_bill ON loyalty_ledger(bill_id);
+
+-- =========================================================================
+-- R2/R3 owner answers (user_version 16): free replacement units received
+-- without an invoice. Kept the same as Service/Database/Upgrade16.cs.
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS free_receipts (
+    id                INTEGER PRIMARY KEY,
+    item_id           INTEGER NOT NULL REFERENCES items(id),
+    batch_id          INTEGER NOT NULL REFERENCES batches(id),
+    supplier_id       INTEGER NOT NULL REFERENCES suppliers(id),
+    rep_name          TEXT,
+    qty               INTEGER NOT NULL CHECK (qty > 0),
+    replaces_batch_id INTEGER REFERENCES batches(id),   -- the expired batch these replace
+    note              TEXT,
+    received_by       INTEGER NOT NULL REFERENCES users(id),
+    received_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_free_receipts_batch ON free_receipts(batch_id);

@@ -27,21 +27,21 @@ namespace Madara.Client.Views
         public ItemsView(Api api) : base(api)
         {
             _cost = api.CanManageStock;
-            var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Sellable:88:r", "Damaged:92:r", "Available:95:r", "Min:50:r", "Expiry:108", "State:85" };
+            var columns = new List<string> { "Code:85", "Name:200", "Rack:55", "Price:80:r", "Sellable:88:r", "Free:50:r", "Damaged:92:r", "Available:95:r", "Min:50:r", "Expiry:108", "State:85" };
             if (_cost) columns.Insert(4, "Cost:80:r");
             List = Make.Grid(columns.ToArray());
             Theme.StockList(List);
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
-            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Free", "Min", "Rack", "Sellable", "Cost", "State");
             Search = Make.Box(200, () => Reload());
             Range = Make.Label("");
             Filters = new FilterBar(Reload, ("", "All"), ("low", "Low stock"), ("out", "Out of stock"), ("expiring", "Expiring"), ("expired", "Expired"));
@@ -114,7 +114,7 @@ namespace Madara.Client.Views
             foreach (var i in r.Items)
             {
                 string state = i.ExpiredQty > 0 ? "Expired" : i.OnHandQty == 0 ? "Out" : i.MinStock > 0 && i.OnHandQty <= i.MinStock ? "Low" : i.ExpiringQty > 0 ? "Expiring" : "OK";
-                var cells = new List<object> { i.Code, i.Name, i.RackLocation, Money.Format(i.SellingPriceCents), i.OnHandQty, i.DamagedQty == 0 ? "" : i.DamagedQty.ToString(), i.AvailableQty,
+                var cells = new List<object> { i.Code, i.Name, i.RackLocation, Money.Format(i.SellingPriceCents), i.OnHandQty, i.FreeQty == 0 ? "" : i.FreeQty.ToString(), i.DamagedQty == 0 ? "" : i.DamagedQty.ToString(), i.AvailableQty,
                                                i.MinStock == 0 ? "" : i.MinStock.ToString(), i.NearestExpiry, state };
                 if (_cost) cells.Insert(4, i.CostCents == null ? "" : Money.Format(i.CostCents.Value));
                 var row = List.Add(i, cells.ToArray());
@@ -175,6 +175,7 @@ namespace Madara.Client.Views
             var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true&include_empty=true")).Batches
                 .Where(b => b.RemainingQty > 0 || b.DamagedQty > 0).ToList();
             var lines = batches.Select(b => $"Batch {b.BatchNo}   expires {b.ExpiryDate}   {b.RemainingQty} sellable"
+                                            + (b.FreeQty > 0 ? $" ({b.RemainingQty - b.FreeQty} paid, {b.FreeQty} free)" : "")
                                             + (b.DamagedQty > 0 ? $", {b.DamagedQty} damaged" : "")
                                             + (Fmt.DaysTo(b.ExpiryDate) < 0 ? "   EXPIRED" : ""));
             Ui.Info($"{item.Name}\n{item.GenericName}\n\n" + (batches.Count == 0 ? "No stock." : string.Join("\n", lines)));

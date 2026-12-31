@@ -684,7 +684,7 @@ namespace Madara.Client.Views
             }
             var s = _stock;
             _note.Text = $"Stock now; filters do not apply. At cost Rs {Money.Format(s.CostCents)}, at selling price Rs {Money.Format(s.RetailCents)}, " +
-                         $"expired Rs {Money.Format(s.ExpiredCostCents)}.\nDamaged, kept apart: {s.DamagedQty} units, Rs {Money.Format(s.DamagedCostCents)} at cost. " +
+                         $"expired Rs {Money.Format(s.ExpiredCostCents)}.\nUnits {s.PaidQty} paid, {s.FreeQty} free. Damaged, kept apart: {s.DamagedQty} units, Rs {Money.Format(s.DamagedCostCents)} at cost. " +
                          $"Low {s.LowCount}, out {s.OutCount}, expiring {s.ExpiringCount}, expired {s.ExpiredCount} items.";
             Chart.Draw(ReportChartKind.Column, s.Expiry.Select(m => Point(m.Month == "" ? "Expired" : ShortMonth(m.Month), m.CostCents,
                 $"{MonthName(m.Month)}: Rs {Money.Format(m.CostCents)} at cost ({m.Batches} batches)")).ToList(), "No stock expiring in the next 12 months");
@@ -768,7 +768,8 @@ namespace Madara.Client.Views
                 doc.Summary.AddRange(new (string, object)[]
                 {
                     ("Sellable stock at cost, Rs", new Cents(_stock.CostCents)), ("Sellable stock at selling price, Rs", new Cents(_stock.RetailCents)),
-                    ("Expired stock at cost, Rs", new Cents(_stock.ExpiredCostCents)), ("Damaged units", _stock.DamagedQty),
+                    ("Expired stock at cost, Rs", new Cents(_stock.ExpiredCostCents)), ("Paid units in stock", _stock.PaidQty),
+                    ("Free units in stock", _stock.FreeQty), ("Damaged units", _stock.DamagedQty),
                     ("Damaged stock at cost, Rs", new Cents(_stock.DamagedCostCents))
                 });
             }

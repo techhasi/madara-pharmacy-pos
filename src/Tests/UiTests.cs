@@ -290,18 +290,26 @@ namespace Madara.Tests
             var cashier = new CashierView(await SignIn("cashier", "C1"));
             Answer(("float", "1000"));
             await cashier.OpenShift();
-            var counts = new long[] { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 }
-                .Select(n => (n.ToString(), "")).ToArray();
-            counts[2] = ("100000", "1");            // one Rs 1,000 note
-            counts[12] = ("25", "4");               // four 25 cent coins
-            Answer(counts);
-            Answer(("counted", "1001"), ("notes", ""));
+            // one of every note and coin, so a line left out of the total would show
+            var notes = new long[] { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100 };
+            Answer(notes.Select(n => (n.ToString(), "1")).ToArray());
+            Answer(("counted", "8688"), ("notes", ""));
             string filled = null;
+            string[] lines = null;
             var ask = Ui.Ask;
-            Ui.Ask = (title, fields) => { filled = fields.FirstOrDefault(f => f.Name == "counted")?.Value ?? filled; return ask(title, fields); };
+            Ui.Ask = (title, fields) =>
+            {
+                if (lines == null) lines = fields.Select(f => f.Label).ToArray();
+                filled = fields.FirstOrDefault(f => f.Name == "counted")?.Value ?? filled;
+                return ask(title, fields);
+            };
             try { await cashier.CountCash(); }
             finally { Ui.Ask = ask; }
-            Assert.Equal("1001.00", filled);
+            Assert.Equal(new[] { "Rs 5,000.00", "Rs 2,000.00", "Rs 1,000.00", "Rs 500.00", "Rs 100.00", "Rs 50.00",
+                                 "Rs 20.00", "Rs 10.00", "Rs 5.00", "Rs 2.00", "Rs 1.00" }, lines);
+            Assert.DoesNotContain("Rs 0.50", lines);
+            Assert.DoesNotContain("Rs 0.25", lines);
+            Assert.Equal("8688.00", filled);
             Assert.Null(cashier.ShiftId);
         });
 

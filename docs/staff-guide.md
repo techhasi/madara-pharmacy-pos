@@ -128,6 +128,13 @@ Damaged, expired or recalled stock: the owner checks it, then the person who han
 - **Expired or recalled:** **Correct count** with that reason takes them off.
 
 **Sellable** is what can be sold, **Damaged** is kept apart, **Available** is sellable less what unpaid slips hold.
+**Free** is how many of the sellable units came free (bonus units and replacements); paid units are counted as sold first.
+
+**Free replacement for expired stock** (owner, chosen staff), when a rep gives units and there is no invoice
+1. In **Stock adjustment**, find the item and press **Free replacement...** (F6).
+2. Choose the supplier, type the rep's name if you like, the batch and expiry from the new pack and the number of units.
+3. Choose the expired batch they replace, if there is one, and press **OK**. They go into stock at no cost.
+   The expired batch stays as it is: take it off with **Correct count**, reason Expired, or return it to the supplier.
 
 ## Ordering and prices (owner, chosen staff)
 **Reorder** lists what is running short, from the last 30 days' sales and the minimum levels (preparers may look, without
@@ -234,11 +241,11 @@ right times and a reason.
 
 ## Claim bills (insurance)
 1. Open **Claim bills**, type the invoice number from the receipt and press **Enter**.
-2. Choose the insurer, type the member or policy number and the patient's name (the doctor is optional).
+2. Type the patient's name, the patient's age in years and the doctor's name. All three are needed.
 3. Press **Make claim and print** (F5) and choose the A4 printer. The patient signs, you sign and stamp.
 
 A bill can have only one claim, so check the details before you press the button. To print it again, pick it under
-**Saved claims** and press **Reprint**; the page says COPY. The owner adds insurers with **Insurers...**.
+**Saved claims** and press **Reprint**; the page says COPY.
 
 ## Targets and commission (owner)
 **Targets** on the menu shows each person's sales for the month (less returns), their target and commission. Use **Shop

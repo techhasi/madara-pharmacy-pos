@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Shared;
@@ -13,35 +12,28 @@ namespace Madara.Client.Views
     {
         public override string Title => "Claim bills";
 
-        internal readonly TextBox BillNo, Member, Patient, Doctor, Search;
-        internal readonly ComboBox Insurer;
+        internal readonly TextBox BillNo, Patient, Age, Doctor, Search;
         internal readonly ListView Lines, Claims;
-        internal readonly Label Found, Note, ClaimsNote;
+        internal readonly Label Found, ClaimsNote;
         private BillDetail _bill;
-        private List<InsurerDto> _insurers = new List<InsurerDto>();
 
         public ClaimView(Api api) : base(api)
         {
             BillNo = Make.Box(160, () => Run(FindBill));
-            Member = Make.Box(250);
             Patient = Make.Box(250);
+            Age = Make.Box(80);
             Doctor = Make.Box(250);
-            Insurer = Make.Combo(250);
             Search = Make.Box(150, () => Run(LoadClaims));
             Lines = Make.Grid("Item:220", "Qty:50:r", "Price:80:r", "Amount:90:r");
-            Claims = Make.Grid("Claim:80", "Date:60", "Invoice:80", "Insurer:100", "Patient:120", "Net Rs:70:r", "Copies:55:r");
+            Claims = Make.Grid("Claim:80", "Date:60", "Invoice:80", "Doctor:100", "Patient:120", "Net Rs:70:r", "Copies:55:r");
             Found = new Label { Dock = DockStyle.Top, Height = 40, Font = Theme.Strong, ForeColor = Theme.Muted };
-            Note = new Label { AutoSize = true, MaximumSize = new Size(270, 0), ForeColor = Theme.Muted, Margin = new Padding(6, 8, 0, 0) };
             ClaimsNote = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = Theme.Muted };
 
             var form = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-            form.Controls.Add(Make.Field("Insurer", Insurer));
-            form.Controls.Add(Make.Field("Member / policy no", Member));
             form.Controls.Add(Make.Field("Patient name", Patient));
-            form.Controls.Add(Make.Field("Doctor (optional)", Doctor));
+            form.Controls.Add(Make.Field("Patient age (years)", Age, 150));
+            form.Controls.Add(Make.Field("Doctor", Doctor));
             form.Controls.Add(Theme.KeyHint(Make.Button("Make claim and print", () => Run(MakeClaim), Theme.Accent), "F5"));
-            if (api.Is("owner")) form.Controls.Add(Theme.KeyHint(Make.Button("Insurers...", () => Run(ManageInsurers)), "F8"));
-            form.Controls.Add(Note);
             var left = new CardPanel { Dock = DockStyle.Left, Width = 310, Padding = new Padding(10) };
             left.Controls.Add(form);
 
@@ -63,7 +55,7 @@ namespace Madara.Client.Views
             Controls.Add(left);
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice no", BillNo), Theme.KeyHint(Make.Button("Find bill", () => Run(FindBill), Theme.Accent), "Enter")));
             Theme.KeepColumnsFitted(Lines);
-            ColumnFit.Keep(Claims, 4, 110, "Copies", "Date", "Insurer");
+            ColumnFit.Keep(Claims, 4, 110, "Copies", "Date", "Doctor");
             // the saved claims get their share of the height, however low the window
             SizeChanged += (s, e) => saved.Height = Math.Max(220, Height * 45 / 100);
             Claims.ItemActivate += (s, e) => Run(Reprint);
@@ -78,30 +70,14 @@ namespace Madara.Client.Views
             return false;
         }
 
-        internal async Task LoadData()
-        {
-            await LoadInsurers();
-            await LoadClaims();
-        }
-
-        private async Task LoadInsurers()
-        {
-            _insurers = (await Api.Get<InsurerList>("insurers")).Insurers;
-            var chosen = Insurer.SelectedItem as string;
-            Insurer.Items.Clear();
-            Insurer.Items.AddRange(_insurers.Where(i => i.Active).Select(i => (object)i.Name).ToArray());
-            if (chosen != null && Insurer.Items.Contains(chosen)) Insurer.SelectedItem = chosen;
-            else if (Insurer.Items.Count == 1) Insurer.SelectedIndex = 0;
-            Note.Text = Insurer.Items.Count > 0 ? ""
-                : Api.Is("owner") ? "No insurers yet. Press Insurers... and add them." : "No insurers yet. Ask the owner to add them.";
-        }
+        internal Task LoadData() => LoadClaims();
 
         internal async Task LoadClaims()
         {
             var r = await Api.Get<ClaimList>("claims?q=" + Uri.EscapeDataString(Search.Text.Trim()));
             Claims.Items.Clear();
             foreach (var c in r.Claims)
-                Claims.Add(c, c.ClaimNo, ShortDate(c.CreatedAt), c.BillNo, c.Insurer, c.PatientName, Money.Format(c.NetCents), c.PrintCount);
+                Claims.Add(c, c.ClaimNo, ShortDate(c.CreatedAt), c.BillNo, c.Doctor, c.PatientName, Money.Format(c.NetCents), c.PrintCount);
             Theme.ApplySort(Claims);
             ColumnFit.Fit(Claims);
             ClaimsNote.Text = r.Claims.Count > 0 ? "" : Search.Text.Trim() == "" ? "No claim bills made yet." : "No claim matches that number.";
@@ -136,22 +112,25 @@ namespace Madara.Client.Views
             if (number == "") { Ui.Error("Type the invoice number first."); return; }
             ShowBill(null);
             ShowBill(await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(number)));
-            Member.Focus();
+            Patient.Focus();
         }
 
         internal async Task MakeClaim()
         {
             if (_bill == null) { Ui.Error("Find the bill first."); return; }
-            var insurer = _insurers.FirstOrDefault(i => i.Name == Insurer.SelectedItem as string);
-            if (insurer == null) { Ui.Error("Choose the insurer."); return; }
-            if (Member.Text.Trim() == "") { Ui.Error("Enter the member or policy number."); return; }
             if (Patient.Text.Trim() == "") { Ui.Error("Enter the patient's name."); return; }
+            if (!int.TryParse(Age.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int age) || age > 130)
+            {
+                Ui.Error("Enter the patient's age in whole years, 0 to 130.");
+                return;
+            }
+            if (Doctor.Text.Trim() == "") { Ui.Error("Enter the doctor's name."); return; }
             var claim = await Api.Post<ClaimDto>("claims", new ClaimRequest
             {
-                BillId = _bill.Id, InsurerId = insurer.Id, MemberNo = Member.Text, PatientName = Patient.Text, Doctor = Doctor.Text
+                BillId = _bill.Id, PatientName = Patient.Text, PatientAge = age, Doctor = Doctor.Text
             });
             // the patient's details are not left on the screen for the next customer
-            BillNo.Text = Member.Text = Patient.Text = Doctor.Text = "";
+            BillNo.Text = Patient.Text = Age.Text = Doctor.Text = "";
             ShowBill(null);
             await Send(claim.Id);
             await LoadClaims();
@@ -178,26 +157,6 @@ namespace Madara.Client.Views
             }
             await Api.Post<ClaimDto>($"claims/{id}/print", new { });
             Say($"Claim {claim.ClaimNo}{(claim.Copy ? " (copy)" : "")} sent to print.");
-        }
-
-        /// <summary>Adds an insurer, or renames or switches off one in the list.</summary>
-        internal async Task ManageInsurers()
-        {
-            await LoadInsurers();
-            const string add = "(add a new insurer)";
-            var pick = Ui.Ask("Insurers", new[] { Field.Choice("which", "Insurer", new[] { add }.Concat(_insurers.Select(i => i.Name)).ToArray()) });
-            if (pick == null) return;
-            var current = _insurers.FirstOrDefault(i => i.Name == pick["which"]);
-            var v = Ui.Ask(current == null ? "New insurer" : "Change insurer", new[]
-            {
-                Field.Text("name", "Name", current?.Name), Field.Flag("active", "In use", current?.Active ?? true)
-            });
-            if (v == null) return;
-            var dto = new InsurerDto { Name = v["name"], Active = v["active"] == "1" };
-            if (current == null) await Api.Post<object>("insurers", dto);
-            else await Api.Put<object>("insurers/" + current.Id, dto);
-            await LoadInsurers();
-            Say("Insurer saved.");
         }
     }
 }

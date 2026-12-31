@@ -66,12 +66,7 @@ namespace Madara.Tests
         protected static string Revision(Session s, int count) => (string)Get(s, $"stock-counts/{count}?review=true")["revision"];
 
         // ── claims ──
-        protected int Claim(Session s, JObject bill, string patient = "Nimal Perera", string member = "M-1")
-        {
-            var owner = Owner();
-            var list = Get(owner, "insurers")["insurers"];
-            int insurer = list.Any() ? (int)list[0]["id"] : (int)owner.Ok("insurers", new { name = "Ceylinco", active = true })["id"];
-            return (int)s.Ok("claims", new { bill_id = (int)bill["id"], insurer_id = insurer, member_no = member, patient_name = patient })["id"];
-        }
+        protected int Claim(Session s, JObject bill, string patient = "Nimal Perera")
+            => (int)s.Ok("claims", new { bill_id = (int)bill["id"], patient_name = patient, patient_age = 40, doctor = "Dr Silva" })["id"];
     }
 }

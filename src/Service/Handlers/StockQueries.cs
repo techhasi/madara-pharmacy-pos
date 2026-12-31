@@ -16,6 +16,7 @@ namespace Madara.Service.Handlers
                                SUM(CASE WHEN expiry_date >= @today THEN remaining_qty ELSE 0 END) AS onhand,
                                SUM(CASE WHEN expiry_date <  @today THEN remaining_qty ELSE 0 END) AS expired,
                                SUM(damaged_qty) AS damaged,
+                               SUM(CASE WHEN expiry_date >= @today THEN MIN(free_qty, remaining_qty) ELSE 0 END) AS free,
                                SUM(CASE WHEN expiry_date >= @today AND expiry_date <= @soon THEN remaining_qty ELSE 0 END) AS expiring,
                                MIN(CASE WHEN remaining_qty > 0 THEN expiry_date END) AS nearest
                         FROM batches GROUP BY item_id),

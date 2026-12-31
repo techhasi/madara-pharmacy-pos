@@ -169,11 +169,11 @@ namespace Madara.Service.Handlers
                     if (grn.NoFigures) throw new HttpException(400, "the invoice gross, discount and net are required");
 
                     var lines = conn.Rows(@"SELECT item_id,batch_no,expiry_date,received_qty,free_qty,unit_cost_cents,
-                                                   selling_price_cents,wholesale_price_cents FROM grn_lines WHERE grn_id=@id ORDER BY id",
+                                                   selling_price_cents,wholesale_price_cents,id FROM grn_lines WHERE grn_id=@id ORDER BY id",
                         r => new GrnLineRequest
                         {
                             ItemId = r.Int(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), ReceivedQty = r.Int(3), FreeQty = r.Int(4),
-                            UnitCostCents = r.Num(5), SellingPriceCents = r.Num(6), WholesalePriceCents = r.Num(7)
+                            UnitCostCents = r.Num(5), SellingPriceCents = r.Num(6), WholesalePriceCents = r.Num(7), LineNo = r.Int(8)
                         }, ("@id", id));
 
                     foreach (var l in lines)
@@ -182,14 +182,17 @@ namespace Madara.Service.Handlers
                         // same batch number with a different expiry is a different batch
                         var batch = conn.Scalar("SELECT id FROM batches WHERE item_id=@i AND batch_no=@b AND expiry_date=@e",
                             ("@i", l.ItemId), ("@b", l.BatchNo), ("@e", l.ExpiryDate));
+                        // bonus units are free stock
                         if (batch != null)
-                            conn.Exec("UPDATE batches SET remaining_qty=remaining_qty+@q, received_qty=received_qty+@q WHERE id=@id",
-                                ("@q", qty), ("@id", batch));
+                        {
+                            if (l.ReceivedQty > 0) FirstPaidCost(conn, batch, l.UnitCostCents, id, l.LineNo.Value);
+                            FreeStockHandler.AddToBatch(conn, batch, qty, l.FreeQty);
+                        }
                         else
                         {
-                            conn.Exec(@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents,supplier_id,grn_id)
-                                        VALUES(@i,@b,@e,@q,@q,@c,@s,@g)",
-                                ("@i", l.ItemId), ("@b", l.BatchNo), ("@e", l.ExpiryDate), ("@q", qty),
+                            conn.Exec(@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,free_qty,cost_cents,supplier_id,grn_id)
+                                        VALUES(@i,@b,@e,@q,@q,@f,@c,@s,@g)",
+                                ("@i", l.ItemId), ("@b", l.BatchNo), ("@e", l.ExpiryDate), ("@q", qty), ("@f", l.FreeQty),
                                 ("@c", l.UnitCostCents), ("@s", grn.Supplier), ("@g", id));
                             created++;
                         }
@@ -218,6 +221,18 @@ namespace Madara.Service.Handlers
                 return new { id, status = "confirmed", batches_created = created, payment_id = payment };
             }
         }
+
+        /// <summary>
+        /// A batch that so far took in only free units costs nothing for that reason alone, so the first paid units
+        /// give it their cost, as in any batch holding both (OQ-221). Called before the line's units are added.
+        /// </summary>
+        private static void FirstPaidCost(SQLiteConnection conn, object batch, long cost, int grn, int line)
+            => conn.Exec(@"UPDATE batches SET cost_cents=@c WHERE id=@b AND cost_cents=0 AND received_qty =
+                    (SELECT COALESCE(SUM(qty),0) FROM free_receipts WHERE batch_id=@b)
+                  + (SELECT COALESCE(SUM(l.free_qty),0) FROM grn_lines l JOIN grns g ON g.id=l.grn_id
+                     WHERE (g.status='confirmed' OR (g.id=@g AND l.id<@l)) AND l.item_id=batches.item_id
+                       AND l.batch_no=batches.batch_no AND l.expiry_date=batches.expiry_date)",
+                ("@c", cost), ("@b", batch), ("@g", grn), ("@l", line));
 
         private static void CheckPaidNow(PaidNow paid)
         {

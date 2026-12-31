@@ -237,9 +237,7 @@ namespace Madara.Tests
             var one = _t.Till("C1");
             var two = _t.Till("C2", "pharmacist");
             var bill = Sell(one, x);
-            var owner = Owner();
-            int insurer = (int)owner.Ok("insurers", new { name = "Ceylinco", active = true })["id"];
-            var body = new { bill_id = (int)bill["id"], insurer_id = insurer, member_no = "1", patient_name = "නිමල්" };
+            var body = new { bill_id = (int)bill["id"], patient_name = "නිමල්", patient_age = 40, doctor = "Dr Silva" };
             var replies = Together(() => one.Post("claims", body), () => two.Post("claims", body));
             Assert.Equal(new[] { 201, 409 }, replies.Select(r => r.Status).OrderBy(s => s));
             Assert.Equal("නිමල්", (string)replies.Single(r => r.Status == 201).Body["patient_name"]);
@@ -323,8 +321,7 @@ namespace Madara.Tests
             var x = _t.Stock();
             var till = _t.Till("C1");
             var bill = Sell(till, x);
-            int insurer = (int)Owner().Ok("insurers", new { name = "Ceylinco", active = true })["id"];
-            var body = new { bill_id = (int)bill["id"], insurer_id = insurer, member_no = "1", patient_name = "P" };
+            var body = new { bill_id = (int)bill["id"], patient_name = "P", patient_age = 40, doctor = "Dr Silva" };
             PowerCut("BEFORE INSERT ON audit_log WHEN NEW.action='claim_create'", () => till.Post("claims", body));
             Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM insurance_claims"));
             Assert.Equal("CL000001", (string)_t.Till("C1").Ok("claims", body)["claim_no"]);

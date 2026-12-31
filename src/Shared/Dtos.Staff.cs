@@ -106,14 +106,16 @@ namespace Madara.Shared
     public class ClaimRequest
     {
         [JsonProperty("bill_id")] public int? BillId; [JsonProperty("bill_no")] public string BillNo;
-        [JsonProperty("insurer_id")] public int InsurerId; [JsonProperty("member_no")] public string MemberNo;
         [JsonProperty("patient_name")] public string PatientName; public string Doctor;
+        /// <summary>Whole years.</summary>
+        [JsonProperty("patient_age")] public int? PatientAge;
     }
     public class ClaimDto
     {
         public int Id; [JsonProperty("claim_no")] public string ClaimNo; [JsonProperty("created_at")] public string CreatedAt;
-        public string Insurer; [JsonProperty("member_no")] public string MemberNo;
         [JsonProperty("patient_name")] public string PatientName; public string Doctor;
+        /// <summary>Null on a claim made before the age was asked for.</summary>
+        [JsonProperty("patient_age")] public int? PatientAge;
         [JsonProperty("bill_id")] public int BillId; [JsonProperty("bill_no")] public string BillNo;
         [JsonProperty("bill_date")] public string BillDate; [JsonProperty("bill_status")] public string BillStatus;
         [JsonProperty("gross_cents")] public long GrossCents; [JsonProperty("discount_cents")] public long DiscountCents;

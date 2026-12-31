@@ -524,9 +524,9 @@ namespace Madara.Service
                                  VALUES(@g,@i,@b,@e,@q,@q,@f,@c,@s,@w,@ps,@lt,@rp)",
                         ("@ps", i.Pack), ("@lt", (x.Qty - free) * i.Cost), ("@rp", i.Price * i.Pack), ("@g", grn), ("@i", i.Id), ("@b", batchNo), ("@e", x.Expiry), ("@q", x.Qty - free), ("@f", free),
                         ("@c", i.Cost), ("@s", i.Price), ("@w", wholesale));
-                    long batch = _conn.Insert(@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents,
-                                                  supplier_id,grn_id,created_at) VALUES(@i,@b,@e,@q,@q,@c,@s,@g,@at)",
-                        ("@i", i.Id), ("@b", batchNo), ("@e", x.Expiry), ("@q", x.Qty), ("@c", i.Cost),
+                    long batch = _conn.Insert(@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,free_qty,cost_cents,
+                                                  supplier_id,grn_id,created_at) VALUES(@i,@b,@e,@q,@q,@f,@c,@s,@g,@at)",
+                        ("@f", free), ("@i", i.Id), ("@b", batchNo), ("@e", x.Expiry), ("@q", x.Qty), ("@c", i.Cost),
                         ("@s", _suppliers[supplier]), ("@g", grn), ("@at", Iso(at)));
                     _conn.Exec(@"INSERT INTO item_prices(item_id,effective_from,cost_cents,selling_price_cents,wholesale_price_cents,
                                    margin_pct,allowed_discount_pct,created_by) VALUES(@i,@at,@c,@s,@w,0,@d,@u)",

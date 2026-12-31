@@ -45,6 +45,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Query: `include_expired: bool=false`
 - Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, damaged_qty, cost_cents?: int }] }`
 - `remaining_qty` and `available_qty` are sellable units; `damaged_qty` is set aside and never sold or reserved. `GET /items` rows also carry `damaged_qty`.
+- `free_qty` (batches and `GET /items` rows) is how many of the sellable units came free: invoice bonus units and expiry replacements. Paid units are taken as sold first.
 - `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` only for the owner and chosen staff. `include_empty=true` also lists batches with nothing left.
 - Errors: 401, 403, 404.
 
@@ -317,6 +318,7 @@ The stock as it is now.
 { "cost_cents", "retail_cents",        // unexpired units at batch cost and at the current selling price
   "expired_cost_cents", "low_count", "out_count", "expiring_count", "expired_count",   // as on the dashboard
   "damaged_qty", "damaged_cost_cents",   // damaged units of any date, at batch cost; in none of the figures above
+  "paid_qty", "free_qty",                // unexpired units: paid for, and free (bonus and replacements)
   "expiry": [ { "month", "batches", "qty", "cost_cents" } ] }   // "" = already expired, then 12 months
 ```
 
@@ -381,6 +383,9 @@ Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks"
   Units taken off with reason `damaged` are moved to the batch's damaged figure ("Move to damaged"), not thrown away.
   A line with `from_damaged: true` writes off damaged units: its quantities and `expected_qty` are the damaged figure, and it
   can only go down. Each adjustment returns `damaged_change`.
+- `POST /free-stock` (chosen): free units for expired products, with no invoice: `{ item_id, batch_no, expiry_date, qty, supplier_id,
+  rep_name?, replaces_batch_id?, note? }` -> 201 `{ id, batch_id }`. A new batch costs 0; a batch with the same number and expiry
+  keeps its cost and supplier. No price row and nothing owed. 422 for an unknown item or supplier, or a replaced batch that has not expired.
 - `GET /stock-adjustments?limit=50` (chosen): newest first, `{ adjustments: [{ id, item_id, code, name, batch_id, batch_no,
   expiry_date, qty_before, qty_after, qty_change, damaged_change, reason, note, user, adjusted_at }] }`
 - `GET /reports/expiring-batches?band=N`: N is one of the `expiry_alert_bands` setting figures and selects the batches after the
@@ -554,10 +559,10 @@ All under /api/v1. Money is integer cents. Patient and message text is stored en
 | GET /commission | owner | `from=&to=` | `{staff:[{user_id, name, sales_cents, returns_cents, net_cents, rate_bps, commission_cents}]}` |
 | PUT /commission/rates | owner | `{user_id, rate_bps 0..10000}` | |
 | GET /reports/non-moving | owner | | `{days, count, value_cents, items:[{item_id, code, name, qty, value_cents, last_sold}]}` |
-| GET /insurers | cashier, pharmacist, owner | | `{insurers:[{id, name, active}]}` |
+| GET /insurers | cashier, pharmacist, owner | | `{insurers:[{id, name, active}]}`; kept from before 2026-12-31, no screen or claim uses it |
 | POST /insurers, PUT /insurers/{id} | owner | `{name, active}` | 409 on a name already listed |
 | GET /claims, /claims/{id} | cashier, pharmacist, owner | `q=` claim or invoice number | claim(s) with bill lines, totals, `returns_cents`, `print_count` |
-| POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, insurer_id, member_no, patient_name, doctor?}` | 201 claim; 409 for a cancelled bill or a bill that has a claim |
+| POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, patient_name, patient_age (0..130), doctor}` | 201 claim (`patient_age` is null on claims made before it was asked); 409 for a cancelled bill or a bill that has a claim |
 | POST /claims/{id}/print | cashier, pharmacist, owner | | call after the page has gone to the printer; `copy` true after the first; 409 if the bill was cancelled |
 
 GET /reports/dashboard also answers `non_moving` (top 10 by cost value, with `count`) and `targets`

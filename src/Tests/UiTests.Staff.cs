@@ -41,13 +41,9 @@ namespace Madara.Tests
             var view = new ClaimView(await SignIn("owner", "O1"));
             var f = Host(view);
             await view.LoadData();
-            Assert.Contains("No insurers yet", view.Note.Text);
             Assert.Equal("No claim bills made yet.", view.ClaimsNote.Text);
             Shot(f, "claim-1-empty");
 
-            Answer(); Answer(("name", "Ceylinco"));
-            await view.ManageInsurers();
-            Assert.Equal("Ceylinco", view.Insurer.SelectedItem);
             await view.MakeClaim();
             Assert.Equal("Find the bill first.", _errors.Last());
 
@@ -55,9 +51,14 @@ namespace Madara.Tests
             await view.FindBill();
             Assert.Equal(1, view.Lines.Items.Count);
             await view.MakeClaim();
-            Assert.Equal("Enter the member or policy number.", _errors.Last());
-            view.Member.Text = "POL-4455";
+            Assert.Equal("Enter the patient's name.", _errors.Last());
             view.Patient.Text = "Nimal Fernando";
+            view.Age.Text = "200";
+            await view.MakeClaim();
+            Assert.StartsWith("Enter the patient's age", _errors.Last());
+            view.Age.Text = "62";
+            await view.MakeClaim();
+            Assert.Equal("Enter the doctor's name.", _errors.Last());
             view.Doctor.Text = "Dr Perera";
             Shot(f, "claim-2-filled");
             printed = false;                                  // the print dialog was cancelled
@@ -77,7 +78,8 @@ namespace Madara.Tests
             Assert.Equal("2", view.Claims.Items[0].SubItems[6].Text);
             Shot(f, "claim-3-saved");
             Page(claims.Last(), "claim-4-page", 1);
-            Assert.Equal(2, _errors.Count);
+            Assert.Equal(62, claims.Last().PatientAge);
+            Assert.Equal(4, _errors.Count);
         });
 
         [Fact]
@@ -85,7 +87,7 @@ namespace Madara.Tests
         {
             var claim = new ClaimDto
             {
-                ClaimNo = "CL000009", BillNo = "B000009", Insurer = "Ceylinco", MemberNo = "1", PatientName = "P",
+                ClaimNo = "CL000009", BillNo = "B000009", PatientName = "P", PatientAge = 40, Doctor = "Dr P",
                 CreatedAt = "2027-01-01T00:00:00Z", BillDate = "2027-01-01T00:00:00Z",
                 Lines = Enumerable.Range(1, 60).Select(i => new BillLineDto { Name = "Medicine " + i, Qty = 1, UnitPriceCents = 100, LineTotalCents = 100 }).ToList()
             };

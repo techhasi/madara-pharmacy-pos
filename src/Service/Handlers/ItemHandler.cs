@@ -106,7 +106,7 @@ namespace Madara.Service.Handlers
                     SELECT i.id, i.code, i.name, i.generic_name, i.rack_location, i.unit_name, i.min_stock,
                            ip.selling_price_cents, ip.cost_cents, COALESCE(st.onhand,0),
                            COALESCE(st.onhand,0) - COALESCE(rs.reserved,0), st.nearest, COALESCE(st.expired,0), COALESCE(st.expiring,0),
-                           COALESCE(st.damaged,0)"
+                           COALESCE(st.damaged,0), COALESCE(st.free,0)"
                     + StockQueries.From + "LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id) "
                     + $"WHERE {search} AND {where} ORDER BY i.name, i.id LIMIT @lim OFFSET @off",
                     r => new ItemRow
@@ -115,7 +115,7 @@ namespace Madara.Service.Handlers
                         UnitName = r.Str(5), MinStock = r.Int(6), SellingPriceCents = r.Num(7),
                         CostCents = cost && !r.IsDBNull(8) ? r.Num(8) : (long?)null, OnHandQty = r.Int(9),
                         AvailableQty = Math.Max(0, r.Int(10)), NearestExpiry = r.Str(11), ExpiredQty = r.Int(12), ExpiringQty = r.Int(13),
-                        DamagedQty = r.Int(14)
+                        DamagedQty = r.Int(14), FreeQty = r.Int(15)
                     }, p);
 
                 int total = filter == "low" ? counts.Low : filter == "out" ? counts.Out
@@ -152,14 +152,15 @@ namespace Madara.Service.Handlers
                     SELECT b.id, b.batch_no, b.expiry_date, b.remaining_qty,
                            b.remaining_qty - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr
                                                         WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0),
-                           b.cost_cents, b.damaged_qty
+                           b.cost_cents, b.damaged_qty, MIN(b.free_qty, b.remaining_qty)
                     FROM batches b
                     WHERE b.item_id=@id AND (b.remaining_qty>0 OR @empty=1) AND (@all=1 OR b.expiry_date >= @today)
                     ORDER BY b.expiry_date, b.id",
                     r => new BatchDto
                     {
                         Id = r.Int(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), RemainingQty = r.Int(3),
-                        AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null, DamagedQty = r.Int(6)
+                        AvailableQty = r.Int(4), CostCents = cost ? r.Num(5) : (long?)null, DamagedQty = r.Int(6),
+                        FreeQty = r.Int(7)
                     },
                     ("@id", id), ("@today", Db.Today), ("@all", rc.QBool("include_expired") ? 1 : 0),
                     ("@empty", rc.QBool("include_empty") ? 1 : 0));

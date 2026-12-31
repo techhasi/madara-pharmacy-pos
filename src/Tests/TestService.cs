@@ -65,7 +65,7 @@ namespace Madara.Tests
     public sealed class TestService : IDisposable
     {
         /// <summary>The newest schema version (PRAGMA user_version) after all migrations. Raise it with each new upgrade.</summary>
-        public const int LatestSchema = 15;
+        public const int LatestSchema = 16;
 
         public readonly string DataDir;
         public readonly string Url;

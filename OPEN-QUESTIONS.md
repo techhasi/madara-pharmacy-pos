@@ -372,7 +372,8 @@ Card payments saved before this show as "Not recorded". Card numbers are still n
 
 **OQ-85 - answered (owner, 2026-12-30): Pay later** Customer credit ("pay later") stays in Release 2. Nothing built.
 
-**OQ-86 - Small coins** Do 50-cent and 25-cent coins need a line in Count cash? Assumed: no.
+**OQ-86 - answered (owner, 2026-12-31): Small coins** Do 50-cent and 25-cent coins need a line in Count cash? Owner: "no".
+Built: Count cash has no 50-cent or 25-cent line.
 
 **OQ-87 - answered (owner, 2026-12-30): Refund against the credit note** Yes. A credit note has an amount, what is already refunded and a balance.
 Part refunds are allowed, never more than the balance. The cash is a paid-out of the shift of whoever gives it.
@@ -385,13 +386,11 @@ optional per supplier and only the owner edits it. Built as a warning, not a blo
 the goods add nothing to what is owed, so the warning shows only if the supplier is already over.
 
 **OQ-90 - answered (owner, 2026-12-30)** Separate "Free" and "Damaged" stock figures. Damaged is built: a figure per
-batch, never sold; returned to the supplier or written off. "Free" is not built until OQ-94 is answered.
+batch, never sold; returned to the supplier or written off. "Free" was built on 2026-12-31 (OQ-94).
 
-**OQ-94 - What is "Free stock"?** In the old system, what did "Free" count and how was it used: bonus units received
-free on an invoice, free samples, or something else? May they be sold, and at what price? What the recordings show: Stock
-Adjustment has a "Stock State" panel with Main, Free and Damaged rows (all zero in the frame looked at), and Goods
-received and Purchase Order have a "Free" quantity column. So our recommendation is that Free = bonus units received on
-an invoice, to be confirmed; today they are added to sellable stock and recorded on the GRN line.
+**OQ-94 - answered (owner, 2026-12-31): Free stock** Owner: "Bonus ..some reps gives free also for our exp products". Free stock is
+bonus units on an invoice and units a rep gives to replace expired products. Both are shown apart from paid units; see OQ-220
+to OQ-222.
 
 **OQ-95 - Mistakes and returns into damaged** There is no "move back from damaged"; a unit moved by mistake is written
 off and added again with a count correction. A returned customer item put back into stock goes to sellable. Is either
@@ -402,15 +401,14 @@ a problem?
 **OQ-92 - Expiry colours** Which colours and how many days at the sale screen; per medicine or shop-wide; the same
 days as the expiry bands? Assumed: the shop-wide expiry bands (Settings) and their colours.
 
-**OQ-93 - Minus stock** In the old system, did "Minus Stock" mean stock sold below zero, or stock below the minimum
-level? Not built yet. The recordings show only a "Minus Stock" link among the alerts at sign-in (next to Stock Alert) and
-a report of that name; neither was opened, so what they listed is unknown.
+**OQ-93 - answered (owner, 2026-12-31): Minus stock** Owner: "I think it is a issue in our old system". No "Minus Stock" list is
+built. Slips (retail and wholesale), bills and stock count posting refuse to take stock below zero.
 
 ## From building the owner decisions of 2026-12-30
 
-**OQ-96 - Insurance claim bills** Please give us a sample claim bill. Which fields must it carry: patient name, insurer,
-member or policy number, doctor, diagnosis, anything else? Which of them must be saved? Patient data is encrypted at rest,
-so anything saved about a patient is stored that way. Not built yet.
+**OQ-96 - answered (owner, 2026-12-31): Insurance claim bills** Owner: "No only patient name docter name and patients age". The
+claim asks for and prints those three, all required, all stored encrypted. Claims made earlier keep their insurer and member
+number in the database; they are no longer shown or printed.
 
 **OQ-97 - Credit note as payment** A credit note cannot be used as payment on a new bill: the program never had this.
 Should it be possible, reducing the same balance that cash refunds reduce? Assumed: not yet. Do not also give cash for a
@@ -512,8 +510,8 @@ SDK? Until then card payments are entered by hand as today.
 **OQ-126 - LankaQR** Which bank, static or dynamic QR, and is there an API or callback that confirms payment? Until then the cashier
 types the reference as today.
 
-**OQ-127 - Insurance claim bill format** Assumed: A4, fields as in the spec (insurer, member/policy no., patient, optional doctor), no
-diagnosis, one claim per bill, reprints marked COPY. Please send a sample (OQ-96) and the list of insurers.
+**OQ-127 - Insurance claim bill format** Assumed: A4, no diagnosis, one claim per bill, reprints marked COPY. The fields are
+settled by OQ-96 (patient name, age, doctor; no insurer or member number).
 
 **OQ-128 - Other integrations** Which, if any, are needed: accountant software export (B-48), NMRA or drug database, supplier price
 lists, e-mailing orders, insurer portals, Google Drive (OQ-20), online orders? None is built.
@@ -572,7 +570,7 @@ returns, cancelled bills and the drawer expected, counted and difference. Is tha
 the returned value. Should such a claim instead be refused, or show the lines less the returns?
 
 **OQ-174 - Mistyped claim** A claim cannot be edited or removed, and a bill has only one. Should the owner be able to correct the
-member number, patient or insurer?
+patient's name, age or doctor?
 
 **OQ-175 - Non-moving items** An item received only recently and never sold is listed too, as is everything just after the old
 system's stock is imported. Should items first received within the period be left out?
@@ -667,3 +665,23 @@ the full net with a "Returned" line. Should it be refused?
 
 **OQ-214 - Damaged stock shown twice** The exception report gives an amount when units are set aside as damaged and again
 when they are written off. Should only one of the two carry the amount?
+
+## Free stock (2026-12-31)
+
+**OQ-220 - Which units of a batch are sold first** A batch can hold paid and free units. Assumed: the paid ones are sold (or
+taken off) first, so the free figure of a batch is never more than what is left. Replaced expired batches are not changed
+automatically: staff write them off or return them.
+
+**OQ-221 - Cost of free units** A replacement in a new batch costs nothing, and so does a batch of bonus units only. But one
+batch has one cost: bonus units received with paid units are costed at the paid unit price in profit and stock value (as in
+OQ-57 and OQ-70), and a replacement with the same batch number and expiry as existing stock takes that batch's cost. When paid
+units arrive in a batch that so far held only free ones, the batch takes the paid cost; reports for earlier sales of those free
+units then show that cost too. Should free units count at zero cost in these mixed batches? Not changed.
+
+**OQ-222 - Free replacement details** Assumed: the supplier is required and the rep's name optional; the replaced batch is
+optional, of the same item and expired; units already past their expiry are refused; no value is put on the expired goods and nothing changes in what the shop owes. A mistaken
+entry is corrected in Stock adjustment.
+
+**OQ-223 - Bonus units already in stock at the upgrade** Worked out by going back through each batch's receipts, sales, returns,
+adjustments and supplier returns, paid units gone first. A batch whose records do not add up to its stock is given no free
+units, so the figure may be low there but is never more than the records prove.

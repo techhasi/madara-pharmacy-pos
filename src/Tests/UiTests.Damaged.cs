@@ -150,5 +150,47 @@ namespace Madara.Tests
             Shot(f, "78b-suppliers-over-limit-small");
             Assert.Empty(_errors);
         });
+
+        [Fact]
+        public void Free_replacement_units_are_received_and_shown_apart() => Sta(async () =>
+        {
+            var x = _t.Stock(qty: 3, expiryDays: -5, barcode: "4790002");
+            var owner = await SignIn("owner", "O1");
+            var view = new StockAdjustmentView(owner);
+            var f = Host(view);
+            await view.LoadData();
+            view.Search.Text = "4790002";
+            await view.Find();
+            Answer(("supplier", "Supplier"), ("rep", "Kamal"), ("batch", "REP1"), ("expiry", "12/40"), ("qty", "4"),
+                   ("replaces", $"B1  exp {TestService.Date(-5)}"));
+            await view.FreeReplacement();
+            Assert.Empty(_errors);
+            Assert.Equal(1, _t.Count($"SELECT COUNT(*) FROM free_receipts WHERE qty=4 AND replaces_batch_id={x.Batch}"));
+            view.Batches.SelectedIndex = 1;
+            Assert.Equal(("4", "4"), (view.Current.Text, view.Free.Text));
+            Shot(f, "76-free-replacement");
+            f.ClientSize = new Size(784, 525);
+            Shot(f, "76b-free-replacement-small");
+
+            var items = new ItemsView(owner);
+            var f1 = Host(items);
+            await items.LoadData();
+            var columns = items.List.Columns.Cast<ColumnHeader>().Select(c => c.Text).ToList();
+            Assert.Equal("4", items.List.Items[0].SubItems[columns.IndexOf("Free")].Text);
+            Shot(f1, "77-items-free");
+            items.List.Items[0].Selected = true;
+            await items.Batches();
+            Assert.Contains("(0 paid, 4 free)", _infos.Last());
+
+            var reports = new ReportView(owner);
+            var f3 = Host(reports);
+            await reports.LoadData();
+            reports.Tabs.Current = "stock";
+            await reports.ShowTab();
+            Application.DoEvents();
+            Shot(f3, "78-report-stock-free");
+            f3.ClientSize = new Size(784, 525);
+            Shot(f3, "78b-report-stock-free-small");
+        });
     }
 }

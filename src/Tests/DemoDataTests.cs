@@ -143,8 +143,17 @@ namespace Madara.Tests
 
                 Has(List("messages", "messages"), "status", "queued");
                 Assert.Null((string)Get("messages")["provider"]);
-                List("insurers", "insurers");
                 List("claims", "claims");
+                using (var conn = Db.Open())
+                {
+                    // the replacement a rep gave for an expired batch, and the free units it and the bonuses left
+                    Assert.Equal(1, conn.Long(@"SELECT COUNT(*) FROM free_receipts f JOIN batches o ON o.id=f.replaces_batch_id
+                                                JOIN batches b ON b.id=f.batch_id
+                                                WHERE o.item_id=b.item_id AND o.expiry_date<date('now','localtime')
+                                                  AND b.cost_cents=0 AND b.free_qty BETWEEN 1 AND f.qty AND f.qty=10"));
+                    Assert.True(conn.Long("SELECT COUNT(*) FROM batches WHERE free_qty>0 AND grn_id IS NOT NULL") > 0, "no bonus units kept free");
+                    Assert.Equal(0, conn.Long("SELECT COUNT(*) FROM batches WHERE free_qty>remaining_qty"));
+                }
                 Assert.Contains(List("reports/non-moving", "items"), i => ((string)i["code"]).StartsWith("SLOW"));
                 List("stock-adjustments", "adjustments");
 

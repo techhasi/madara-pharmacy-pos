@@ -34,11 +34,15 @@ namespace Madara.Shared
         [JsonProperty("cost_cents")] public long? CostCents;
         /// <summary>Units set aside as damaged; never part of the sellable figures above.</summary>
         [JsonProperty("damaged_qty")] public int DamagedQty;
+        /// <summary>Of the remaining units, those that came free: bonus units and expiry replacements.</summary>
+        [JsonProperty("free_qty")] public int FreeQty;
     }
 
     public class ItemRow : ItemDto
     {
         [JsonProperty("damaged_qty")] public int DamagedQty;
+        /// <summary>Of the on-hand units, those that came free.</summary>
+        [JsonProperty("free_qty")] public int FreeQty;
         [JsonProperty("min_stock")] public int MinStock;
         [JsonProperty("expired_qty")] public int ExpiredQty;
         [JsonProperty("expiring_qty")] public int ExpiringQty;
@@ -376,6 +380,8 @@ namespace Madara.Shared
         [JsonProperty("cost_cents")] public long CostCents; [JsonProperty("retail_cents")] public long RetailCents;
         [JsonProperty("expired_cost_cents")] public long ExpiredCostCents;
         [JsonProperty("damaged_qty")] public long DamagedQty; [JsonProperty("damaged_cost_cents")] public long DamagedCostCents;
+        /// <summary>Unexpired units in stock that were paid for, and those that came free.</summary>
+        [JsonProperty("paid_qty")] public long PaidQty; [JsonProperty("free_qty")] public long FreeQty;
         [JsonProperty("low_count")] public int LowCount; [JsonProperty("out_count")] public int OutCount;
         [JsonProperty("expiring_count")] public int ExpiringCount; [JsonProperty("expired_count")] public int ExpiredCount;
         public List<ReportExpiryMonth> Expiry = new List<ReportExpiryMonth>();
@@ -467,6 +473,14 @@ namespace Madara.Shared
         public string Reason; public string Note;
         /// <summary>Write off from the damaged figure: the quantities above are then damaged units.</summary>
         [JsonProperty("from_damaged")] public bool FromDamaged;
+    }
+    /// <summary>Free units a rep or supplier gives for expired products, without an invoice.</summary>
+    public class FreeStockRequest
+    {
+        [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_no")] public string BatchNo;
+        [JsonProperty("expiry_date")] public string ExpiryDate; public int Qty;
+        [JsonProperty("supplier_id")] public int SupplierId; [JsonProperty("rep_name")] public string RepName;
+        [JsonProperty("replaces_batch_id")] public int? ReplacesBatchId; public string Note;
     }
     public class StockAdjustmentRow
     {

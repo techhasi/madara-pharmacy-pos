@@ -200,6 +200,12 @@ namespace Madara.Service.Handlers
                     r => new { Qty = r.Num(0), Cost = r.Num(1) })[0];
                 report.DamagedQty = damaged.Qty;
                 report.DamagedCostCents = damaged.Cost;
+                // unexpired units, the free ones (bonus and replacements) apart from the paid ones
+                var units = conn.Rows(@"SELECT COALESCE(SUM(remaining_qty - MIN(free_qty, remaining_qty)),0), COALESCE(SUM(MIN(free_qty, remaining_qty)),0)
+                                        FROM batches WHERE remaining_qty>0 AND expiry_date >= @today",
+                    r => new { Paid = r.Num(0), Free = r.Num(1) }, ("@today", today))[0];
+                report.PaidQty = units.Paid;
+                report.FreeQty = units.Free;
 
                 var counts = conn.Rows(StockQueries.With +
                     $"SELECT SUM({StockQueries.Low}), SUM({StockQueries.Out}), SUM({StockQueries.Expiring}), SUM({StockQueries.Expired})" +

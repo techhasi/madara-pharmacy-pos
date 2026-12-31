@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -20,7 +21,7 @@ namespace Madara.Client.Views
 
         internal readonly TextBox Search, Counted, Note;
         internal readonly ComboBox Items, Batches, Reason, Mode;
-        internal readonly Label Current, Damaged, Difference;
+        internal readonly Label Current, Free, Damaged, Difference;
         internal readonly ListView Recent;
         private readonly Label _qtyCaption;
         private const string Count = "Correct count", MoveToDamaged = "Move to damaged", WriteOffDamaged = "Write off damaged";
@@ -28,7 +29,7 @@ namespace Madara.Client.Views
         private class Choice
         {
             public string Text;
-            public int Id, Qty, Damaged;
+            public int Id, Qty, Free, Damaged;
             public override string ToString() => Text;
         }
 
@@ -44,6 +45,7 @@ namespace Madara.Client.Views
             Note = Make.Box(220, () => Run(Save));
             Label Figure() => new Label { Text = "-", Font = Theme.Heading, TextAlign = ContentAlignment.MiddleLeft, Width = 80 };
             Current = Figure();
+            Free = Figure();
             Damaged = Figure();
             Difference = Figure();
             Mode = Make.Combo(170);
@@ -72,12 +74,13 @@ namespace Madara.Client.Views
             heading.Dock = DockStyle.Top;
             Controls.Add(heading);
             // docked from the top in reverse order
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Action", Mode, 180), Make.Field("Sellable", Current, 90),
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Action", Mode, 180), Make.Field("Sellable", Current, 90), Make.Field("Of it free", Free, 90),
                 Make.Field("Damaged", Damaged, 90), quantity,
                 Make.Field("Difference", Difference, 100), Make.Field("Reason", Reason, 140), Make.Field("Note", Note, 230),
                 Theme.KeyHint(Make.Button("Save adjustment", () => Run(Save), Color.DarkGreen), "Enter")));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item code / barcode / name", Search, 200),
-                Theme.KeyHint(Make.Button("Find", () => Run(Find)), "Enter"), Make.Field("Item", Items, 260), Make.Field("Batch", Batches, 350)));
+                Theme.KeyHint(Make.Button("Find", () => Run(Find)), "Enter"), Make.Field("Item", Items, 260), Make.Field("Batch", Batches, 350),
+                Theme.KeyHint(Make.Button("Free replacement...", () => Run(FreeReplacement)), "F6")));
         }
 
         public override void Activated() => Run(LoadData);
@@ -130,7 +133,7 @@ namespace Madara.Client.Views
                 foreach (var b in r.Batches)
                     Batches.Items.Add(new Choice
                     {
-                        Id = b.Id, Qty = b.RemainingQty, Damaged = b.DamagedQty,
+                        Id = b.Id, Qty = b.RemainingQty, Free = b.FreeQty, Damaged = b.DamagedQty,
                         Text = $"{b.BatchNo}  exp {b.ExpiryDate}  ({b.RemainingQty}{(b.DamagedQty > 0 ? $" + {b.DamagedQty} damaged" : "")})"
                     });
                 if (Batches.Items.Count > 0) Batches.SelectedIndex = 0;
@@ -143,9 +146,51 @@ namespace Madara.Client.Views
         {
             var batch = Batches.SelectedItem as Choice;
             Current.Text = batch == null ? "-" : batch.Qty.ToString();
+            Free.Text = batch == null ? "-" : batch.Free.ToString();
             Damaged.Text = batch == null ? "-" : batch.Damaged.ToString();
             Difference.Text = batch == null || !int.TryParse(Counted.Text.Trim(), out int counted) || counted < 0 ? "-"
                 : (string)Mode.SelectedItem == Count ? Signed(counted - batch.Qty) : Signed(-counted);
+        }
+
+        private class SupplierList { public List<Supplier> Suppliers = new List<Supplier>(); }
+        private class Supplier { public int Id; public string Name; }
+
+        /// <summary>Free units a rep or supplier gives for expired products, with no invoice (OQ-94).</summary>
+        internal async Task FreeReplacement()
+        {
+            var item = Items.SelectedItem as Choice;
+            if (item == null) { Ui.Error("Find the item first."); return; }
+            var suppliers = (await Api.Get<SupplierList>("suppliers")).Suppliers;
+            if (suppliers.Count == 0) { Ui.Error("Add the supplier first, under Goods received."); return; }
+            var expired = (await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true&include_empty=true")).Batches
+                .Where(b => Fmt.DaysTo(b.ExpiryDate) < 0).ToList();
+            const string choose = "(choose)", none = "(none)";
+            string Label(BatchDto b) => $"{b.BatchNo}  exp {b.ExpiryDate}";
+            var v = Ui.Ask("Free replacement - " + item.Text, new[]
+            {
+                Field.Choice("supplier", "Supplier", new[] { choose }.Concat(suppliers.Select(s => s.Name)).ToArray()),
+                Field.Text("rep", "Rep's name (optional)"), Field.Text("batch", "Batch no (from the pack)"),
+                Field.Text("expiry", "Expiry (MM/YY or dd/mm/yyyy)"), Field.Text("qty", "Free units"),
+                Field.Choice("replaces", "Replaces expired batch", new[] { none }.Concat(expired.Select(Label)).ToArray()),
+                Field.Text("note", "Note (optional)")
+            });
+            if (v == null) return;
+            var supplier = suppliers.FirstOrDefault(s => s.Name == v["supplier"]);
+            if (supplier == null) { Ui.Error("Choose the supplier."); return; }
+            if (v["batch"].Trim() == "" || !Expiry.TryParse(v["expiry"], out var expiry) || !int.TryParse(v["qty"].Trim(), out int qty) || qty < 1)
+            {
+                Ui.Error("Check the batch, the expiry (MM/YY or dd/mm/yyyy) and the number of units.");
+                return;
+            }
+            string date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (!Ui.Confirm($"Add {qty} free unit(s) of batch {v["batch"].Trim()}, expiry {date}, to stock at no cost?")) return;
+            await Api.Post<object>("free-stock", new FreeStockRequest
+            {
+                ItemId = item.Id, BatchNo = v["batch"], ExpiryDate = date, Qty = qty, SupplierId = supplier.Id, RepName = v["rep"],
+                ReplacesBatchId = expired.FirstOrDefault(b => Label(b) == v["replaces"])?.Id, Note = v["note"]
+            });
+            await LoadBatches();
+            Say("Free units added to stock.");
         }
 
         internal async Task Save()

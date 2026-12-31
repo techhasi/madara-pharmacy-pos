@@ -446,7 +446,7 @@ namespace Madara.Client.Views
             Theme.FitColumns(Waiting);
         }
 
-        private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 };
+        private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100 };       // no 50 or 25 cent line (OQ-86)
 
         /// <summary>Adds up the drawer note by note, then closes the shift with that figure filled in.</summary>
         internal async Task CountCash()

@@ -166,6 +166,7 @@ namespace Madara.Service
                 Upgrade13.Apply(conn);
                 Upgrade14.Apply(conn);
                 Upgrade15.Apply(conn);
+                Upgrade16.Apply(conn);
                 SeedSettings(conn);
             }
         }

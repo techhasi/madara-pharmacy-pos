@@ -94,6 +94,7 @@ namespace Madara.Service
             r.Add("PUT", @"/api/v1/items/(?<id>\d+)", ItemHandler.Update);
             r.Add("GET", "/api/v1/stock-adjustments", StockAdjustmentHandler.List);
             r.Add("POST", "/api/v1/stock-adjustments", StockAdjustmentHandler.Create, 201);
+            r.Add("POST", "/api/v1/free-stock", FreeStockHandler.Receive, 201);
             r.Add("GET", "/api/v1/reports/dashboard", DashboardHandler.Get);
             r.Add("GET", "/api/v1/suppliers", ItemHandler.ListSuppliers);
             r.Add("POST", "/api/v1/suppliers", ItemHandler.CreateSupplier, 201);

@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
+using System.Globalization;
 using System.Linq;
 using Madara.Shared;
 
 namespace Madara.Service.Handlers
 {
     /// <summary>
-    /// Insurance claim bills made from a saved bill (US-44, OQ-127). Member number, patient and doctor are stored
-    /// encrypted and never written to the audit log.
+    /// Insurance claim bills made from a saved bill (US-44, OQ-96). Patient name, age and doctor are stored
+    /// encrypted and never written to the audit log. The insurer list is from before OQ-96 and no claim uses it now.
     /// </summary>
     public static class ClaimHandler
     {
@@ -84,8 +85,9 @@ namespace Madara.Service.Handlers
                 if (value.Length > MaxField) throw new HttpException(400, $"the {what} is too long");
                 return value;
             }
-            string member = Required(req.MemberNo, "member or policy number"), patient = Required(req.PatientName, "patient's name");
-            string doctor = string.IsNullOrWhiteSpace(req.Doctor) ? null : Required(req.Doctor, "doctor's name");
+            string patient = Required(req.PatientName, "patient's name"), doctor = Required(req.Doctor, "doctor's name");
+            int age = req.PatientAge ?? throw new HttpException(400, "enter the patient's age");
+            if (age < 0 || age > 130) throw new HttpException(400, "the patient's age must be 0 to 130");
 
             using (var conn = Db.Open())
             {
@@ -99,15 +101,13 @@ namespace Madara.Service.Handlers
                     if (bill.Status != "paid" && bill.Status != "dispensed") throw new HttpException(409, "a claim cannot be made from a cancelled bill");
                     var earlier = conn.Text("SELECT claim_no FROM insurance_claims WHERE bill_id=@b", ("@b", bill.Id));
                     if (earlier != null) throw new HttpException(409, "this bill already has claim " + earlier);
-                    if (conn.Long("SELECT COUNT(*) FROM insurers WHERE id=@id AND active=1", ("@id", req.InsurerId)) == 0)
-                        throw new HttpException(400, "choose an insurer from the list");
 
                     string number = "CL" + (conn.Long("SELECT COALESCE(MAX(id),0) FROM insurance_claims") + 1).ToString("000000");
-                    long id = conn.Insert(@"INSERT INTO insurance_claims(claim_no,bill_id,insurer_id,member_no_enc,patient_enc,doctor_enc,created_by)
-                                            VALUES(@no,@b,@i,@m,@p,@d,@u)",
-                        ("@no", number), ("@b", bill.Id), ("@i", req.InsurerId), ("@m", Crypto.Encrypt(member)),
-                        ("@p", Crypto.Encrypt(patient)), ("@d", Crypto.Encrypt(doctor)), ("@u", info.UserId));
-                    Audit.Write(conn, info.UserId, "claim_create", "claim", id, after: new { claim_no = number, bill_id = bill.Id, insurer_id = req.InsurerId });
+                    long id = conn.Insert(@"INSERT INTO insurance_claims(claim_no,bill_id,patient_enc,age_enc,doctor_enc,created_by)
+                                            VALUES(@no,@b,@p,@a,@d,@u)",
+                        ("@no", number), ("@b", bill.Id), ("@p", Crypto.Encrypt(patient)),
+                        ("@a", Crypto.Encrypt(age.ToString(CultureInfo.InvariantCulture))), ("@d", Crypto.Encrypt(doctor)), ("@u", info.UserId));
+                    Audit.Write(conn, info.UserId, "claim_create", "claim", id, after: new { claim_no = number, bill_id = bill.Id });
                     claim = Load(conn, id);
                 });
                 return claim;
@@ -160,19 +160,20 @@ namespace Madara.Service.Handlers
 
         private static ClaimDto Load(SQLiteConnection conn, long id)
         {
-            var claim = conn.Rows(@"SELECT c.claim_no, c.created_at, i.name, c.member_no_enc, c.patient_enc, c.doctor_enc,
+            var claim = conn.Rows(@"SELECT c.claim_no, c.created_at, c.patient_enc, c.age_enc, c.doctor_enc,
                                            b.id, b.bill_no, b.paid_at, b.status, b.gross_cents, b.net_cents, c.print_count,
                                            (SELECT COALESCE(SUM(total_cents),0) FROM credit_notes WHERE original_bill_id=b.id AND status<>'cancelled')
-                                    FROM insurance_claims c JOIN insurers i ON i.id=c.insurer_id JOIN bills b ON b.id=c.bill_id
+                                    FROM insurance_claims c JOIN bills b ON b.id=c.bill_id
                                     WHERE c.id=@id",
                 r => new ClaimDto
                 {
-                    Id = (int)id, ClaimNo = r.Str(0), CreatedAt = r.Str(1), Insurer = r.Str(2),
-                    MemberNo = Crypto.Decrypt((byte[])r.GetValue(3)), PatientName = Crypto.Decrypt((byte[])r.GetValue(4)),
-                    Doctor = r.IsDBNull(5) ? null : Crypto.Decrypt((byte[])r.GetValue(5)),
-                    BillId = r.Int(6), BillNo = r.Str(7), BillDate = r.Str(8), BillStatus = r.Str(9),
-                    GrossCents = r.Num(10), NetCents = r.Num(11), DiscountCents = r.Num(10) - r.Num(11),
-                    PrintCount = r.Int(12), ReturnsCents = r.Num(13)
+                    Id = (int)id, ClaimNo = r.Str(0), CreatedAt = r.Str(1),
+                    PatientName = Crypto.Decrypt((byte[])r.GetValue(2)),
+                    PatientAge = r.IsDBNull(3) ? (int?)null : int.Parse(Crypto.Decrypt((byte[])r.GetValue(3)), CultureInfo.InvariantCulture),
+                    Doctor = r.IsDBNull(4) ? null : Crypto.Decrypt((byte[])r.GetValue(4)),
+                    BillId = r.Int(5), BillNo = r.Str(6), BillDate = r.Str(7), BillStatus = r.Str(8),
+                    GrossCents = r.Num(9), NetCents = r.Num(10), DiscountCents = r.Num(9) - r.Num(10),
+                    PrintCount = r.Int(11), ReturnsCents = r.Num(12)
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "claim not found");
             claim.Lines = conn.Rows(@"SELECT i.name, l.qty, l.unit_price_cents, l.line_total_cents
                                       FROM bill_lines l JOIN items i ON i.id=l.item_id WHERE l.bill_id=@b ORDER BY l.id",

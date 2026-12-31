@@ -53,6 +53,7 @@ namespace Madara.Service
                 Customers(out var sold);
                 PurchaseOrders();
                 SlowAndExpiringStock();
+                FreeReplacement();
                 ChequesAndBanking();
                 StockCount();
                 Targets();
@@ -256,6 +257,20 @@ namespace Madara.Service
                 _conn.Exec("UPDATE batches SET created_at=@t WHERE grn_id=@g", ("@t", then), ("@g", grn));
             }
 
+            /// <summary>A rep's free units for an expired batch, when the demo shop has one.</summary>
+            private void FreeReplacement()
+            {
+                var old = _conn.Rows(@"SELECT id, item_id, supplier_id FROM batches
+                                       WHERE expiry_date<@t AND remaining_qty>0 AND supplier_id IS NOT NULL ORDER BY id LIMIT 1",
+                    r => new { Id = r.Num(0), Item = r.Num(1), Supplier = r.Num(2) }, ("@t", Date(0))).FirstOrDefault();
+                if (old != null)
+                    Post("free-stock", new
+                    {
+                        item_id = old.Item, batch_no = "REP-DEMO-1", expiry_date = Date(400), qty = 10, supplier_id = old.Supplier,
+                        rep_name = "Demo rep", replaces_batch_id = old.Id, note = "Free replacement for expired stock"
+                    });
+            }
+
             // ── cheques and banking ──────────────────────────────────────────
             private void ChequesAndBanking()
             {
@@ -321,8 +336,7 @@ namespace Madara.Service
 
             private void Claim(long bill)
             {
-                long insurer = (long)Post("insurers", new { name = "Island Health Insurance (demo)" })["id"];
-                Post("claims", new { bill_id = bill, insurer_id = insurer, member_no = "DEMO-MEM-0001", patient_name = "කුමාරි සිල්වා", doctor = "Dr. Demo A" });
+                Post("claims", new { bill_id = bill, patient_name = "කුමාරි සිල්වා", patient_age = 46, doctor = "Dr. Demo A" });
             }
 
             private void PriceChanges()

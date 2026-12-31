@@ -9,7 +9,7 @@ using Madara.Shared;
 namespace Madara.Client.Views
 {
     /// <summary>
-    /// The insurance claim bill on A4 (US-44, format assumed in OQ-127). The 80 mm roll helpers cannot lay out a page,
+    /// The insurance claim bill on A4 (US-44, format assumed in OQ-127, patient details as in OQ-96). The 80 mm roll helpers cannot lay out a page,
     /// so this draws its own; the shop's address lines come from <see cref="Printing.ShopLines"/>.
     /// </summary>
     internal static class ClaimPrint
@@ -66,9 +66,9 @@ namespace Madara.Client.Views
                 Pair("Claim date", Fmt.Time(claim.CreatedAt));
                 Pair("Invoice no", claim.BillNo);
                 Pair("Invoice date", Fmt.Time(claim.BillDate));
-                Pair("Insurer", claim.Insurer);
-                Pair("Member / policy no", claim.MemberNo);
                 Pair("Patient name", claim.PatientName);
+                // a claim made before the age was asked for has none
+                if (claim.PatientAge != null) Pair("Patient age", claim.PatientAge.Value.ToString());
                 if (!string.IsNullOrEmpty(claim.Doctor)) Pair("Doctor", claim.Doctor);
                 Rule();
 
