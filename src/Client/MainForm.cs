@@ -13,11 +13,13 @@ using Newtonsoft.Json.Linq;
 namespace Madara.Client
 {
     /// <summary>One window for every role; the tabs are what the role may do.</summary>
-    public class MainForm : Form
+    public class MainForm : Form, IMessageFilter
     {
         private readonly Api _api;
         private readonly Panel _content = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Page };
         private readonly Label _heading = new Label { Dock = DockStyle.Top, Height = 46, Font = Theme.PageTitle, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(16, 0, 0, 2) };
+        /// <summary>Holds the screens: the size of the content area, or larger and scrolled when that is too small.</summary>
+        private readonly Panel _sheet = new Panel();
         private readonly FlowLayoutPanel _menu;
         private readonly Panel _side;
         private readonly System.Collections.Generic.List<Label> _groups = new System.Collections.Generic.List<Label>();
@@ -35,6 +37,9 @@ namespace Madara.Client
         private NotifyIcon _tray;
         private bool _backupAlerted;
         private int _ticks;
+        /// <summary>Seconds a status bar message stays before it gives way to "Ready".</summary>
+        internal const int MessageSeconds = 30;
+        private int _messageLeft;
 
         public bool LoggedOut { get; private set; }
 
@@ -117,11 +122,12 @@ namespace Madara.Client
             Icon = Brand.AppIcon;
             Font = Theme.Body;
             BackColor = Theme.Page;
+            AutoScaleMode = AutoScaleMode.None;       // laid out in pixels, with pixel fonts (Theme.Px)
             ClientSize = new Size(1180, 660);
-            MinimumSize = new Size(1000, 640);
+            MinimumSize = new Size(1000, 560);        // fits 1366x768 even where Windows scales it by 125%
             StartPosition = FormStartPosition.CenterScreen;
 
-            _menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(10, 4, 0, 0) };
+            _menu = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(4, 4, 0, 0) };
             var tips = new ToolTip();
             string group = null;
             foreach (var view in ViewsFor(api))
@@ -129,7 +135,7 @@ namespace Madara.Client
                 var place = Place(view);
                 if (place.Group != group)
                 {
-                    var caption = new Label { Text = group = place.Group, Height = 20, Font = new Font("Segoe UI", 7.5f), ForeColor = Color.FromArgb(146, 156, 170), TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(9, 0, 0, 2) };
+                    var caption = new Label { Text = group = place.Group, Height = 20, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.BottomLeft, Margin = new Padding(0), Padding = new Padding(9, 0, 0, 2) };
                     _groups.Add(caption);
                     _menu.Controls.Add(caption);
                 }
@@ -139,8 +145,8 @@ namespace Madara.Client
                 _menu.Controls.Add(button);
                 _pages.Add((view, button));
                 view.Visible = false;
-                _content.Controls.Add(view);
-                view.Status += m => _status.Text = _status.ToolTipText = m;
+                _sheet.Controls.Add(view);
+                view.Status += ShowStatus;
                 view.Navigate += (title, filter) =>
                 {
                     var target = _pages.Select(p => p.View).FirstOrDefault(v => v.Title == title);
@@ -154,6 +160,7 @@ namespace Madara.Client
                     LogOut();
                 };
             }
+            _menu.Controls.Add(new Panel { Size = new Size(1, 8), Margin = new Padding(0) });       // the last entry scrolls fully into view
             _side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
             _side.Controls.Add(_menu);
             _menu.SizeChanged += (s, e) => SizeMenu();
@@ -166,9 +173,15 @@ namespace Madara.Client
             Controls.Add(TopBar(tips));
             Controls.Add(strip);
 
+            // a window too low or narrow for a screen scrolls it; only then, so that nothing else is hidden by it
+            _content.Controls.Add(_sheet);
+            _content.ClientSizeChanged += (s, e) => SizeSheet();
+            Application.AddMessageFilter(this);
+
             _tick.Tick += async (s, e) =>
             {
                 ShowClock(DateTime.Now);
+                if (_messageLeft > 0 && --_messageLeft == 0) ShowStatus("Ready");
                 if (--_untilPing > 0 || _pinging) return;
                 _pinging = true;
                 bool ok = await _api.Ping();
@@ -188,7 +201,8 @@ namespace Madara.Client
                 CheckBackup();
                 await LoadShopName();
             };
-            FormClosed += (s, e) => { _api.ShiftChanged -= shiftChanged; _tick.Dispose(); tips.Dispose(); _tray?.Dispose(); };
+            Disposed += (s, e) => Application.RemoveMessageFilter(this);
+            FormClosed += (s, e) => { Application.RemoveMessageFilter(this); _api.ShiftChanged -= shiftChanged; _tick.Dispose(); tips.Dispose(); _tray?.Dispose(); };
         }
 
         private StatusStrip StatusBar()
@@ -209,6 +223,14 @@ namespace Madara.Client
             }
             return strip;
         }
+
+        internal void ShowStatus(string message)
+        {
+            _status.Text = _status.ToolTipText = message;
+            _messageLeft = message == "Ready" ? 0 : MessageSeconds;
+        }
+
+        internal string StatusText => _status.Text;
 
         internal void ShowClock(DateTime now)
         {
@@ -285,18 +307,40 @@ namespace Madara.Client
             return bar;
         }
 
-        /// <summary>Rows are 38 px, shorter when the window is too low to show them all.</summary>
+        /// <summary>
+        /// Rows are 38 px, shorter when the window is too low to show them all. The owner's entries do not fit 768 even
+        /// then, so the menu scrolls; the width leaves room for its scrollbar.
+        /// </summary>
         private void SizeMenu()
         {
             if (_pages.Count == 0) return;
             bool folded = _side.Width < 100;
-            int width = folded ? 38 : 180;
+            int width = _side.Width - _menu.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 1;
             int room = _menu.Height - _menu.Padding.Vertical - _groups.Count * 20;
             int height = Math.Max(30, Math.Min(38, room / _pages.Count - 2));
             _menu.SuspendLayout();
-            foreach (var caption in _groups) { caption.Width = width; caption.ForeColor = folded ? Theme.Side : Color.FromArgb(146, 156, 170); }
+            foreach (var caption in _groups) { caption.Width = width; caption.ForeColor = folded ? Theme.Side : Theme.Muted; }
             foreach (var page in _pages) page.Button.Size = new Size(width, height);
             _menu.ResumeLayout();
+            var current = _pages.FirstOrDefault(p => p.Button.Current).Button;
+            if (current != null) Reveal(current);
+        }
+
+        /// <summary>Scrolls the menu no further than it takes to show the entry.</summary>
+        private void Reveal(Control entry)
+        {
+            int by = entry.Top < 0 ? entry.Top : Math.Max(0, entry.Bottom - _menu.ClientSize.Height);
+            if (by != 0) _menu.AutoScrollPosition = new Point(0, by - _menu.AutoScrollPosition.Y);
+        }
+
+        private void SizeSheet()
+        {
+            const int width = 760, height = 540;
+            // decided from the whole area, so that the scrollbars this brings cannot change the decision
+            _content.AutoScroll = _content.Width < width || _content.Height < height;
+            var room = _content.ClientSize;
+            _sheet.Bounds = new Rectangle(_content.AutoScrollPosition, _content.AutoScroll
+                ? new Size(Math.Max(width, room.Width), Math.Max(height, room.Height)) : room);
         }
 
         private void ToggleMenu()
@@ -324,9 +368,18 @@ namespace Madara.Client
         private void Open(View view)
         {
             _current = view;
-            foreach (var page in _pages) { page.Button.Current = page.View == view; page.View.Visible = page.View == view; }
+            ShowStatus("Ready");        // what the last screen said does not belong to this one
+            foreach (var page in _pages)
+            {
+                page.Button.Current = page.View == view;
+                page.View.Visible = page.View == view;
+            }
             _heading.Text = view.MenuText;
             view.Activated();
+            // focus left on another menu entry (hiding a screen puts it on the first) would scroll the menu back to it
+            var entry = _pages.First(p => p.View == view).Button;
+            if (_menu.Contains(ActiveControl)) ActiveControl = entry;
+            Reveal(entry);
             _ = RefreshShift();
         }
 
@@ -356,9 +409,36 @@ namespace Madara.Client
             catch (ApiException) { }        // shown by the offline indicator
         }
 
+        /// <summary>
+        /// The mouse wheel scrolls the menu under the pointer. Windows 8.1 sends it to the box with the cursor instead,
+        /// which must stay where it is for the scanner.
+        /// </summary>
+        bool IMessageFilter.PreFilterMessage(ref Message m)
+        {
+            const int MouseWheel = 0x20A;
+            if (m.Msg != MouseWheel || ActiveForm != this || !_side.ClientRectangle.Contains(_side.PointToClient(MousePosition))) return false;
+            ScrollMenu((short)((long)m.WParam >> 16));
+            return true;
+        }
+
+        internal void ScrollMenu(int wheel)
+            => _menu.AutoScrollPosition = new Point(0, Math.Max(0, -_menu.AutoScrollPosition.Y - wheel * 96 / 120));
+
+        /// <summary>The F-key in a button's badge presses it, where the screen has no handling of its own for that key.</summary>
+        private static bool Press(Control root, string key)
+        {
+            foreach (Control c in root.Controls)
+            {
+                if (c is FlatButton b && b.Key == key && b.CanSelect) { b.PerformClick(); return true; }
+                if (Press(c, key)) return true;
+            }
+            return false;
+        }
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (_current != null && _current.HandleKey(keyData)) return true;
+            if (_current != null && keyData >= Keys.F1 && keyData <= Keys.F12 && Press(_current, keyData.ToString())) return true;
             return base.ProcessCmdKey(ref msg, keyData);
         }
     }

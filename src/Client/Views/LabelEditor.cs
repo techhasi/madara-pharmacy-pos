@@ -24,6 +24,10 @@ namespace Madara.Client.Views
         private readonly PictureBox _preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
         private LabelSettings _settings = new LabelSettings();
         private bool _filling;
+        private Panel _bottom;
+
+        /// <summary>The pop-up gives the preview less, so that every box is in view.</summary>
+        internal int PreviewHeight { set => _bottom.Height = value; }
 
         private static TextBox Input() => new TextBox { Font = Theme.Input };
         private static ComboBox Choice(ComboBoxStyle style) => new ComboBox { DropDownStyle = style, FlatStyle = FlatStyle.Flat, Font = Theme.Input };
@@ -87,7 +91,7 @@ namespace Madara.Client.Views
             side.Controls.Add(Warning);
             side.Controls.Add(new FieldPanel("Label size on this PC", Size_, 172) { Dock = DockStyle.Top });
             side.Controls.Add(PrintButton);
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 176, Padding = new Padding(4, 8, 4, 4) };
+            var bottom = _bottom = new Panel { Dock = DockStyle.Bottom, Height = 176, Padding = new Padding(4, 8, 4, 4) };
             var paper = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Page, Padding = new Padding(8) };
             paper.Controls.Add(_preview);
             bottom.Controls.Add(paper);
@@ -211,12 +215,13 @@ namespace Madara.Client.Views
             Font = Theme.Body;
             BackColor = Theme.Card;
             ForeColor = Theme.Ink;
-            ClientSize = new Size(530, 660);
+            ClientSize = new Size(780, 660);      // wide enough that no box starts below the fold
             MinimumSize = new Size(546, 560);
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
             Padding = new Padding(10);
+            Editor.PreviewHeight = 128;
             Controls.Add(Editor);
         }
 

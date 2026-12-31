@@ -47,6 +47,8 @@ namespace Madara.Client.Views
             Items = Make.Grid("Name:200", "Pack:80", "Code:70", "Generic:125", "Price:80:r", "Stock:60:r", "Rack:55", "Expiry:115");
             Cart = Make.Grid("Code:80", "Description:220", "Batch:70", "Expiry:115", "Qty:85", "Price:85:r", "Amount:100:r");
             Theme.DisableSort(Cart);
+            ColumnFit.Keep(Items, 0, 220, "Code", "Generic", "Rack", "Pack");
+            ColumnFit.Keep(Cart, 1, 220, "Expiry", "Price");
             Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
 
             // top: the single entry line
@@ -106,7 +108,9 @@ namespace Madara.Client.Views
             _count.Font = Theme.Small;
             var actions = Make.Row(DockStyle.Top, Theme.KeyHint(Make.Button("Remove", RemoveSelected), "Del"), Theme.KeyHint(Make.Button("New sale", Clear), "Esc"));
             if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Theme.KeyHint(Make.Button("Return", () => Go("Returns")), "F9"));
-            var left = new Panel { Dock = DockStyle.Left, Width = 370 };
+            // all the actions on one row: Return must not wrap under the others, out of sight
+            actions.WrapContents = false;
+            var left = new Panel { Dock = DockStyle.Left, Width = Math.Max(370, actions.Controls.Cast<Control>().Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + 4) };
             var about = Make.Row(DockStyle.Top, _count, _info);
             about.Padding = new Padding(0);
             _count.Margin = new Padding(4, 2, 2, 0);
@@ -127,7 +131,7 @@ namespace Madara.Client.Views
             Controls.Add(bottom);
             Controls.Add(new Label
             {
-                Name = "keys", Dock = DockStyle.Bottom, Height = 20, Font = new Font("Segoe UI", 8f), ForeColor = Theme.Muted,
+                Name = "keys", Dock = DockStyle.Bottom, Height = 20, Font = Theme.Px("Segoe UI", 8f), ForeColor = Theme.Muted,
                 TextAlign = ContentAlignment.BottomCenter, AutoEllipsis = true, UseMnemonic = false,
                 Text = "F2 Add · F3 Search · F4 Alternatives · F5 Save · F6 Hold · F7 Held · F8 Batch · " +
                        (api.Is("assistant", "cashier", "owner") ? "F9 Return · " : "") +
@@ -199,6 +203,7 @@ namespace Madara.Client.Views
                 if (item.AvailableQty == 0) row.ForeColor = Theme.Muted;
             }
             Theme.ResetSort(Items);      // Enter adds the first row, which must be the best match
+            ColumnFit.Fit(Items);
             if (Items.Items.Count > 0) Items.Items[0].Selected = true;
         }
 
@@ -313,6 +318,7 @@ namespace Madara.Client.Views
         {
             Cart.Items.Clear();
             foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
+            ColumnFit.Fit(Cart);
             _count.Text = "Number of items: " + Lines.Count;
             if (Lines.Count == 0) ShowExpiry(null);
             Total.Text = (Wholesale ? "Wholesale Rs " : "Total Rs ") + Money.Format(Lines.Sum(l => l.Price * l.Qty));

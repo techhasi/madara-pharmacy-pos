@@ -40,7 +40,7 @@ namespace Madara.Client.Views
             form.Controls.Add(Make.Field("Patient name", Patient));
             form.Controls.Add(Make.Field("Doctor (optional)", Doctor));
             form.Controls.Add(Theme.KeyHint(Make.Button("Make claim and print", () => Run(MakeClaim), Theme.Accent), "F5"));
-            if (api.Is("owner")) form.Controls.Add(Make.Button("Insurers...", () => Run(ManageInsurers)));
+            if (api.Is("owner")) form.Controls.Add(Theme.KeyHint(Make.Button("Insurers...", () => Run(ManageInsurers)), "F8"));
             form.Controls.Add(Note);
             var left = new CardPanel { Dock = DockStyle.Left, Width = 310, Padding = new Padding(10) };
             left.Controls.Add(form);
@@ -50,8 +50,10 @@ namespace Madara.Client.Views
             bill.Controls.Add(Found);
             var saved = new CardPanel { Dock = DockStyle.Bottom, Height = 220, Padding = new Padding(8) };
             saved.Controls.Add(Claims);
-            saved.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Saved claims", true), Search,
-                Make.Button("Search", () => Run(LoadClaims)), Theme.KeyHint(Make.Button("Reprint", () => Run(Reprint)), "Enter")));
+            saved.Controls.Add(Make.Row(DockStyle.Top, Search,
+                Theme.KeyHint(Make.Button("Search", () => Run(LoadClaims)), "F3"), Theme.KeyHint(Make.Button("Reprint", () => Run(Reprint)), "Enter")));
+            // the heading on its own line, so the search and its buttons stay together
+            saved.Controls.Add(new Label { Text = "Saved claims", Dock = DockStyle.Top, Height = 28, Font = Theme.Heading });
             saved.Controls.Add(ClaimsNote);
             var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 0, 0) };
             right.Controls.Add(bill);
@@ -60,7 +62,10 @@ namespace Madara.Client.Views
             Controls.Add(right);
             Controls.Add(left);
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice no", BillNo), Theme.KeyHint(Make.Button("Find bill", () => Run(FindBill), Theme.Accent), "Enter")));
-            foreach (var list in new[] { Lines, Claims }) Theme.KeepColumnsFitted(list);
+            Theme.KeepColumnsFitted(Lines);
+            ColumnFit.Keep(Claims, 4, 110, "Copies", "Date", "Insurer");
+            // the saved claims get their share of the height, however low the window
+            SizeChanged += (s, e) => saved.Height = Math.Max(220, Height * 45 / 100);
             Claims.ItemActivate += (s, e) => Run(Reprint);
             ShowBill(null);
         }
@@ -98,7 +103,7 @@ namespace Madara.Client.Views
             foreach (var c in r.Claims)
                 Claims.Add(c, c.ClaimNo, ShortDate(c.CreatedAt), c.BillNo, c.Insurer, c.PatientName, Money.Format(c.NetCents), c.PrintCount);
             Theme.ApplySort(Claims);
-            Theme.FitColumns(Claims);
+            ColumnFit.Fit(Claims);
             ClaimsNote.Text = r.Claims.Count > 0 ? "" : Search.Text.Trim() == "" ? "No claim bills made yet." : "No claim matches that number.";
         }
 

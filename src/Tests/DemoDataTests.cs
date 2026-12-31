@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using Madara.Service;
@@ -73,12 +75,83 @@ namespace Madara.Tests
             }
         }
 
-        private int RunSeeder(string dir)
+        private int RunSeeder(string dir, int days = 1)
         {
             var was = Environment.GetEnvironmentVariable("MADARA_DATA");
             Environment.SetEnvironmentVariable("MADARA_DATA", dir);
-            try { return DemoData.Run(new[] { "--seed-demo", "--days", "1" }); }
+            try { return DemoData.Run(new[] { "--seed-demo", "--days", days.ToString() }); }
             finally { Environment.SetEnvironmentVariable("MADARA_DATA", was); }
+        }
+
+        [Fact]
+        public void The_demo_has_something_to_try_in_every_release_2_and_3_feature()
+        {
+            Assert.Equal(0, RunSeeder(_dir, 90));
+            using (var host = new ServiceHost())
+            {
+                var owner = Start(host);
+                JObject Get(string path)
+                {
+                    var r = owner.Get(path);
+                    Assert.True(r.Status == 200, $"GET {path} -> {r.Status} {r.Body}");
+                    return r.Body;
+                }
+                JArray List(string path, string key)
+                {
+                    var list = (JArray)Get(path)[key];
+                    Assert.True(list.Count > 0, $"{path}: {key} is empty");
+                    return list;
+                }
+                void Has(IEnumerable<JToken> rows, string field, params string[] values)
+                {
+                    foreach (var value in values)
+                        Assert.True(rows.Any(r => (string)r[field] == value), $"no {field} = {value}");
+                }
+
+                var customers = List("customers/search?all=true", "customers");
+                Assert.All(customers, c => Assert.True((bool)c["consent_history"]));
+                Assert.Contains(customers, c => (long)c["balance_cents"] > 0);
+                Assert.Contains(customers, c => (long)c["points"] > 0);
+                var entries = customers.SelectMany(c => (JArray)Get($"customers/{c["id"]}/statement")["entries"]).ToList();
+                Has(entries, "details", "Payment (cash)", "Payment (cheque)");
+                using (var conn = Db.Open())
+                {
+                    Assert.Equal(1, conn.Long("SELECT COUNT(*) FROM loyalty_ledger WHERE type='redeem'"));
+                    Assert.True(conn.Long("SELECT COUNT(*) FROM item_prices WHERE change_reason='bulk'") > 0, "no price change");
+                }
+
+                Has(List("purchase-orders?status=all", "orders"), "status", "draft", "sent", "part_received");
+                List("reorder-suggestions", "items");
+
+                var cheques = List("cheques", "cheques");
+                Has(cheques, "direction", "given", "received");
+                Has(cheques, "status", "pending", "deposited", "bounced");
+                List("bank-accounts", "accounts");
+                List("bank-deposits", "deposits");
+
+                var count = List("stock-counts", "counts").Single(c => (string)c["status"] == "open");
+                List($"stock-counts/{count["id"]}", "lines");
+
+                var attendance = List($"attendance?from={TestService.Date(-13)}&to={TestService.Date(0)}", "records");
+                Assert.Equal(DemoData.Users.Length, attendance.Select(a => (int)a["user_id"]).Distinct().Count());
+                Assert.Equal(14, attendance.Select(a => (string)a["work_date"]).Distinct().Count());
+
+                var targets = Get("targets");
+                Assert.True((long)targets["shop_cents"] > 0);
+                Assert.Contains(targets["staff"], s => (long)s["target_cents"] > 0 && (int)s["rate_bps"] > 0);
+                Assert.Contains(Get("commission")["staff"], s => (long)s["commission_cents"] > 0);
+
+                Has(List("messages", "messages"), "status", "queued");
+                Assert.Null((string)Get("messages")["provider"]);
+                List("insurers", "insurers");
+                List("claims", "claims");
+                Assert.Contains(List("reports/non-moving", "items"), i => ((string)i["code"]).StartsWith("SLOW"));
+                List("stock-adjustments", "adjustments");
+
+                var bands = List("reports/expiring-batches?within_days=365", "bands");
+                Assert.All(bands, b => Assert.True((int)b["count"] > 0, "nothing expires within " + b["days"] + " days"));
+                Assert.True((int)Get("reports/dashboard")["expired_count"] > 0);
+            }
         }
 
         [Fact]

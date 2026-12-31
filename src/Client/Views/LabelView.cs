@@ -16,6 +16,7 @@ namespace Madara.Client.Views
         internal readonly LabelEditor Editor = new LabelEditor { Dock = DockStyle.Fill };
         private readonly Timer _debounce = new Timer { Interval = 250 };
         private int _searchNo;
+        private readonly Label _none = EmptyNote.Make("Type a name above.");
 
         public LabelView(Api api) : base(api)
         {
@@ -23,6 +24,7 @@ namespace Madara.Client.Views
             Items = Make.Grid("Medicine:220");
 
             var left = new Panel { Dock = DockStyle.Left, Width = 230 };
+            Items.Controls.Add(_none);
             left.Controls.Add(Make.Fill(Items));
             left.Controls.Add(Make.Row(DockStyle.Top, Make.Field("Search medicine", Search, 220)));
             var card = new CardPanel { Dock = DockStyle.Fill };
@@ -62,12 +64,14 @@ namespace Madara.Client.Views
             _debounce.Stop();
             int no = ++_searchNo;
             string q = Search.Text.Trim();
-            if (q.Length == 0) { Items.Items.Clear(); return; }
+            if (q.Length == 0) { Items.Items.Clear(); _none.Text = "Type a name above."; _none.Visible = true; return; }
             var found = await Api.Get<ItemSearchResponse>("items/search?limit=50&q=" + Uri.EscapeDataString(q));
             if (no != _searchNo) return;        // a newer search has overtaken this one
             Items.Items.Clear();
             foreach (var item in found.Items) Items.Add(item, item.Name);
             Theme.ApplySort(Items);
+            _none.Text = "No medicine matches.";
+            _none.Visible = Items.Items.Count == 0;
         }
     }
 }

@@ -42,7 +42,7 @@ namespace Madara.Client.Views
             Status.Items.AddRange(Statuses);
             Status.SelectedIndex = 0;
             DueOnly = new CheckBox { Text = "Only due in the next", AutoSize = true, Margin = new Padding(8, 12, 2, 4) };
-            DueDays = new NumericUpDown { Minimum = 0, Maximum = 365, Value = 7, Width = 60, Margin = new Padding(2, 9, 2, 4), Font = new Font("Segoe UI", 11f) };
+            DueDays = new NumericUpDown { Minimum = 0, Maximum = 365, Value = 7, Width = 60, Margin = new Padding(2, 9, 2, 4), Font = Theme.Px("Segoe UI", 11f) };
             Direction.SelectionChangeCommitted += (s, e) => Reload();
             Status.SelectionChangeCommitted += (s, e) => Reload();
             DueOnly.CheckedChanged += (s, e) => Reload();
@@ -52,6 +52,9 @@ namespace Madara.Client.Views
             Cheques.MultiSelect = true;
             Accounts = Make.Grid("Bank:170", "Branch:130", "Account name:200", "Account no:130", "Deposited, Rs:120:r");
             Deposits = Make.Grid("Account:200", "Date:96", "Type:70", "Amount, Rs:110:r", "Cheques:70:r", "Slip no:90", "Note:160", "By:90");
+            ColumnFit.Keep(Cheques, 0, 200, "Details", "Bank", "Type", "Cheque no");
+            ColumnFit.Keep(Accounts, 0, 170, "Branch");
+            ColumnFit.Keep(Deposits, 0, 200, "By", "Note", "Type", "Slip no");
             Summary = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
             Button Key(string text, string key, Func<Task> action, Color? back = null)
@@ -79,7 +82,6 @@ namespace Madara.Client.Views
         {
             var page = new Panel { Dock = DockStyle.Fill, Visible = tab == "" };
             page.Controls.Add(Make.Fill(list));
-            Theme.KeepColumnsFitted(list);
             _pages[tab] = page;
             Controls.Add(page);
             return page;
@@ -187,7 +189,7 @@ namespace Madara.Client.Views
             rows();
             Theme.ApplySort(list);
             list.EndUpdate();
-            Theme.FitColumns(list);
+            ColumnFit.Fit(list);
         }
 
         private List<ChequeDto> Chosen => Cheques.SelectedItems.Cast<ListViewItem>().Select(i => (ChequeDto)i.Tag).ToList();

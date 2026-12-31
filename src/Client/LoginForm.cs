@@ -21,11 +21,12 @@ namespace Madara.Client
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(460, 590);
+            AutoScaleMode = AutoScaleMode.None;       // laid out in pixels, with pixel fonts (Theme.Px)
+            ClientSize = new Size(460, 536);          // fits 1366x768 even where Windows scales it by 125%
             Icon = Brand.AppIcon;
 
-            var logo = new PictureBox { Location = new Point(170, 14), Size = new Size(120, 120), Image = Brand.Rounded(120), AccessibleName = "Madara Pharmacy logo" };
-            var card = new CardPanel { Location = new Point(40, 144), Size = new Size(380, 432) };
+            var logo = new PictureBox { Location = new Point(190, 8), Size = new Size(80, 80), Image = Brand.Rounded(80), AccessibleName = "Madara Pharmacy logo" };
+            var card = new CardPanel { Location = new Point(40, 96), Size = new Size(380, 432) };
             var form = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(20, 10, 0, 0) };
 
             form.Controls.Add(new Label { Text = "Madara Pharmacy", AutoSize = true, Font = Theme.PageTitle, Margin = new Padding(0) });

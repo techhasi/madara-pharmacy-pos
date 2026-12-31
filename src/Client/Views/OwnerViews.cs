@@ -85,8 +85,8 @@ namespace Madara.Client.Views
         {
             ("Sales rules", "slip_expiry_minutes", "Minutes an unpaid slip holds stock"),
             ("Sales rules", "quote_valid_days", "Days a quotation stays valid"),
-            ("Sales rules", "max_discount_pct_bps", "Discount without owner approval (500 = 5%)"),
-            ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes (1 = yes)"),
+            ("Sales rules", "max_discount_pct_bps", "Discount allowed without owner approval (%)"),
+            ("Sales rules", "assistant_can_create_credit_notes", "Assistants may make credit notes"),
             ("Sales rules", "card_companies", "Card companies (one per line)"),
             ("Stock", "expiry_alert_days", "Warn this many days before expiry"),
             ("Stock", "expiry_alert_bands", "Expiry screen bands in days (e.g. 30,60,90)"),
@@ -114,16 +114,39 @@ namespace Madara.Client.Views
             ("Sales rules", "owner_phone", "Owner's mobile for the closing message (blank = none)"),
             ("Stock", "non_moving_days", "Days without a sale before an item is non-moving"),
             // WP-D
-            ("Phone", "phone_access_enabled", "Phone pages on the shop network (1 = on, 0 = off)"),
+            ("Phone", "phone_access_enabled", "Phone pages on the shop network"),
             // WP-A
-            ("Customers", "loyalty_cents_per_point", "Cents spent to earn 1 point (0 = off)"),
-            ("Customers", "loyalty_point_value_cents", "Value of 1 point, in cents"),
-            ("Customers", "receipt_show_customer", "Customer name on the receipt (1 = yes)"),
+            ("Customers", "loyalty_cents_per_point", "Rupees spent to earn 1 point (0 = off)"),
+            ("Customers", "loyalty_point_value_cents", "Value of 1 point (Rs)"),
+            ("Customers", "receipt_show_customer", "Customer name on the receipt"),
         };
         private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
 
         /// <summary>The current section's settings; its selected row is what Change edits.</summary>
         internal readonly ListView Settings;
+        // stored in basis points, cents and 1/0; typed as a percentage, rupees and a tick
+        private static bool IsPercent(string key) => key == "max_discount_pct_bps";
+        private static bool IsMoney(string key) => key == "loyalty_cents_per_point" || key == "loyalty_point_value_cents";
+        private static bool IsTick(string key)
+            => key == "assistant_can_create_credit_notes" || key == "phone_access_enabled" || key == "receipt_show_customer";
+
+        /// <summary>A stored value as the owner reads it.</summary>
+        private static string Shown(string key, string stored)
+        {
+            if (!(IsPercent(key) || IsMoney(key)) || !long.TryParse(stored, NumberStyles.None, CultureInfo.InvariantCulture, out long n)) return stored;
+            return (n / 100m).ToString(IsPercent(key) || n % 100 == 0 ? "0.##" : "0.00", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>What was typed as it is stored; false for a percentage or amount that cannot be.</summary>
+        private static bool TryStored(string key, string typed, out string stored)
+        {
+            stored = typed;
+            if (!(IsPercent(key) || IsMoney(key))) return true;
+            // hundredths as a whole number: cents of a rupee, or basis points of a percent
+            if (!Money.TryParse(IsPercent(key) ? typed.Trim().TrimEnd('%') : typed, out long n) || IsPercent(key) && n > 10000) return false;
+            stored = n.ToString(CultureInfo.InvariantCulture);
+            return true;
+        }
         internal readonly List<FlatButton> Sections = new List<FlatButton>();
         /// <summary>The form's inputs by setting key. Unsaved typing is kept while moving between sections.</summary>
         internal readonly Dictionary<string, TextBox> Inputs = new Dictionary<string, TextBox>();
@@ -167,7 +190,7 @@ namespace Madara.Client.Views
 
             var save = Make.Button("Save", () => Run(Save), Color.DarkGreen);
             save.AutoSize = false;
-            save.Dock = DockStyle.Right;
+            save.Dock = DockStyle.Left;        // where the other screens have it
             save.Width = 130;
             var bar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(0, 0, 0, 8) };
             bar.Controls.Add(save);
@@ -185,10 +208,11 @@ namespace Madara.Client.Views
         {
             var r = await Api.Get<JObject>("settings");
             _all = r["settings"];
-            foreach (var old in Inputs.Values) old.Parent?.Parent?.Dispose();
+            foreach (var old in _fields.Values) old.Dispose();
+            _fields.Clear();
             Inputs.Clear();
             foreach (var s in _all)
-                Inputs[(string)s["key"]] = new TextBox { Multiline = IsList((string)s["key"]), Text = (string)s["value"], Font = Theme.Input };
+                Inputs[(string)s["key"]] = new TextBox { Multiline = IsList((string)s["key"]), Text = Shown((string)s["key"], (string)s["value"]), Font = Theme.Input };
             ShowSection();
         }
 
@@ -292,9 +316,20 @@ namespace Madara.Client.Views
             var picked = Printers.FirstOrDefault(p => p.Checked);
             if (picked != null && ((string)picked.Tag != _shownPrinter || !File.Exists(PrinterChoice.FilePath))) SavePrinter();
             var changed = (_all ?? new JArray()).Select(s => (Key: (string)s["key"], Old: (string)s["value"]))
-                                                .Where(s => Inputs[s.Key].Text != s.Old).ToList();
+                                                .Where(s => Inputs[s.Key].Text != Shown(s.Key, s.Old)).ToList();
+            var values = new List<(string Key, string Value)>();
+            foreach (var s in changed)
+            {
+                if (!TryStored(s.Key, Inputs[s.Key].Text, out string value))
+                {
+                    Ui.Error(LabelOf(s.Key) + ": enter " + (IsPercent(s.Key) ? "a percentage from 0 to 100" : "an amount in rupees")
+                             + ", with at most 2 decimals.");
+                    return;
+                }
+                values.Add((s.Key, value));
+            }
             // one at a time: a refused value stops here with the typing still on screen
-            foreach (var s in changed) await Put(s.Key, Inputs[s.Key].Text);
+            foreach (var s in values) await Put(s.Key, s.Value);
             if (changed.Count > 0) await LoadData();
             Say("Settings saved.");
         }

@@ -33,7 +33,7 @@ namespace Madara.Client.Views
             Summary = Make.Label("");
 
             var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To),
-                Make.Button("Show", () => Run(LoadData), Theme.Accent), Theme.KeyHint(Make.Button("Clock out", () => Run(ClockOut)), "F5"));
+                Theme.KeyHint(Make.Button("Show", () => Run(LoadData), Theme.Accent), "F3"), Theme.KeyHint(Make.Button("Clock out", () => Run(ClockOut)), "F5"));
             if (api.Is("owner")) top.Controls.Add(Theme.KeyHint(Make.Button("Correct record", () => Run(Correct)), "Enter"));
 
             _records = Make.Fill(Records);

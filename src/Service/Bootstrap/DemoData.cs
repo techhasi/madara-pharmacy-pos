@@ -65,10 +65,15 @@ namespace Madara.Service
                     File.WriteAllText(Path.Combine(dir, Marker), "This folder holds sample data. The demo PINs are public: never use it for the shop.");
                 }
                 Console.WriteLine(Seed(dir, days));
+                Console.WriteLine("Adding customers, purchase orders, cheques and the other sample records ...");
+                DemoExtras.Add(dir);
             }
             catch (InvalidOperationException ex)
             {
                 Console.WriteLine(ex.Message);
+                // the trading data commits as one, the records added after it do not
+                if (ex.Message.StartsWith("sample data:", StringComparison.Ordinal))
+                    Console.WriteLine("The sample data is incomplete: start again with a new, empty data folder.");
                 return 1;
             }
             Console.WriteLine($"Done in {clock.Elapsed.TotalSeconds:0.0} s.");

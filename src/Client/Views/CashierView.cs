@@ -65,6 +65,7 @@ namespace Madara.Client.Views
             Method.SelectedIndex = 0;
             Waiting = Make.Grid("Slip no:88", "Rs:72:r");
             Waiting.ShowItemToolTips = true;
+            Theme.KeepColumnsFitted(Waiting);     // the figure in full, the number takes the rest
             CardLast4 = Make.Box(50);
             CardLast4.MaxLength = 4;           // never the full card number
             Reference = Make.Box(110);
@@ -173,11 +174,11 @@ namespace Madara.Client.Views
             foreach (var part in new Control[] { top, more, summary, discount, other, pad }) _middle.Controls.Add(part, 0, line++);
 
             // ── left: the bill to pay, those waiting, and the shift ──
-            var find = Columns(50, 50);
+            var find = Columns(42, 58);
             find.Dock = DockStyle.Top;
             find.Height = 44;
-            find.Controls.Add(Stretch(Make.Button("Payment", () => Run(LoadSlip), Color.SteelBlue)), 0, 0);
-            find.Controls.Add(Stretch(Make.Button("Refresh F3", () => Run(RefreshWaiting))), 1, 0);
+            find.Controls.Add(Stretch(Make.Button("Load slip", () => Run(LoadSlip), Color.SteelBlue)), 0, 0);
+            find.Controls.Add(Stretch(Theme.KeyHint(Make.Button("Refresh", () => Run(RefreshWaiting)), "F3")), 1, 0);
 
             var menu = new ContextMenuStrip { Font = Theme.Body };
             menu.Items.Add("Opening", null, (s, e) => Run(OpenShift));
@@ -203,7 +204,7 @@ namespace Madara.Client.Views
             lookup.Controls.Add(Stretch(Make.Button("Bill inquiry", () => Run(() => BillActions.Inquiry(Api)))), 0, 0);
             if (api.Is("owner")) lookup.Controls.Add(Stretch(Make.Button("Cancel bill", () => Run(CancelBill), Color.Firebrick)), 1, 0);
 
-            var left = new CardPanel { Dock = DockStyle.Left, Width = 190 };
+            var left = new CardPanel { Dock = DockStyle.Left, Width = 208 };
             var no = Make.Field("Bill no  F2", SlipNo);
             no.Dock = DockStyle.Top;
             left.Controls.Add(Waiting);
@@ -229,11 +230,11 @@ namespace Madara.Client.Views
                 _preview.Visible = !table;
                 swap.Text = table ? "Receipt view" : "Batch / expiry";
             };
-            var save = Make.Button("Save bill   F5", () => Run(Pay), Color.DarkGreen);
+            var save = Theme.KeyHint(Make.Button("Save bill", () => Run(Pay), Color.DarkGreen), "F5");
             save.AutoSize = false;
             save.Dock = DockStyle.Bottom;
             save.Height = 46;
-            var clear = Make.Button("Clear  Esc", Clear);
+            var clear = Theme.KeyHint(Make.Button("Clear", Clear), "Esc");
             clear.AutoSize = false;
             clear.Dock = DockStyle.Bottom;
             clear.Height = 36;
@@ -279,7 +280,7 @@ namespace Madara.Client.Views
         private static Label Figure(Color colour)
         {
             var label = new Label { Dock = DockStyle.Fill, ForeColor = colour, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
-            Theme.Fit(label, Theme.Heading, new Font("Segoe UI Semibold", 12f), Theme.Strong, new Font("Segoe UI Semibold", 8.5f));
+            Theme.Fit(label, Theme.Heading, Theme.Px("Segoe UI Semibold", 12f), Theme.Strong, Theme.Px("Segoe UI Semibold", 8.5f));
             return label;
         }
 
@@ -442,6 +443,7 @@ namespace Madara.Client.Views
                 Waiting.Add((string)s["slip_no"], (string)s["slip_no"], Money.Format((long)s["total_cents"]))
                        .ToolTipText = $"{s["created_by"]}, {Fmt.Time((string)s["created_at"])}";
             Theme.ApplySort(Waiting);
+            Theme.FitColumns(Waiting);
         }
 
         private static readonly long[] Notes = { 500000, 200000, 100000, 50000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25 };

@@ -19,24 +19,32 @@ namespace Madara.Client
         public static readonly Color Card = Color.White;
         public static readonly Color Line = Color.FromArgb(230, 234, 238);
         public static readonly Color Ink = Color.FromArgb(23, 32, 42);
-        public static readonly Color Muted = Color.FromArgb(105, 117, 132);
-        public static readonly Color Accent = Color.FromArgb(18, 181, 191);
-        /// <summary>The accent for text on white or soft teal, where the bright one is too pale to read.</summary>
+        public static readonly Color Muted = Color.FromArgb(88, 99, 113);
+        /// <summary>The brand teal, deep enough that white words on it (main buttons) read at 4.5:1 or better.</summary>
+        public static readonly Color Accent = Color.FromArgb(7, 122, 132);
+        /// <summary>The accent for text on white or soft teal.</summary>
         public static readonly Color AccentDark = Color.FromArgb(7, 122, 132);
         public static readonly Color AccentSoft = Color.FromArgb(224, 247, 248);
         public static readonly Color Danger = Color.FromArgb(196, 53, 53);
         public static readonly Color Good = Color.FromArgb(21, 128, 61);
-        public static readonly Color Warning = Color.FromArgb(194, 101, 0);
+        public static readonly Color Warning = Color.FromArgb(166, 86, 0);
         public static readonly Color Side = Color.White;
         public static readonly Color SideText = Color.FromArgb(62, 72, 86);
 
-        public static readonly Font Body = new Font("Segoe UI", 10f);
-        public static readonly Font Small = new Font("Segoe UI", 9f);
-        public static readonly Font Strong = new Font("Segoe UI Semibold", 10f);
-        public static readonly Font Input = new Font("Segoe UI", 11f);
-        public static readonly Font Heading = new Font("Segoe UI Semibold", 14f);
-        public static readonly Font PageTitle = new Font("Segoe UI Semibold", 18f);
-        public static readonly Font Figure = new Font("Segoe UI Semibold", 24f);
+        public static readonly Font Body = Px("Segoe UI", 10f);
+        public static readonly Font Small = Px("Segoe UI", 9f);
+        public static readonly Font Strong = Px("Segoe UI Semibold", 10f);
+        public static readonly Font Input = Px("Segoe UI", 11f);
+        public static readonly Font Heading = Px("Segoe UI Semibold", 14f);
+        public static readonly Font PageTitle = Px("Segoe UI Semibold", 18f);
+        public static readonly Font Figure = Px("Segoe UI Semibold", 24f);
+
+        /// <summary>
+        /// A screen font of the size <paramref name="points"/> has at 96 DPI, fixed in pixels. Every screen is laid out in
+        /// pixels, so words must not grow by themselves on a PC set to 125%. Not for printing.
+        /// </summary>
+        public static Font Px(string family, float points, FontStyle style = FontStyle.Regular)
+            => new Font(family, points * 96f / 72f, style, GraphicsUnit.Pixel);
 
         public static GraphicsPath Round(Rectangle r, int radius)
         {
@@ -432,7 +440,7 @@ namespace Madara.Client
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public NavIcon Icon { get; set; }
 
-        private static readonly Font KeyFont = new Font("Segoe UI", 8f);
+        private static readonly Font KeyFont = Theme.Px("Segoe UI", 8f);
         private string _key;
 
         /// <summary>The keyboard shortcut shown in a badge; set it with <see cref="Theme.KeyHint"/>.</summary>
@@ -529,7 +537,7 @@ namespace Madara.Client
                 bool solid = Enabled && (Kind == ButtonKind.Primary || Kind == ButtonKind.Danger);
                 var badge = new Rectangle(Width - BadgeWidth - 5, (Height - 18) / 2, BadgeWidth, 18);
                 using (var path = Theme.Round(badge, 4))
-                using (var brush = new SolidBrush(solid ? Color.FromArgb(55, 255, 255, 255) : !Enabled || back == Theme.Page || back == Theme.AccentSoft ? Theme.Card : Theme.Page))
+                using (var brush = new SolidBrush(solid ? Color.FromArgb(60, 0, 0, 0) : !Enabled || back == Theme.Page || back == Theme.AccentSoft ? Theme.Card : Theme.Page))
                     g.FillPath(brush, path);
                 TextRenderer.DrawText(g, _key, KeyFont, badge, solid ? Color.White : Theme.Muted,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);

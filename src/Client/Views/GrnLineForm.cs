@@ -271,7 +271,7 @@ namespace Madara.Client.Views
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
             var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(24) };
-            Heading = new Label { Text = $"Write GRN {grn} on the invoice", AutoSize = true, Font = new Font("Segoe UI", 24f, FontStyle.Bold), Margin = new Padding(3, 3, 3, 12) };
+            Heading = new Label { Text = $"Write GRN {grn} on the invoice", AutoSize = true, Font = Theme.Px("Segoe UI", 24f, FontStyle.Bold), Margin = new Padding(3, 3, 3, 12) };
             Details = new Label { Text = details, AutoSize = true, MaximumSize = new Size(520, 0), Margin = new Padding(6, 3, 3, 16) };
             var close = Theme.KeyHint(Make.Button("Close", Close, Theme.Accent), "Esc");
             var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };

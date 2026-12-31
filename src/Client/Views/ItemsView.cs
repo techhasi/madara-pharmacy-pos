@@ -31,6 +31,17 @@ namespace Madara.Client.Views
             if (_cost) columns.Insert(4, "Cost:80:r");
             List = Make.Grid(columns.ToArray());
             Theme.StockList(List);
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
+            ColumnFit.Keep(List, 1, 220, "Damaged", "Min", "Rack", "Sellable", "Cost", "State");
             Search = Make.Box(200, () => Reload());
             Range = Make.Label("");
             Filters = new FilterBar(Reload, ("", "All"), ("low", "Low stock"), ("out", "Out of stock"), ("expiring", "Expiring"), ("expired", "Expired"));
@@ -42,7 +53,7 @@ namespace Madara.Client.Views
             var top = Make.Row(DockStyle.Top, Make.Field("Search", Search, 260));
             if (api.CanManageStock)
             {
-                top.Controls.Add(Make.Button("Add item", () => Run(Add), Theme.Accent));
+                top.Controls.Add(Make.Button("New item", () => Run(Add), Theme.Accent));
                 top.Controls.Add(Make.Button("Edit", () => Run(Edit)));
             }
             top.Controls.Add(Theme.KeyHint(Make.Button("Batches", () => Run(Batches)), "Enter"));     // Enter on the list
@@ -111,6 +122,7 @@ namespace Madara.Client.Views
                     : state == "Low" ? Theme.TintViolet : state == "Out" ? Theme.TintGrey : Color.Empty;
             }
             Theme.ApplySort(List);
+            ColumnFit.Fit(List);
             Range.Text = _total == 0 ? "No items" : $"{_offset + 1}-{_offset + r.Items.Count} of {_total}";
             _previous.Enabled = _offset > 0;
             _next.Enabled = _offset + r.Items.Count < _total;

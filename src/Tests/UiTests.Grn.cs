@@ -330,7 +330,7 @@ namespace Madara.Tests
             var items = new ItemsView(preparer);
             var f = Host(items);
             await items.LoadData();
-            Assert.DoesNotContain(Find<Button>(items), b => b.Text == "Add item" || b.Text == "Edit");
+            Assert.DoesNotContain(Find<Button>(items), b => b.Text == "New item" || b.Text == "Edit");
             Shot(f, "66-items-unchosen");
             Assert.DoesNotContain(MainForm.ViewsFor(preparer), v => v is GrnView);
 

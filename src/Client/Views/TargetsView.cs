@@ -12,7 +12,7 @@ namespace Madara.Client.Views
     public class TargetsView : View
     {
         public override string Title => "Targets";
-        public override string MenuText => "Targets and commission";
+        public override string MenuText => "Targets";
 
         internal readonly TextBox Month;
         internal readonly ListView Staff;
@@ -32,11 +32,11 @@ namespace Madara.Client.Views
             var card = Make.Fill(Staff);
             Controls.Add(card);
             Controls.Add(Make.Row(DockStyle.Top, Shop));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Month (yyyy-MM)", Month, 150), Make.Button("Show", () => Run(LoadData), Theme.Accent),
-                Make.Button("Shop target", () => Run(SetShopTarget)), Theme.KeyHint(Make.Button("Staff target", () => Run(SetStaffTarget)), "Enter"),
-                Make.Button("Commission rate", () => Run(SetRate))));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Month (yyyy-MM)", Month, 150), Theme.KeyHint(Make.Button("Show", () => Run(LoadData), Theme.Accent), "F5"),
+                Theme.KeyHint(Make.Button("Shop target", () => Run(SetShopTarget)), "F2"), Theme.KeyHint(Make.Button("Staff target", () => Run(SetStaffTarget)), "Enter"),
+                Theme.KeyHint(Make.Button("Commission rate", () => Run(SetRate)), "F4")));
             Controls.Add(Make.Row(DockStyle.Bottom, Note));
-            Theme.KeepColumnsFitted(Staff);
+            ColumnFit.Keep(Staff, 0, 150, "Rate %", "Returns Rs", "Sales Rs");
             Staff.ItemActivate += (s, e) => Run(SetStaffTarget);
         }
 
@@ -61,7 +61,7 @@ namespace Madara.Client.Views
                     Money.Format(t.RateBps), Money.Format(f.CommissionCents));
             }
             Theme.ApplySort(Staff);
-            Theme.FitColumns(Staff);
+            ColumnFit.Fit(Staff);
             long net = report.Staff.Sum(r => r.NetCents);
             Shop.Text = _targets.ShopCents == 0 ? $"Shop: Rs {Money.Format(net)} so far - no target set for {_targets.Month}"
                 : $"Shop: Rs {Money.Format(net)} of Rs {Money.Format(_targets.ShopCents)} ({Percent(net, _targets.ShopCents)})";

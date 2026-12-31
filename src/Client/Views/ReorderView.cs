@@ -28,11 +28,12 @@ namespace Madara.Client.Views
             if (_buys) columns.Add("Estimate Rs:110:r");
             List = Make.Grid(columns.ToArray());
             List.MultiSelect = true;
+            ColumnFit.Keep(List, 1, 200, "Min", "Sold", "Packs", "On order", "Supplier");     // the supplier is also the filter above
             Supplier = Make.Combo(220);
             Supplier.Items.Add(AllSuppliers);
             Supplier.SelectedIndex = 0;
             Supplier.SelectedIndexChanged += (s, e) => { if (!_filling) Fill(); };
-            Rule = new Label { Dock = DockStyle.Bottom, Height = 24, ForeColor = Theme.Muted, AutoEllipsis = true };
+            Rule = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Theme.Muted, AutoEllipsis = true };
             Empty = new Label { Dock = DockStyle.Top, Height = 24, ForeColor = Theme.Muted, Visible = false };
 
             var top = Make.Row(DockStyle.Top, Make.Field("Supplier", Supplier), Theme.KeyHint(Make.Button("Refresh", () => Run(LoadData)), "F5"));
@@ -81,6 +82,7 @@ namespace Madara.Client.Views
                 List.Add(i, cells.ToArray());
             }
             Theme.ApplySort(List);
+            ColumnFit.Fit(List);
             Empty.Visible = List.Items.Count == 0;
             Empty.Text = "Nothing needs ordering now. Set minimum levels in Products to be warned before an item runs out.";
         }

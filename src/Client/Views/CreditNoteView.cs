@@ -46,8 +46,12 @@ namespace Madara.Client.Views
             CnNo.TextChanged += (s, e) => { Note = null; Balance.Text = ""; _apply.Visible = false; };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 10 };
+            BillLines.Controls.Add(_noBill);
+            Returns.Controls.Add(_noReturns);
             split.Panel1.Controls.Add(Make.Fill(BillLines));
             split.Panel2.Controls.Add(Make.Fill(Returns));
+            // the items being returned get half the height
+            split.SizeChanged += (s, e) => { if (split.Height > 120) split.SplitterDistance = (split.Height - split.SplitterWidth) / 2; };
             Controls.Add(split);
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice no", BillNo), Make.Button("Load", () => Run(LoadBill)),
                 Make.Button("Return selected line", () => Run(AddFromBill)),
@@ -86,6 +90,8 @@ namespace Madara.Client.Views
         }
 
         private readonly Button _apply;
+        private readonly Label _noBill = EmptyNote.Make("Load an invoice to see what was sold.");
+        private readonly Label _noReturns = EmptyNote.Make("Nothing to return yet. Return a sold line, or add by code.");
 
         /// <summary>A note on a pay later bill comes off what the customer owes, instead of cash.</summary>
         internal async Task ApplyToAccount()
@@ -134,6 +140,7 @@ namespace Madara.Client.Views
             Bill = await Api.Get<BillDetail>("bills?bill_no=" + Uri.EscapeDataString(BillNo.Text.Trim()));
             foreach (var l in Bill.Lines) BillLines.Add(l, l.Name, l.BatchNo, l.Qty, Money.Format(l.UnitPriceCents));
             Theme.ApplySort(BillLines);
+            _noBill.Visible = BillLines.Items.Count == 0;
         }
 
         internal Task AddFromBill()
@@ -187,6 +194,7 @@ namespace Madara.Client.Views
             Chosen.Add(new ReturnLine { Name = name, Request = line });
             Returns.Add(line, name, line.Qty, Money.Format(line.UnitPriceCents), line.ReturnStock ? "yes" : "no");
             Theme.ApplySort(Returns);
+            _noReturns.Visible = false;
             Total.Text = "Credit Rs " + Money.Format(Chosen.Sum(c => c.Request.Qty * c.Request.UnitPriceCents));
         }
 
@@ -214,6 +222,7 @@ namespace Madara.Client.Views
             Chosen.Clear();
             BillLines.Items.Clear();
             Returns.Items.Clear();
+            _noBill.Visible = _noReturns.Visible = true;
             Reason.Clear();
             Total.Text = "Credit Rs 0.00";
         }

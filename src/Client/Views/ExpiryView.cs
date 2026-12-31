@@ -16,6 +16,7 @@ namespace Madara.Client.Views
         internal readonly TextBox Days;
         internal readonly ListView Batches;
         private readonly Legend _legend = new Legend();
+        private readonly Label _none = EmptyNote.Make("Nothing expiring in this period.");
         /// <summary>The band chips; null until the service has said what the bands are.</summary>
         internal FilterBar Bands;
         private readonly Panel _chips;
@@ -30,9 +31,10 @@ namespace Madara.Client.Views
             _chips = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             var card = Make.Fill(Batches);
             card.Controls.Add(_legend);
+            Batches.Controls.Add(_none);
             Controls.Add(card);
             Controls.Add(_chips);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Or within days", Days, 160), Theme.KeyHint(Make.Button("Show", () => Run(LoadData)), "Enter")));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Expiring within (days)", Days, 160), Theme.KeyHint(Make.Button("Show", () => Run(LoadData)), "Enter")));
         }
 
         public override void Activated() => Run(LoadData);
@@ -68,6 +70,7 @@ namespace Madara.Client.Views
             }
             Theme.ApplySort(Batches);
             Theme.FitColumns(Batches);
+            _none.Visible = Batches.Items.Count == 0;
             Say($"{Batches.Items.Count} batch(es) expiring");
         }
 

@@ -32,7 +32,7 @@ namespace Madara.Client
         /// <summary>A warning with one named action and Cancel. True when the action was chosen.</summary>
         public static Func<string, string, bool> Warn = ShowWarning;
 
-        private static bool ShowWarning(string message, string action)
+        internal static bool ShowWarning(string message, string action)
         {
             using (var form = new Form
             {
@@ -59,7 +59,7 @@ namespace Madara.Client
         /// <summary>Returns the entered values by name, or null when the user cancels.</summary>
         public static Func<string, Field[], Dictionary<string, string>> Ask = ShowForm;
 
-        private static Dictionary<string, string> ShowForm(string title, Field[] fields)
+        internal static Dictionary<string, string> ShowForm(string title, Field[] fields)
         {
             using (var form = new Form
             {
@@ -129,7 +129,7 @@ namespace Madara.Client
 
         public static TextBox Box(int width, Action onEnter = null)
         {
-            var t = new TextBox { Width = width, Margin = new Padding(4, 9, 4, 4), BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 11f) };
+            var t = new TextBox { Width = width, Margin = new Padding(4, 9, 4, 4), BorderStyle = BorderStyle.FixedSingle, Font = Theme.Px("Segoe UI", 11f) };
             if (onEnter != null)
                 t.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; onEnter(); } };
             return t;
@@ -138,7 +138,7 @@ namespace Madara.Client
         public static ComboBox Combo(int width) => new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(4, 9, 4, 4),
-            FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 11f)
+            FlatStyle = FlatStyle.Flat, Font = Theme.Px("Segoe UI", 11f)
         };
 
         public static FlowLayoutPanel Row(DockStyle dock, params Control[] controls)

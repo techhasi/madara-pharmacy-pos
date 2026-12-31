@@ -30,21 +30,21 @@ namespace Madara.Client.Views
 
             var closing = new CardPanel { Dock = DockStyle.Right, Width = 270, Padding = new Padding(10) };
             closing.Controls.Add(ClosingText);
-            closing.Controls.Add(Make.Row(DockStyle.Top, Make.Field("Date", Date), Make.Button("Show", () => Run(ShowClosing)),
-                Make.Button("Print", () => Run(PrintClosing)), Make.Button("Send to owner", () => Run(SendClosing))));
+            closing.Controls.Add(Make.Row(DockStyle.Top, Make.Field("Date", Date), Theme.KeyHint(Make.Button("Show", () => Run(ShowClosing)), "F3"),
+                Theme.KeyHint(Make.Button("Print", () => Run(PrintClosing)), "F9"), Theme.KeyHint(Make.Button("Send to owner", () => Run(SendClosing)), "F6")));
             closing.Controls.Add(new Label { Text = "Closing summary", Dock = DockStyle.Top, Height = 26, Font = Theme.Strong });
 
             var outbox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 10, 0) };
             outbox.Controls.Add(Make.Fill(List));
             outbox.Controls.Add(Make.Row(DockStyle.Top, Theme.KeyHint(Make.Button("New message", () => Run(New), Theme.Accent), "F2"),
-                Make.Button("Cancel message", () => Run(Cancel)), Make.Button("Try again", () => Run(Retry)),
+                Theme.KeyHint(Make.Button("Cancel message", () => Run(Cancel)), "F8"), Theme.KeyHint(Make.Button("Try again", () => Run(Retry)), "F4"),
                 Theme.KeyHint(Make.Button("Refresh", () => Run(LoadData)), "F5")));
             outbox.Controls.Add(Make.Row(DockStyle.Bottom, Summary));
 
             Controls.Add(outbox);
             Controls.Add(closing);
             Controls.Add(Provider);
-            Theme.KeepColumnsFitted(List);
+            ColumnFit.Keep(List, 6, 150, "Tries", "By", "Kind");
             List.ItemActivate += (s, e) =>
             {
                 var m = List.Selected<MessageDto>();
@@ -76,7 +76,7 @@ namespace Madara.Client.Views
                 else if (m.Status == "cancelled") row.ForeColor = Theme.Muted;
             }
             Theme.ApplySort(List);
-            Theme.FitColumns(List);
+            ColumnFit.Fit(List);
             Summary.Text = r.Messages.Count == 0 ? "No messages yet." : $"{r.Messages.Count(m => m.Status == "queued")} waiting, {r.Messages.Count} listed. Double-click one for the whole text and any problem.";
         }
 

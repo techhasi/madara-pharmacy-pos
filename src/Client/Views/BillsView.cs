@@ -18,6 +18,7 @@ namespace Madara.Client.Views
         internal readonly ListView List;
         internal readonly Label Summary;
         internal readonly FilterBar Filters;
+        private readonly Label _none = EmptyNote.Make("No bills found. Change the dates or the invoice number, then press Show.");
 
         public BillsView(Api api) : base(api)
         {
@@ -26,7 +27,8 @@ namespace Madara.Client.Views
             To = Make.Box(96, () => Run(LoadData));
             From.Text = To.Text = today;
             Number = Make.Box(120, () => Run(LoadData));
-            List = Make.Grid("Invoice no:100", "Order:55:r", "Paid at:140", "Cashier:150", "Units:65:r", "Paid by:110", "Net Rs:100:r", "Status:90");
+            List = Make.Grid("Invoice no:100", "Order:65:r", "Paid at:140", "Cashier:150", "Units:65:r", "Paid by:110", "Net Rs:100:r", "Status:90");
+            ColumnFit.Keep(List, 3, 100, "Units", "Paid by", "Order");
             Summary = Make.Label("");
             Filters = new FilterBar(() => Run(LoadData), ("", "All"), ("paid", "To dispense"), ("dispensed", "Dispensed"), ("cancelled", "Cancelled"));
 
@@ -35,6 +37,7 @@ namespace Madara.Client.Views
             if (api.Is("cashier", "owner")) top.Controls.Add(Make.Button("Reprint", () => Run(Reprint)));
             if (api.Is("owner")) top.Controls.Add(Make.Button("Cancel bill", () => Run(CancelBill), Color.Firebrick));
 
+            List.Controls.Add(_none);
             Controls.Add(Make.Fill(List));
             Controls.Add(Filters);
             Controls.Add(top);
@@ -57,6 +60,8 @@ namespace Madara.Client.Views
                 if (b.Status == "cancelled") row.ForeColor = Theme.Muted;
             }
             Theme.ApplySort(List);
+            ColumnFit.Fit(List);
+            _none.Visible = r.Bills.Count == 0;
             long total = r.Bills.Where(b => b.Status != "cancelled").Sum(b => b.NetCents);
             Summary.Text = r.Bills.Count == 200 ? "Showing the latest 200 bills. Narrow the dates to see the rest."
                 : $"{r.Bills.Count} bill(s), Rs {Money.Format(total)} not counting cancelled";

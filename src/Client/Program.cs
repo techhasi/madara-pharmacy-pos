@@ -13,10 +13,14 @@ namespace Madara.Client
 
         private static bool _showing;
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         static void Main()
         {
             CatchErrors();
+            SetProcessDPIAware();       // never stretched by Windows; fonts and layout are both in pixels (Theme.Px)
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LoginForm(ClientConfig.Load()));

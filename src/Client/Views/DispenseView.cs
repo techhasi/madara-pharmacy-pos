@@ -17,6 +17,7 @@ namespace Madara.Client.Views
         internal readonly Label Info;
         internal readonly Button DispenseButton, LabelButton;
         internal BillDetail Bill;
+        private readonly Label _none = EmptyNote.Make("Scan the receipt or type the bill number, then press Enter.");
 
         public DispenseView(Api api) : base(api)
         {
@@ -29,6 +30,7 @@ namespace Madara.Client.Views
             LabelButton.Enabled = false;
             Lines.SelectedIndexChanged += (s, e) => LabelButton.Enabled = Lines.SelectedItems.Count > 0;
 
+            Lines.Controls.Add(_none);
             Controls.Add(Make.Fill(Lines));
             Controls.Add(Make.Row(DockStyle.Top, Info));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Bill no / barcode", BillNo, 240), Theme.KeyHint(Make.Button("Load", () => Run(LoadBill), Color.SteelBlue), "Enter")));
@@ -59,6 +61,7 @@ namespace Madara.Client.Views
             Lines.Items.Clear();
             LabelButton.Enabled = false;
             Info.Text = "";
+            _none.Visible = bill == null;
             DispenseButton.Enabled = bill?.Status == "paid";
             if (bill == null) return;
 

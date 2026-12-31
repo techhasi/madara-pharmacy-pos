@@ -4,12 +4,14 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Client;
 using Madara.Client.Views;
 using Madara.Shared;
 using Xunit;
+using View = Madara.Client.View;
 
 namespace Madara.Tests
 {
@@ -122,6 +124,131 @@ namespace Madara.Tests
             Assert.Equal("Reconnecting...", main.Online.Text);
             Shot(main, "shell-status-reconnecting");
             main.Close();
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Status_message_goes_when_the_page_changes() => Sta(async () =>
+        {
+            var main = new MainForm(await SignIn("owner", "O1")) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+            main.Show();
+            await Until(() => main.ShopName.Text == "Madara Pharmacy");
+            main.ShowStatus("Slip SL000841 loaded.");
+            Buttons(main).Single(b => b.Text == "Products").PerformClick();
+            Assert.Equal("Ready", main.StatusText);
+            main.ShowStatus("Saved.");
+            await Task.Delay((MainForm.MessageSeconds + 2) * 1000);      // the window's own one-second timer
+            Assert.Equal("Ready", main.StatusText);
+            main.Close();
+            Assert.Empty(_errors);
+        });
+
+        /// <summary>
+        /// 125% scaling (120 DPI): the program is DPI aware and its fonts are sized in pixels, so nothing grows inside the
+        /// pixel layout. The test machine's DPI cannot be changed, so this checks what makes the layout independent of it.
+        /// </summary>
+        [Fact]
+        public void No_screen_font_grows_with_the_Windows_scale_and_small_windows_scroll() => Sta(async () =>
+        {
+            var api = await SignIn("owner", "O1");
+            void Fixed(Control root)
+            {
+                foreach (Control c in root.Controls)
+                {
+                    Assert.True(c.Font.Unit == GraphicsUnit.Pixel, $"{c.GetType().Name} '{c.Text}' has a font in {c.Font.Unit}");
+                    if (!(c is NumericUpDown)) Fixed(c);
+                }
+            }
+            using (var login = new LoginForm(new ClientConfig()) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false })
+            {
+                login.Show();
+                Fixed(login);
+                Assert.True(login.Height <= 582, "login window is " + login.Height + " high");
+                foreach (Control c in Buttons(login))
+                    Assert.True(login.RectangleToScreen(login.ClientRectangle).Contains(c.RectangleToScreen(c.ClientRectangle)), c.Text + " is off the login window");
+                Shot(login, "shell-125-login");
+            }
+            var main = new MainForm(api) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+            main.Size = main.MinimumSize;
+            main.Show();
+            await Until(() => main.ShopName.Text == "Madara Pharmacy");
+            foreach (var view in MainForm.ViewsFor(api))
+            {
+                var entry = Buttons(main).Single(b => b.Kind == ButtonKind.Navigation && b.Text == view.MenuText);
+                entry.PerformClick();
+                var shown = Find<View>(main).Single(v => v.Visible);
+                await Until(() => shown.Pending.IsCompleted);
+                Fixed(main);
+                Assert.True(shown.Height >= 480, view.Title + " is squeezed to " + shown.Height);
+                // the chosen entry is scrolled into the menu, clear of its sides
+                var menu = (ScrollableControl)entry.Parent;
+                Assert.True(menu.ClientRectangle.Contains(entry.Bounds), view.Title + " is not visible in the menu");
+                Assert.False(menu.HorizontalScroll.Visible, "the menu scrolls sideways");
+            }
+            Shot(main, "shell-125-min");
+            main.ScrollMenu(100 * 120);
+            var first = Buttons(main).First(b => b.Kind == ButtonKind.Navigation);
+            Assert.True(first.Top >= 0, "the wheel does not reach the top of the menu");
+            main.Close();
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void A_badged_F_key_presses_its_button() => Sta(async () =>
+        {
+            var main = new MainForm(await SignIn("owner", "O1")) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
+            main.Show();
+            await Until(() => main.ShopName.Text == "Madara Pharmacy");
+            Buttons(main).Single(b => b.Kind == ButtonKind.Navigation && b.Text.StartsWith("Targets")).PerformClick();
+            var view = Find<View>(main).Single(v => v.Visible);
+            await Until(() => view.Pending.IsCompleted);
+            string asked = null;
+            Ui.Ask = (title, fields) => { asked = title; return null; };
+            var message = new Message();
+            var press = typeof(MainForm).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.True((bool)press.Invoke(main, new object[] { message, Keys.F2 }));
+            await view.Pending;
+            Assert.NotNull(asked);
+            main.Close();
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
+        public void Settings_take_a_percentage_rupees_and_ticks() => Sta(async () =>
+        {
+            _t.Sql("UPDATE settings SET value='550' WHERE key='max_discount_pct_bps'");
+            var settings = new SettingsView(await SignIn("owner", "O1"));
+            var form = Host(settings);
+            await settings.LoadData();
+            var discount = settings.Inputs["max_discount_pct_bps"];
+            Assert.Equal("5.5", discount.Text);
+            Shot(form, "shell-settings-sales");
+            var tick = Find<CheckBox>(settings).First();
+            tick.Checked = true;
+
+            foreach (var bad in new[] { "101", "5.125", "-1", "five", "" })
+            {
+                discount.Text = bad;
+                await settings.Save();
+                Assert.Contains("percentage", _errors.Last());
+            }
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM settings WHERE key='max_discount_pct_bps' AND value='550'"));
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM settings WHERE key='assistant_can_create_credit_notes' AND value='1'"));
+            _errors.Clear();
+
+            discount.Text = "7.25";
+            settings.Inputs["loyalty_cents_per_point"].Text = "100";
+            settings.Inputs["loyalty_point_value_cents"].Text = "1.5";
+            await settings.Save();
+            foreach (var (key, value) in new[] { ("max_discount_pct_bps", "725"), ("loyalty_cents_per_point", "10000"),
+                                                 ("loyalty_point_value_cents", "150"), ("assistant_can_create_credit_notes", "1") })
+                Assert.Equal(1, _t.Count($"SELECT COUNT(*) FROM settings WHERE key='{key}' AND value='{value}'"));
+            Assert.Equal("1.50", settings.Inputs["loyalty_point_value_cents"].Text);
+            Assert.Equal("100", settings.Inputs["loyalty_cents_per_point"].Text);
+            settings.Sections.Single(b => b.Text == "Customers").PerformClick();
+            foreach (var key in new[] { "loyalty_cents_per_point", "loyalty_point_value_cents", "receipt_show_customer" })
+                Assert.Same(form, settings.Inputs[key].FindForm());     // the form survived the reload, tick box and all
+            Shot(form, "shell-settings-customers");
             Assert.Empty(_errors);
         });
 

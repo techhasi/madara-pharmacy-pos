@@ -44,6 +44,11 @@ namespace Madara.Client.Views
             if (api.CanManageStock) stock.Insert(6, "Cost Rs:80:r");      // cost is for the owner and chosen staff
             Stock = Make.Grid(stock.ToArray());
 
+            ColumnFit.Keep(Accounts, 0, 200, "Credit days", "Phone", "Due in 7 days", "Limit");
+            ColumnFit.Keep(Entries, 2, 200, "Number");
+            ColumnFit.Keep(Invoices, 0, 150);
+            ColumnFit.Keep(Stock, 0, 200, "Reserved", "Cost Rs");
+
             Reason = Make.Combo(120);
             Reason.Items.AddRange(Reasons.Select(r => (object)r.Text).ToArray());
             Note = Make.Box(160);
@@ -104,6 +109,7 @@ namespace Madara.Client.Views
                 if (a.OverLimit) row.BackColor = Theme.TintOrange;
             }
             Theme.ApplySort(Accounts);
+            ColumnFit.Fit(Accounts);
             Supplier.SelectedItem = Supplier.Items.Cast<SupplierAccount>().FirstOrDefault(a => a.Id == keep);
             await ShowTab();
         }
@@ -113,7 +119,8 @@ namespace Madara.Client.Views
         {
             string tab = Tabs.Current;
             foreach (var page in _pages) page.Value.Visible = page.Key == tab;
-            Refit(tab == "" ? Accounts : tab == "statement" ? Entries : tab == "invoices" ? Invoices : Stock, tab == "statement" ? 2 : 0);
+            // a page hidden while the window was resized still has its old widths
+            ColumnFit.Fit(tab == "" ? Accounts : tab == "statement" ? Entries : tab == "invoices" ? Invoices : Stock);
             if (tab == "")
             {
                 var all = Supplier.Items.Cast<SupplierAccount>().ToList();
@@ -143,6 +150,7 @@ namespace Madara.Client.Views
                     Stock.Add(b, cells.ToArray()).BackColor = Fmt.ExpiryTint(b.ExpiryDate);
                 }
                 Theme.ApplySort(Stock);
+                ColumnFit.Fit(Stock);
                 ShowReturnTotal();
                 return;
             }
@@ -161,19 +169,14 @@ namespace Madara.Client.Views
             }
             Theme.ApplySort(Entries);
             Theme.ApplySort(Invoices);
+            ColumnFit.Fit(Entries);
+            ColumnFit.Fit(Invoices);
             var account = _statement.Supplier;
             Summary.Text = tab == "statement"
                 ? $"{account.Name}: owed Rs {Money.Format(account.OutstandingCents)}, overdue Rs {Money.Format(account.OverdueCents)}" +
                   (account.CreditLimitCents == 0 ? "" : $", credit limit Rs {Money.Format(account.CreditLimitCents)}" + (account.OverLimit ? " - OVER THE LIMIT" : ""))
                 : "Select invoices (Ctrl+click for several), then Record payment." +
                   (_statement.UnallocatedCents > 0 ? $"\nRs {Money.Format(_statement.UnallocatedCents.Value)} of payments and returns is not set against an invoice." : "");
-        }
-
-        /// <summary>A page hidden while the window was resized still has its old widths.</summary>
-        private static void Refit(ListView list, int stretch)
-        {
-            int others = list.Columns.Cast<ColumnHeader>().Where(c => c.Index != stretch).Sum(c => c.Width);
-            if (list.ClientSize.Width > 0) list.Columns[stretch].Width = Math.Max(90, list.ClientSize.Width - others - 2);
         }
 
         private Field[] SupplierFields(SupplierAccount a)

@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Madara.Tests
 {
+    [Collection(UiTests.Screens)]
     public class GridSortTests
     {
         [Fact]

@@ -18,8 +18,11 @@ namespace Madara.Tests
     /// The real screens against a real service. Pop-ups are answered by the test and printouts captured.
     /// Set MADARA_SHOTS to a folder to get a PNG of each screen.
     /// </summary>
+    // Every test class that opens screens shares the static Ui.Ask hook, so they run one at a time.
+    [Collection(UiTests.Screens)]
     public sealed partial class UiTests : IDisposable
     {
+        public const string Screens = "WinForms screens";
         private readonly TestService _t = new TestService();
         private readonly List<string> _errors = new List<string>(), _infos = new List<string>();
         private readonly List<(string Title, List<PrintLine> Doc)> _printed = new List<(string, List<PrintLine>)>();

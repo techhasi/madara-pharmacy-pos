@@ -52,7 +52,7 @@ namespace Madara.Client.Views
             var quantity = Make.Field("Counted qty", Counted, 110);
             _qtyCaption = quantity.Controls.OfType<Label>().Single();
             Recent = Make.Grid("Item:180", "Date:125", "Batch:80", "Before:60:r", "After:55:r", "Change:65:r", "Damaged:75:r", "Reason:80", "Note:110", "By:80");
-            Theme.KeepColumnsFitted(Recent);
+            ColumnFit.Keep(Recent, 0, 200, "By", "Note", "Damaged", "Before", "After", "Batch");
 
             Items.SelectionChangeCommitted += (s, e) => Run(LoadBatches);
             Batches.SelectedIndexChanged += (s, e) => ShowFigures();
@@ -91,7 +91,7 @@ namespace Madara.Client.Views
                     Signed(a.QtyChange), a.DamagedChange == 0 ? "" : Signed(a.DamagedChange),
                     Reasons.FirstOrDefault(x => x.Value == a.Reason).Text, a.Note, a.User);
             Theme.ApplySort(Recent);
-            Theme.FitColumns(Recent);
+            ColumnFit.Fit(Recent);
         }
 
         private static string Signed(int n) => n > 0 ? "+" + n : n.ToString();

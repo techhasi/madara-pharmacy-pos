@@ -2,6 +2,10 @@
 Starts the system with sample data, for looking round. Build first: dotnet build src\Madara.sln -c Release
 Creates the sample data only when the folder has no database yet. Deletes nothing.
 
+The sample data holds sales, stock, customers (pay later, points), purchase orders, price changes, cheques and banking,
+an open stock count, two weeks of attendance, targets, queued messages and an insurance claim.
+An existing demo folder is not topped up: give -DataDir a new, empty folder to get all of it.
+
   .\infra\demo\start-demo.ps1 [-DataDir C:\some\folder] [-Days 90]
 #>
 param(

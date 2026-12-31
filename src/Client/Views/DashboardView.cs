@@ -57,7 +57,7 @@ namespace Madara.Client.Views
                 rows.Controls.Add(value, 0, 1);
                 rows.Controls.Add(note, 0, 2);
                 // a large sum in a narrow tile steps down in size instead of being cut off
-                Theme.Fit(value, Theme.Figure, new Font("Segoe UI Semibold", 20f), new Font("Segoe UI Semibold", 16f), Theme.Heading);
+                Theme.Fit(value, Theme.Figure, Theme.Px("Segoe UI Semibold", 20f), Theme.Px("Segoe UI Semibold", 16f), Theme.Heading);
                 var card = new CardPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 10, 10), Padding = new Padding(12, 8, 8, 8), Cursor = Cursors.Hand };
                 card.Controls.Add(rows);
                 foreach (Control c in new Control[] { card, rows, title, value, note }) c.Click += (s, e) => open();
@@ -89,10 +89,10 @@ namespace Madara.Client.Views
             // the second row of lists: what is not selling, and the month against its target
             var idle = new Panel { Padding = new Padding(0) };
             Idle = Make.Grid("Item:220", "Stock:60:r", "Cost Rs:90:r", "Last sold:100");
-            IdleNote = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = Theme.Muted };
+            IdleNote = new Label { Dock = DockStyle.Bottom, Height = 36, ForeColor = Theme.Muted };
             var all = new LinkLabel { Text = "Show the full list", Dock = DockStyle.Right, AutoSize = true, LinkColor = Theme.AccentDark };
             all.LinkClicked += (s, e) => Run(ShowNonMoving);
-            var foot = new Panel { Dock = DockStyle.Bottom, Height = 22 };
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 36 };
             IdleNote.Dock = DockStyle.Fill;
             foot.Controls.Add(IdleNote);
             foot.Controls.Add(all);
@@ -113,13 +113,15 @@ namespace Madara.Client.Views
             targets.Click += (s, e) => Go("Targets");
             TargetMonth.Click += (s, e) => Go("Targets");
             TargetToday.Click += (s, e) => Go("Targets");
-            Theme.KeepColumnsFitted(Idle);
+            ColumnFit.Keep(Idle, 0, 200, "Last sold", "Stock");
 
             Low.ItemActivate += (s, e) => Go("Items", "low");
             Expiring.ItemActivate += (s, e) => Go("Expiring");
             Latest.ItemActivate += (s, e) => Go("Bills");
 
-            foreach (var list in new[] { Low, Expiring, Latest }) Theme.KeepColumnsFitted(list);
+            ColumnFit.Keep(Low, 0, 180, "Minimum");
+            ColumnFit.Keep(Expiring, 0, 180);
+            ColumnFit.Keep(Latest, 0, 90, "Status");
             Theme.StockList(Low);
             Theme.StockList(Expiring);
 
@@ -133,7 +135,7 @@ namespace Madara.Client.Views
             }
             scroll.SizeChanged += (s, e) =>
             {
-                if (narrow == scroll.Width < 900) return;
+                if (narrow == scroll.Width < 1200) return;
                 narrow = !narrow;
                 page.SuspendLayout();
                 if (narrow) { At(Latest, 0, 3, 6); At(Low, 6, 3, 6); At(Expiring, 0, 4, 12); }
@@ -184,12 +186,12 @@ namespace Madara.Client.Views
             foreach (var x in d.Expiry) Expiring.Add(x, x.Name, x.ExpiryDate, x.Qty).BackColor = Fmt.ExpiryTint(x.ExpiryDate);
             Latest.Items.Clear();
             foreach (var b in latest.Bills.Take(8)) Latest.Add(b, b.BillNo, Money.Format(b.NetCents), b.Status);
-            foreach (var list in new[] { Low, Expiring, Latest }) { Theme.ApplySort(list); Theme.FitColumns(list); }
+            foreach (var list in new[] { Low, Expiring, Latest }) { Theme.ApplySort(list); ColumnFit.Fit(list); }
 
             Idle.Items.Clear();
             foreach (var i in d.NonMoving.Items) Idle.Add(i, i.Name, i.Qty, Money.Format(i.ValueCents), i.LastSold ?? "never");
             Theme.ApplySort(Idle);
-            Theme.FitColumns(Idle);
+            ColumnFit.Fit(Idle);
             IdleNote.Text = d.NonMoving.Count == 0 ? $"Every item in stock has sold in the last {d.NonMoving.Days} days."
                 : $"{d.NonMoving.Count} item(s) not sold in {d.NonMoving.Days} days, Rs {Money.Format(d.NonMoving.ValueCents)} at cost";
             var t = d.Targets;

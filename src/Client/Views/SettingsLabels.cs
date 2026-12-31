@@ -21,6 +21,16 @@ namespace Madara.Client.Views
 
         private static FieldPanel SettingField(string key, TextBox input)
         {
+            if (IsTick(key))
+            {
+                // the hidden box keeps the value, so saving reads every setting the same way
+                var tick = new CheckBox { Text = "Yes", Checked = input.Text == "1" };
+                tick.CheckedChanged += (s, e) => input.Text = tick.Checked ? "1" : "0";
+                var field = Make.Field(LabelOf(key), tick, 320);
+                input.Visible = false;
+                field.Controls.Add(input);
+                return field;
+            }
             if (!IsList(key)) return Make.Field(LabelOf(key), input, 320);
             input.AcceptsReturn = true;
             input.ScrollBars = ScrollBars.Vertical;

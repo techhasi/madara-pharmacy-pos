@@ -96,6 +96,7 @@ namespace Madara.Client.Views
             };
             Lines = Make.Grid("Item:200", "Batch:90", "Expiry:108", "Received:135:r", "Bonus:62:r", "Cost:80:r", "Sell:80:r", "Disc %:72:r", "Amount:90:r", "MRP:105:r");
             Theme.DisableSort(Lines);     // the lines are recalculated by position
+            ColumnFit.Keep(Lines, 0, 180, "MRP", "Disc %", "Bonus", "Sell");
 
             Controls.Add(Make.Fill(Lines));
             Outstanding = Make.Grid("Still to come:140", "Qty:60:r");
@@ -451,6 +452,7 @@ namespace Madara.Client.Views
                           (vat == 0 ? "" : $"VAT Rs {Money.Format(vat)}, ") + $"net Rs {Money.Format(ours - off + vat)}" +
                           (difference == null ? amounts.Count > 0 ? " - matches the invoice." : "" : "\n" + difference);
             Totals.ForeColor = difference == null ? Theme.Muted : Theme.Danger;
+            ColumnFit.Fit(Lines);
         }
 
         private void RemoveLine()

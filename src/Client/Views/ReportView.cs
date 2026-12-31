@@ -259,7 +259,7 @@ namespace Madara.Client.Views
             Date = Make.Box(90, () => Run(() => Then(LoadDay)));
             Date.Text = Iso(DateTime.Today);
             BillNo = Make.Box(120, () => Run(() => Then(CancelBill)));
-            Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = new Font("Consolas", 11f) };
+            Summary = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Card, Font = Theme.Px("Consolas", 11f) };
             var day = new Panel { Dock = DockStyle.Fill, Visible = false };
             day.Controls.Add(Make.Fill(Summary));
             day.Controls.Add(Make.Row(DockStyle.Top, Make.Label("Day"), Date, Theme.KeyHint(Make.Button("Show", () => Run(() => Then(LoadDay))), "Enter"),
@@ -898,6 +898,6 @@ namespace Madara.Client.Views
         internal static string MethodName(string method)
             => method == "lankaQR" ? "LankaQR" : char.ToUpperInvariant(method[0]) + method.Substring(1);
 
-        internal static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => new Font("Segoe UI Semibold", s)).ToArray();
+        internal static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => Theme.Px("Segoe UI Semibold", s)).ToArray();
     }
 }

@@ -45,7 +45,7 @@ Enter key.
 the drawer, or press **Start shift** in the warning that appears when you save.
 
 **Take a payment**
-1. Scan the slip, type its number in **Bill no** (F2) and press **Payment**, or pick it from the waiting list.
+1. Scan the slip, type its number in **Bill no** (F2) and press **Load slip**, or pick it from the waiting list.
 2. Discount if any: percent or rupees, with a reason. Above the limit the owner enters a PIN.
 3. Choose **Cash**, **Card** or another method. Type the amount on the keyboard or keypad; **Exact** and
    **+ Rs 500/1000/2000/5000** fill cash. For cards, pick the **Card company** (Visa, Mastercard, Amex or Other);
@@ -241,7 +241,7 @@ A bill can have only one claim, so check the details before you press the button
 **Saved claims** and press **Reprint**; the page says COPY. The owner adds insurers with **Insurers...**.
 
 ## Targets and commission (owner)
-**Targets and commission** shows each person's sales for the month (less returns), their target and commission. Use **Shop
+**Targets** on the menu shows each person's sales for the month (less returns), their target and commission. Use **Shop
 target**, **Staff target** and **Commission rate**. A target stays until you change it. Commission is only a report.
 
 ## Dashboard: non-moving items and target

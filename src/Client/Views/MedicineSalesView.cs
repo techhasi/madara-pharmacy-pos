@@ -334,7 +334,10 @@ namespace Madara.Client.Views
                 .DefaultIfEmpty(0).Max();
             // columns 1 to 6 end with Last sold
             int beside = Table.Width - SystemInformation.VerticalScrollBarWidth - 4 - Table.Columns.Cast<ColumnHeader>().Skip(1).Take(6).Sum(c => c.Width);
-            Table.Columns[0].Width = Math.Max(Table.Columns[0].Width, Math.Min(name, Math.Max(150, Math.Min(240, beside))));
+            // a long name in a small window: the daily average (also in the export) makes room for it
+            var average = Table.Columns[4];
+            if (name > beside && average.Width > 0) { beside += average.Width; average.Width = 0; }
+            Table.Columns[0].Width = Math.Max(Table.Columns[0].Width, Math.Min(name, Math.Max(150, Math.Min(320, beside))));
         }
 
         private void Render()

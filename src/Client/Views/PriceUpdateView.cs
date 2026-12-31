@@ -64,6 +64,8 @@ namespace Madara.Client.Views
 
             CompareSearch = Make.Box(220, () => Run(ShowComparison));
             Compare = Make.Grid("Code:80", "Item:220", "Supplier:180", "Cost Rs:90:r", "Last bought:110", "Selling Rs:95:r", "Margin %:90:r", "Cheapest:90");
+            ColumnFit.Keep(Preview, 1, 160, "Retail", "Wholesale", "New w'sale");
+            ColumnFit.Keep(Compare, 1, 160, "Cheapest", "Last bought");
             CompareSummary = new Label { Dock = DockStyle.Bottom, Height = 24, ForeColor = Theme.Muted, AutoEllipsis = true };
             _compare = new Panel { Dock = DockStyle.Fill, Visible = false };
             _compare.Controls.Add(Make.Fill(Compare));
@@ -177,6 +179,7 @@ namespace Madara.Client.Views
                 row.BackColor = x.BelowCost ? Theme.TintRed : x.OffRetail ? Theme.TintOrange : System.Drawing.Color.Empty;
             }
             Theme.ApplySort(Preview);
+            ColumnFit.Fit(Preview);
             request.Token = r.Token;
             _previewed = request;
             _previewCount = r.Rows.Count;
@@ -215,6 +218,7 @@ namespace Madara.Client.Views
                 if (x.Cheapest) row.BackColor = Theme.TintGreen;
             }
             Theme.ApplySort(Compare);
+            ColumnFit.Fit(Compare);
             int shown = r.Rows.Select(x => x.ItemId).Distinct().Count();
             CompareSummary.Text = r.Rows.Count == 0 ? "Nothing received from a supplier in the last 12 months matches."
                 : (shown < r.TotalItems ? $"First {shown} of {r.TotalItems} items; type a name to narrow. " : "") +

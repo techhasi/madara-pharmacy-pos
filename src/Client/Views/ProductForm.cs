@@ -32,11 +32,11 @@ namespace Madara.Client.Views
         {
             _api = api;
             _id = item?.Id;
-            Text = item == null ? "New product" : "Edit product - " + item.Name;
+            Text = item == null ? "New item" : "Edit item - " + item.Name;
             Font = Theme.Body;
             BackColor = Theme.Card;
             ForeColor = Theme.Ink;
-            ClientSize = new Size(720, 500);
+            ClientSize = new Size(770, 655);      // every field in view on a 768 high screen
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -48,7 +48,7 @@ namespace Madara.Client.Views
             void Section(string title, params Control[] controls)
             {
                 body.Controls.Add(new Label { Text = title, AutoSize = true, Font = Theme.Heading, Margin = new Padding(4, 8, 4, 2) });
-                var row = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(670, 0), MinimumSize = new Size(670, 0) };
+                var row = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(720, 0), MinimumSize = new Size(720, 0) };
                 row.Controls.AddRange(controls);
                 body.Controls.Add(row);
             }
@@ -72,18 +72,18 @@ namespace Madara.Client.Views
             NonReturnable = Flag("Cannot be returned", item?.IsNonReturnable ?? false);
             Active = Flag("Active (can be sold)", item?.Active ?? true);
             Schedule3 = Flag("Schedule III", false);
-            Section("Stock levels", Make.Field("Rack", Rack, 120), Make.Field("Minimum stock", Min, 120), Make.Field("Maximum stock", Max, 120),
-                Make.Field("Expiry notice days", Notice, 150), NonReturnable, item == null ? Schedule3 : Active);
+            Section("Stock levels", Make.Field("Rack", Rack, 70), Make.Field("Minimum stock", Min, 100), Make.Field("Maximum stock", Max, 105),
+                Make.Field("Expiry notice days", Notice, 125), NonReturnable, item == null ? Schedule3 : Active);
 
             Selling = Box(Price(item?.SellingPriceCents ?? 0));
             Wholesale = Box(Price(item?.WholesalePriceCents ?? 0));
             Cost = Box(Price(item?.CostCents ?? 0));
             Discount = Box(Money.Format(item?.AllowedDiscountBps ?? 0));
             Section("Prices", Make.Field("Selling price (Rs)", Selling, 150), Make.Field("Wholesale price (Rs)", Wholesale, 150),
-                Make.Field("Cost price (Rs)", Cost, 150), Make.Field("Allowed discount % (0 = shop)", Discount, 190));
+                Make.Field("Cost price (Rs)", Cost, 150), Make.Field("Allowed discount % (0 = shop)", Discount, 178));
 
             Barcode = Box("");
-            Barcodes = new ListBox { Width = 250, Height = 76, Font = Theme.Input, BorderStyle = BorderStyle.FixedSingle };
+            Barcodes = new ListBox { Width = 230, Height = 76, Font = Theme.Input, BorderStyle = BorderStyle.FixedSingle };
             foreach (var b in item?.Barcodes ?? new List<string>()) Barcodes.Items.Add(b);
             // a scanner ends with Enter, which must add the barcode and not save the form
             Barcode.Enter += (s, e) => AcceptButton = null;
