@@ -11,6 +11,9 @@ namespace Madara.Service.Handlers
             var info = rc.Auth("assistant", "preparer", "pharmacist", "owner");
             var req = rc.Required<CreatePrescriptionRequest>();
             if (string.IsNullOrWhiteSpace(req.PatientName)) throw new HttpException(400, "patient_name required");
+            if (req.PatientAge < 0) throw new HttpException(400, "patient_age cannot be negative");
+            if (req.Lines != null && req.Lines.Any(l => l == null)) throw new HttpException(400, "a line is empty");
+            if (req.Lines != null && req.Lines.Any(l => l.DurationDays < 0)) throw new HttpException(400, "duration_days cannot be negative");
             byte[] name = Crypto.Encrypt(req.PatientName.Trim());
             byte[] notes = Crypto.Encrypt(req.Notes);
 

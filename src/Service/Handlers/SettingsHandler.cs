@@ -23,7 +23,15 @@ namespace Madara.Service.Handlers
             { "backup_drive_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
             { "backup_second_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
             { "backup_keep_days", @"^[1-9]\d{0,2}$" },
+            // WP-E
+            { "owner_phone", @"^$|^\+?[0-9][0-9 \-]{8,14}$" },
+            { "non_moving_days", @"^[1-9]\d{0,3}$" },
             { "backup_hours", @"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$" },
+            // WP-B
+            { "reorder_sales_days", @"^[1-9]\d{0,2}$" },
+            { "reorder_cover_days", @"^[1-9]\d{0,2}$" },
+            // WP-D
+            { "phone_access_enabled", "^[01]$" },
         };
 
         // ── GET /api/v1/shop ─────────────────────────────────────────────────

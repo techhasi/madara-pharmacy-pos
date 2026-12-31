@@ -39,9 +39,18 @@ namespace Madara.Service
                 Audit.Write(conn, null, "auth_login_fail", "auth", station: station);
                 throw new HttpException(401, "bad credentials");
             }
-            if (!user.Active) throw new HttpException(403, "inactive user");
+            // not auth_login_fail: those are counted towards the next lock
+            void Refused() => Audit.Write(conn, user.Id, "auth_login_refused", "auth", user.Id, station: station);
+            if (!user.Active)
+            {
+                Refused();
+                throw new HttpException(403, "inactive user");
+            }
             if (conn.Long("SELECT COUNT(*) FROM users WHERE id=@id AND locked_until > datetime('now')", ("@id", user.Id)) > 0)
+            {
+                Refused();
                 throw new HttpException(403, "account locked", "locked");
+            }
 
             if (!BCrypt.Net.BCrypt.Verify(pin ?? "", user.PinHash))
             {

@@ -11,6 +11,7 @@ namespace Madara.Service.Handlers
     /// </summary>
     public static class StockAdjustmentHandler
     {
+        private const int MaxBatchQty = 10_000_000;       // the most an imported batch may hold
         private static readonly string[] Reasons = { "counted", "damaged", "expired", "recalled", "other" };
         private static readonly string[] WriteOffs = { "damaged", "expired", "recalled" };
 
@@ -68,7 +69,8 @@ namespace Madara.Service.Handlers
             }
         }
 
-        private static StockAdjustmentRow Adjust(SQLiteConnection conn, StockAdjustmentLine line, int userId)
+        /// <summary>One correction. The caller holds a BEGIN IMMEDIATE transaction.</summary>
+        internal static StockAdjustmentRow Adjust(SQLiteConnection conn, StockAdjustmentLine line, int userId)
         {
             var batch = conn.Rows("SELECT item_id, remaining_qty, damaged_qty FROM batches WHERE id=@b",
                     r => new { Item = r.Int(0), Remaining = r.Int(1), Damaged = r.Int(2) }, ("@b", line.BatchId)).FirstOrDefault()
@@ -82,7 +84,9 @@ namespace Madara.Service.Handlers
             if (change == 0) throw new HttpException(400, "nothing to change");
             if (change > 0 && (line.FromDamaged || WriteOffs.Contains(line.Reason)))
                 throw new HttpException(400, (line.FromDamaged ? "damaged" : line.Reason) + " stock can only be taken off");
-            if (after < 0 || after > int.MaxValue) throw new HttpException(409, "not enough stock in the batch", "below_reserved");
+            // only a rise is limited, so a batch already above the limit can still be corrected downwards
+            if (change > 0 && after > MaxBatchQty) throw new HttpException(400, "quantity is too large");
+            if (after < 0) throw new HttpException(409, "not enough stock in the batch", "below_reserved");
 
             long sellable = batch.Remaining, sellableChange = 0, damagedChange = 0;
             if (line.FromDamaged)

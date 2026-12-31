@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 
 namespace Madara.Client
 {
-    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels, StockAdjust, Suppliers, MedicineSales }
+    public enum NavIcon { None, Dashboard, Slip, Cashier, Dispense, Returns, Bills, Items, Goods, Expiring, Prescriptions, Reports, Users, Settings, Banknote, Card, Menu, FullScreen, Labels, StockAdjust, Suppliers, MedicineSales, PurchaseOrders, Reorder, PriceUpdate, Claims, Attendance, Targets, Messages, StockCount }
 
     /// <summary>Simple line icons on a 16x16 grid. Drawn here because Windows 8.1 has no icon font to rely on.</summary>
     public static class NavIcons
@@ -48,6 +48,22 @@ namespace Madara.Client
                     case NavIcon.Card: Box(1, 3, 14, 10); L(1, 6, 15, 6); L(3.5f, 10, 7, 10); break;
                     case NavIcon.Menu: L(2, 4, 14, 4); L(2, 8, 14, 8); L(2, 12, 14, 12); break;
                     case NavIcon.Labels: g.DrawPolygon(p, new[] { new PointF(1.5f, 2), new PointF(8, 2), new PointF(14.5f, 8.5f), new PointF(8.5f, 14.5f), new PointF(1.5f, 7.5f) }); Ring(4, 4.5f, 2.2f, 2.2f); break;
+                    case NavIcon.PurchaseOrders:      // an order sheet with an arrow going out
+                        g.DrawLines(p, new[] { new PointF(10, 9), new PointF(10, 1), new PointF(2, 1), new PointF(2, 15), new PointF(10, 15) });
+                        L(4.5f, 5, 7.5f, 5); L(4.5f, 8, 7.5f, 8); L(7.5f, 12, 15, 12); L(12.5f, 9.5f, 15, 12); L(12.5f, 14.5f, 15, 12); break;
+                    case NavIcon.Reorder:      // round again
+                        g.DrawArc(p, 2, 2, 12, 12, 30, 140); g.DrawArc(p, 2, 2, 12, 12, 210, 140);
+                        L(13.5f, 2.5f, 13.2f, 6.2f); L(9.8f, 5.5f, 13.2f, 6.2f); L(2.5f, 13.5f, 2.8f, 9.8f); L(6.2f, 10.5f, 2.8f, 9.8f); break;
+                    case NavIcon.PriceUpdate:      // a percent sign
+                        L(3, 13, 13, 3); Ring(2, 2, 4.5f, 4.5f); Ring(9.5f, 9.5f, 4.5f, 4.5f); break;
+                    case NavIcon.Claims:      // a shield with a tick
+                        g.DrawPolygon(p, new[] { new PointF(8, 1), new PointF(14, 3.5f), new PointF(13, 10.5f), new PointF(8, 15), new PointF(3, 10.5f), new PointF(2, 3.5f) });
+                        L(5.3f, 7.8f, 7.3f, 9.8f); L(7.3f, 9.8f, 10.8f, 5.8f); break;
+                    case NavIcon.Attendance: Box(1.5f, 3, 13, 12); L(1.5f, 6.5f, 14.5f, 6.5f); L(5, 1, 5, 4); L(11, 1, 11, 4); L(5.5f, 10.5f, 7.3f, 12.3f); L(7.3f, 12.3f, 10.8f, 8.8f); break;
+                    case NavIcon.Targets: Ring(1, 1, 14, 14); Ring(4.5f, 4.5f, 7, 7); Ring(7, 7, 2, 2); break;
+                    case NavIcon.Messages: g.DrawPolygon(p, new[] { new PointF(1.5f, 2.5f), new PointF(14.5f, 2.5f), new PointF(14.5f, 11), new PointF(7, 11), new PointF(3.5f, 14.5f), new PointF(3.5f, 11), new PointF(1.5f, 11) }); L(4.5f, 5.5f, 11.5f, 5.5f); L(4.5f, 8, 9, 8); break;
+                    case NavIcon.StockCount:      // a clipboard with a tick
+                        Box(2.5f, 2.5f, 11, 12.5f); Box(5.5f, 1, 5, 3); L(5, 9.5f, 7, 12); L(7, 12, 11.5f, 6.5f); break;
                     case NavIcon.FullScreen:
                         L(2, 6, 2, 2); L(2, 2, 6, 2); L(10, 2, 14, 2); L(14, 2, 14, 6);
                         L(14, 10, 14, 14); L(14, 14, 10, 14); L(6, 14, 2, 14); L(2, 14, 2, 10); break;

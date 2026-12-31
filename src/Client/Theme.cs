@@ -256,16 +256,20 @@ namespace Madara.Client
             // the widest column takes up whatever width is left
             int[] designed = null;
             int seen = -1;
+            bool fitting = false;
             list.SizeChanged += (s, e) =>
             {
                 // also raised when a scrollbar comes or goes: a horizontal one changes only the height, and
                 // answering that by resizing a column brings and takes it away again for ever
-                if (list.Columns.Count == 0 || list.ClientSize.Width == seen) return;
+                // resizing a column can bring a scrollbar, which raises this again inside itself: never answer that one
+                if (fitting || list.Columns.Count == 0 || list.ClientSize.Width == seen) return;
                 seen = list.ClientSize.Width;
                 designed = designed ?? list.Columns.Cast<ColumnHeader>().Select(c => c.Width).ToArray();
                 int widest = Array.IndexOf(designed, designed.Max());
                 int others = designed.Where((w, i) => i != widest).Sum();
-                list.Columns[widest].Width = Math.Max(90, list.ClientSize.Width - others - 2);
+                fitting = true;
+                try { list.Columns[widest].Width = Math.Max(90, list.ClientSize.Width - others - 2); }
+                finally { fitting = false; }
             };
         }
 

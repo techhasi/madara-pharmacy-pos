@@ -149,7 +149,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Errors: 401, 403, 409 (shift already open for this user).
 
 ### POST /shifts/{id}/close
-- Role: cashier | owner (must be the opener or owner)
+- Role: cashier | pharmacist | owner (must be the opener or owner)
 - Request: `{ counted_cash_cents: int, notes?: string }`
 - Response 200: `{ id, expected_cash_cents, counted_cash_cents, variance_cents, closed_at }`
 - Errors: 401, 403, 404, 409 (already closed).
@@ -420,6 +420,7 @@ Money is integer cents. See docs/specs/suppliers.md. 403 for roles not listed.
 - `GET /suppliers/{id}/credit` (owner and chosen staff): `{ outstanding_cents, credit_limit_cents, last_grn_no }` (`last_grn_no` null if none).
   The limit is a warning on the goods received screen; the service does not refuse anything because of it.
 - `GET /suppliers/{id}/statement` (preparer, owner): `{ supplier, entries: [ { date, type: grn|return|payment, id, number, details, charge_cents, credit_cents, balance_cents } ], invoices: [ open ones: { grn_id, invoice_no, invoice_date, due_date, total_cents, paid_cents, open_cents } ], unallocated_cents }`
+  Staff who are not chosen get no `credit_cents` on returns, no `balance_cents` from the first return onward and no `unallocated_cents`.
 - `POST /supplier-payments` (owner): `{ supplier_id, amount_cents, method: cash|cheque|transfer, cheque_no?, cheque_date?, reference?, note?, allocations?: [ { grn_id, amount_cents } ] }` -> 201 `{ id, outstanding_cents }`. 422 `over_allocation`.
 - `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, damaged, reserved, cost_cents } ] }`
 - `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty, from_damaged? } ] }` -> 201 the return note. A batch may appear once from sellable and once from damaged stock. 409 `insufficient_stock`, 422 `wrong_supplier`.
@@ -467,3 +468,124 @@ See docs/specs/supplier-invoices.md. Money is integer cents. All three below: ow
 - `GET /reports/cashier-summary` also returns `cards` and `refunds_cents`. `GET /reports/sales` also returns `cards`
   (empty when filtered to another method). Older card payments show as `Not recorded`.
 - Database version 9: `bill_payments.card_company`, `cash_movements.credit_note_id`.
+
+## 16 Purchasing and prices (WP-B)
+
+All need a token. "Buyer" = owner or chosen staff (`users.can_manage_stock`). Money is cents, percentages basis points.
+
+- `GET /purchase-orders?status=open|all&supplier_id=` (buyer): `{ orders: [order without lines] }`, newest first, up to 500.
+  Open = `draft`, `sent`, `part_received`. `GET /purchase-orders/{id}`: `{ id, po_no, supplier_id, supplier, status, note,
+  created_at, created_by, sent_at, total_cents, line_count, lines: [{ item_id, code, name, unit_name, pack_size, qty,
+  received_qty, unit_cost_cents, amount_cents }] }`. The cost is the supplier's last, an estimate.
+- `POST /purchase-orders` (buyer) `{ supplier_id, note, lines: [{ item_id, qty }], append_to_draft }` -> 201 order.
+  Quantities are units. `append_to_draft` adds to the supplier's latest draft when there is one; 409 `po_full` when that
+  would pass 500 lines.
+- `PUT /purchase-orders/{id}` (buyer): `{ note, lines }`, drafts only (409 `not_draft`). The supplier cannot change.
+- `POST /purchase-orders/{id}/send` (draft), `/cancel` (draft, sent), `/close` (part_received); else 409 `wrong_status`.
+- `POST /grns` also takes `purchase_order_id`: the order must be `sent` or `part_received` (409 `po_not_open`) and of the
+  same supplier (422 `po_supplier`). Confirming adds each item's paid units (not bonus) to the order's lines; all lines
+  met makes it `received`, otherwise `part_received`. An order changes no stock and no dues.
+- `GET /reorder-suggestions?supplier_id=` (buyer or preparer): `{ sales_days, cover_days, items: [{ item_id, code, name,
+  supplier_id, supplier, sold_qty, on_hand, on_order, min_stock, max_stock, need_qty, pack_size, packs, order_qty,
+  unit_cost_cents, amount_cents }] }`. Cost fields are null unless the caller is a buyer. Settings `reorder_sales_days`
+  (30), `reorder_cover_days` (14).
+- `GET /prices/bulk-filters` (buyer): `{ suppliers: [{id,name}], categories: [{id,name}], manufacturers: [string] }`.
+- `POST /prices/bulk-preview` (buyer) `{ supplier_id, manufacturer, category_id, q, all, mode: "percent"|"margin",
+  selling_bps, wholesale_bps, round_to_cents: 0|100|500|1000 }` -> `{ rows: [{ item_id, code, name, cost_cents,
+  old_selling_cents, new_selling_cents, old_wholesale_cents, new_wholesale_cents, retail_cents, below_cost, off_retail }],
+  token, skipped }`. Only items whose price would change. Saves nothing.
+- `POST /prices/bulk-apply` (buyer): the same body plus `token` -> `{ changed }`. One transaction: an `item_prices` row per
+  item (`change_reason` `bulk`) and one `price_bulk` audit entry. 409 `preview_stale` when the result has changed.
+- `GET /reports/price-comparison?q=` (buyer): `{ total_items, rows: [{ item_id, code, name, supplier, cost_cents, date,
+  selling_cents, margin_bps, cheapest }] }`, each supplier's last paid unit cost in 12 months, first 200 items.
+- Database version 12: `purchase_orders`, `purchase_order_lines`, `grns.purchase_order_id`, `item_prices.change_reason`.
+
+## 17 Money reports and banking (WP-C)
+
+Owner only; every other role gets 403. Money is integer cents. Database version 13: `cheques`, `bank_accounts`,
+`bank_deposits`.
+
+- `GET /reports/profit-loss?from&to` (dates `yyyy-MM-dd`, today if empty, at most 400 days):
+  `{ from, to, total_sales_cents, returns_cents, net_sales_cents, cost_cents, returned_cost_cents, gross_profit_cents,
+  expenses: [{ reason, amount_cents }], expenses_cents, net_profit_cents }`. Down to gross profit as reports.md
+  "Profit"; expenses are cash movements of type `expense` and `petty`.
+- `GET /reports/exceptions?from&to&type&user_id`: `{ from, to, rows: [{ at, type, label, user_id, user, reference,
+  details, amount_cents }] }`, newest first. Types: `cancelled_bill`, `discount_override`, `below_cost`, `off_mrp`,
+  `price_change`, `stock_adjustment`, `return_without_bill`, `cash_refund`, `void_sale`, `reprint`, `denied`,
+  `lockout`, `cash_difference`.
+- `GET /cheques?direction=given|received&status&due_days`: `{ cheques: [{ id, direction, source_type, party, cheque_no,
+  bank, due_date, amount_cents, status, status_date, status_by, details }], received_cents, given_cents }`. The totals
+  are of the pending and deposited cheques listed. Reading adds the cheques of supplier payments, bill payments and pay
+  later settlements once each. `due_days` keeps pending or deposited cheques dated up to that many days ahead, overdue
+  ones and those with no date.
+- `POST /cheques { party, cheque_no, bank, due_date, amount_cents, note }` -> 201 `{ id }`: a received cheque entered
+  by hand. The party is stored encrypted.
+- `POST /cheques/{id}/status { status, date, note }`: `pending -> deposited -> cleared`; `bounced` from pending or
+  deposited; `cancelled` from pending. Else 409 `wrong_status`. `date` is today if empty, never in the future, and for
+  `cleared` or `bounced` not before the deposit date (400). Marking a received cheque `deposited` needs `account_id`
+  (400 without) and records a cheque deposit. No balance or bill changes.
+- A cheque of a cancelled bill (`bill_cancelled` in the list) is left out of the totals and cannot be deposited (422
+  `bill_cancelled`). A bounced cheque is taken out of its deposit's `amount_cents` and the account's `deposited_cents`.
+- `GET /bank-accounts`: `{ accounts: [{ id, bank, branch, account_name, account_no, deposited_cents }] }`;
+  `POST /bank-accounts { bank, branch, account_name, account_no }` -> 201 `{ id }`, 409 if already listed.
+- `GET /bank-deposits`: `{ deposits: [{ id, date, account, method, amount_cents, cheques, slip_no, note, by }] }`.
+- `POST /bank-deposits { account_id, date, method: cash|cheque, amount_cents, cheque_ids, slip_no, note }` -> 201
+  `{ id, amount_cents }`. A cheque deposit takes pending received cheques, adds them up and marks them deposited, all in
+  one transaction.
+
+## 19 Staff, messages, claims (WP-E)
+
+All under /api/v1. Money is integer cents. Patient and message text is stored encrypted and never written to the audit log.
+
+| Method and path | Roles | Body / query | Answer |
+|---|---|---|---|
+| GET /messages | owner | `status=` | `{provider, owner_phone_set, messages:[{id, channel, kind, customer_id, phone, body, status, attempts, last_error, created_at, sent_at}]}`; `provider` is absent while none is set |
+| POST /messages | owner | `{channel: sms\|whatsapp, customer_id or phone, kind: message\|promotion\|refill, body}` | 201 `{id}`; 400 without the consent the kind needs |
+| POST /messages/{id}/cancel, /retry | owner | | cancel: queued or failed; retry: failed; else 409 |
+| GET /reports/closing-message | owner | `date=` (today) | `{date, text, bills, sales_cents, returns_cents, methods, cancelled_bills, cancelled_cents, expected_cash_cents, counted_cash_cents, open_shifts}` |
+| POST /reports/closing-message/send | owner | `date=` | 201 `{id}`; 409 without `owner_phone` |
+| GET /attendance | all | `from=&to=` (this month), `user_id=` (owner) | `{from, to, clocked_in, records, days, months}`; others than the owner see their own |
+| POST /attendance/clock-out | all | | `{id}`; 409 when not clocked in today |
+| PUT /attendance/{id} | owner | `{clock_in, clock_out` (local `yyyy-MM-dd HH:mm`)`, reason}` | `{id}` |
+| GET /targets | owner | `month=yyyy-MM` | `{month, shop_cents, staff:[{user_id, name, target_cents, rate_bps}]}` |
+| PUT /targets | owner | `{month, user_id (0 = shop), amount_cents (0 = none)}` | |
+| GET /commission | owner | `from=&to=` | `{staff:[{user_id, name, sales_cents, returns_cents, net_cents, rate_bps, commission_cents}]}` |
+| PUT /commission/rates | owner | `{user_id, rate_bps 0..10000}` | |
+| GET /reports/non-moving | owner | | `{days, count, value_cents, items:[{item_id, code, name, qty, value_cents, last_sold}]}` |
+| GET /insurers | cashier, pharmacist, owner | | `{insurers:[{id, name, active}]}` |
+| POST /insurers, PUT /insurers/{id} | owner | `{name, active}` | 409 on a name already listed |
+| GET /claims, /claims/{id} | cashier, pharmacist, owner | `q=` claim or invoice number | claim(s) with bill lines, totals, `returns_cents`, `print_count` |
+| POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, insurer_id, member_no, patient_name, doctor?}` | 201 claim; 409 for a cancelled bill or a bill that has a claim |
+| POST /claims/{id}/print | cashier, pharmacist, owner | | call after the page has gone to the printer; `copy` true after the first; 409 if the bill was cancelled |
+
+GET /reports/dashboard also answers `non_moving` (top 10 by cost value, with `count`) and `targets`
+`{month, month_target_cents, month_net_cents, today_target_cents, today_net_cents}`.
+Login clocks the user in unless the station starts with `phone-`. The closing message covers the shifts opened on its date, including sales after midnight. Closing the last open shift queues it
+when `owner_phone` is set. Settings: `owner_phone`, `non_moving_days` (90).
+
+## 18 Stock count and phone pages (WP-D)
+
+Counting roles: preparer, pharmacist, owner and chosen staff (`can_manage_stock`). Post and cancel: owner and chosen staff.
+No response carries a cost.
+
+| Method and path | Body / query | Result |
+|---|---|---|
+| GET /stock-counts | | `{counts:[{id,name,scope,rack,supplier_id,supplier_name,status,created_by,created_at,closed_at,counted}], can_post}`; open first |
+| GET /stock-counts/options | | `{racks:[..], suppliers:[{id,name}]}` |
+| POST /stock-counts | `{name, scope: all\|rack\|supplier, rack?, supplier_id?}` | 201 count |
+| GET /stock-counts/{id}/batches | `q` (code, barcode, name, batch no), `uncounted=true` | `{total, batches:[{batch_id,code,name,rack,batch_no,expiry_date,counted_qty,posted,seen}]}`, at most 100; no system quantity. Without `q`, batches with no stock and no figure are left out |
+| GET /stock-counts/{id} | `review=true` | `{count, lines:[..], uncounted, can_post, revision}`; `revision`, `expected`, `difference`, `held`, `sold_during_count` only with review and for those who post |
+| PUT /stock-counts/{id}/lines | `{lines:[{batch_id, counted_qty, seen}]}` or `{lines:[{note, counted_qty}]}`; `counted_qty: null` removes (`batch_id`, or `line_id` for a note) | count. 400 `out_of_scope`, 409 `line_posted`, `count_closed`, `stock_moved` (batch sold or changed since listed; `seen` missing or old) |
+| POST /stock-counts/{id}/post | `{revision}` from the review | `{status, posted, unchanged, noted, refused:[{batch_id,name,batch_no,reason}]}`; `status` stays `open` when something is refused. 409 `count_closed`, `count_changed` (review again) |
+| POST /stock-counts/{id}/cancel | | count; status `posted` if anything was already posted |
+
+Posting is one `BEGIN IMMEDIATE` transaction. For each counted batch the change is `counted - system quantity when counted`,
+made as a `counted` stock adjustment. A batch with a change is refused while unpaid slips hold units of it, if units were
+held when it was counted, if it was adjusted since it was counted, or if the change would take it below zero.
+
+**Phone pages:** GET `/m/`, `/m/app.js`, `/m/app.css` (not under /api/v1). 404 unless setting `phone_access_enabled` = 1
+(owner, `PUT /settings/phone_access_enabled`, default 0). They use the routes above, `auth/login` and
+`reports/dashboard`, with `X-Station: phone-<id>` and the bearer token in the header only. While the setting is 0, any
+`/api` request from a `phone-` station is 403 `phone_off`.
+
+**Sign-in limit (all clients):** 20 refused sign-ins from one address within 10 minutes give 429 `too_many_attempts`.

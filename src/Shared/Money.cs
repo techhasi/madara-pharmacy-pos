@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Madara.Shared
 {
@@ -17,6 +18,8 @@ namespace Madara.Shared
         {
             cents = 0;
             text = (text ?? "").Trim();
+            // decimal.TryParse takes a comma anywhere, so "12,50" would be read as 1250
+            if (text.IndexOf(',') >= 0 && !Regex.IsMatch(text, @"^[1-9][0-9]{0,2}(,[0-9]{3})+(\.[0-9]*)?$")) return false;
             if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands,
                                   CultureInfo.InvariantCulture, out var value)) return false;
             if (value > Max / 100 || value * 100 != decimal.Truncate(value * 100)) return false;

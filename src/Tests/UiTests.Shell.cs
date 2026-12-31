@@ -129,7 +129,7 @@ namespace Madara.Tests
         public void Every_side_menu_entry_has_its_own_icon() => Sta(async () =>
         {
             var pages = MainForm.ViewsFor(await SignIn("owner", "O1")).Select(v => (v.Title, MainForm.Place(v).Icon)).ToList();
-            Assert.Equal(17, pages.Count);
+            Assert.Equal(26, pages.Count);
             using (var sheet = new Bitmap(260, pages.Count * 24))
             using (var all = Graphics.FromImage(sheet))
             {

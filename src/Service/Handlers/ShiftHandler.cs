@@ -8,6 +8,9 @@ namespace Madara.Service.Handlers
 {
     public static class ShiftHandler
     {
+        // the same ceiling as a supplier payment; far above any drawer, far below where the sums overflow
+        private const long MaxCents = 1_000_000_000_000;
+
         /// <summary>
         /// Opening float + cash taken (less change given) + paid in - paid out - petty - expense.
         /// A cancelled bill stays in: the customer holds a credit note, so no cash left the drawer.
@@ -28,6 +31,7 @@ namespace Madara.Service.Handlers
             var info = rc.Auth("cashier", "pharmacist", "owner");
             var req = rc.Required<OpenShiftRequest>();
             if (req.OpeningCashCents < 0) throw new HttpException(400, "opening cash cannot be negative");
+            if (req.OpeningCashCents > MaxCents) throw new HttpException(400, "opening cash is too large");
 
             using (var conn = Db.Open())
             {
@@ -52,6 +56,7 @@ namespace Madara.Service.Handlers
             var req = rc.Required<CashMovementRequest>();
             if (!new[] { "paid_in", "paid_out", "petty", "expense" }.Contains(req.Type)) throw new HttpException(400, "unknown movement type");
             if (req.AmountCents <= 0) throw new HttpException(400, "amount must be positive");
+            if (req.AmountCents > MaxCents) throw new HttpException(400, "amount is too large");
             if (string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
 
             using (var conn = Db.Open())
@@ -80,10 +85,11 @@ namespace Madara.Service.Handlers
         // ── POST /api/v1/shifts/{id}/close ───────────────────────────────────
         public static object Close(RequestContext rc)
         {
-            var info = rc.Auth("cashier", "owner");
+            var info = rc.Auth("cashier", "pharmacist", "owner");      // whoever may open one
             int id = rc.RouteId();
             var req = rc.Required<CloseShiftRequest>();
             if (req.CountedCashCents < 0) throw new HttpException(400, "counted cash cannot be negative");
+            if (req.CountedCashCents > MaxCents) throw new HttpException(400, "counted cash is too large");
 
             using (var conn = Db.Open())
             {
@@ -92,7 +98,7 @@ namespace Madara.Service.Handlers
                 {
                     RequireOpenShift(conn, id, info);
                     long expected = ExpectedCash(conn, id);
-                    long variance = req.CountedCashCents - expected;
+                    long variance = checked(req.CountedCashCents - expected);
                     string note = req.Notes?.Trim() ?? "";
                     if (variance != 0) note = $"{note} variance_cents={variance}".Trim();
                     conn.Exec(@"UPDATE shifts SET closed_at=datetime('now'), closed_by=@u, counted_cash_cents=@c,
@@ -127,7 +133,11 @@ namespace Madara.Service.Handlers
                     result.ExpenseCents = Moved("expense");
                 });
                 // the day's takings are complete once nobody has a shift open
-                if (conn.Long("SELECT COUNT(*) FROM shifts WHERE closed_at IS NULL") == 0) Backup.Current?.RunInBackground();
+                if (conn.Long("SELECT COUNT(*) FROM shifts WHERE closed_at IS NULL") == 0)
+                {
+                    MessageHandler.QueueClosingFor(conn, id);
+                    Backup.Current?.RunInBackground();
+                }
                 return result;
             }
         }

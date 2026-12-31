@@ -62,7 +62,7 @@ namespace Madara.Shared
     public class StockAlert  { public string Name; [JsonProperty("on_hand")] public int OnHand; [JsonProperty("min_stock")] public int MinStock; }
     public class ExpiryAlert { public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; public int Qty; }
 
-    public class DashboardDto
+    public partial class DashboardDto
     {
         [JsonProperty("net_today_cents")] public long NetTodayCents;
         [JsonProperty("net_yesterday_cents")] public long NetYesterdayCents;
@@ -219,7 +219,7 @@ namespace Madara.Shared
     public class PrescriptionLineRequest { [JsonProperty("item_id")] public int ItemId; public string Dose; [JsonProperty("duration_days")] public int DurationDays; public string Instructions; }
 
     // ── GRN ──────────────────────────────────────────────────────────────────
-    public class CreateGrnRequest
+    public partial class CreateGrnRequest
     {
         [JsonProperty("supplier_id")] public int SupplierId;
         [JsonProperty("invoice_no")] public string InvoiceNo;
@@ -489,8 +489,8 @@ namespace Madara.Shared
     public class StatementEntry
     {
         public string Date; public string Type; public int Id; public string Number; public string Details;
-        [JsonProperty("charge_cents")] public long ChargeCents; [JsonProperty("credit_cents")] public long CreditCents;
-        [JsonProperty("balance_cents")] public long BalanceCents;
+        [JsonProperty("charge_cents")] public long ChargeCents; [JsonProperty("credit_cents")] public long? CreditCents;
+        [JsonProperty("balance_cents")] public long? BalanceCents;
         /// <summary>VAT inside the charge of a goods received entry.</summary>
         [JsonProperty("vat_cents")] public long VatCents;
     }
@@ -507,7 +507,7 @@ namespace Madara.Shared
         public List<StatementEntry> Entries = new List<StatementEntry>();
         public List<SupplierInvoice> Invoices = new List<SupplierInvoice>();
         /// <summary>Payments and return credits not set against a particular invoice.</summary>
-        [JsonProperty("unallocated_cents")] public long UnallocatedCents;
+        [JsonProperty("unallocated_cents")] public long? UnallocatedCents;
     }
     public class SupplierPaymentRequest
     {

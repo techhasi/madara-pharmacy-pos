@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using ClosedXML.Excel;
 using Madara.Shared;
@@ -13,6 +14,7 @@ using MigraDoc.DocumentObjectModel.Shapes;
 using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using PdfSharp.Drawing;
+using PdfSharp.Fonts;
 using BorderStyle = MigraDoc.DocumentObjectModel.BorderStyle;
 using Orientation = MigraDoc.DocumentObjectModel.Orientation;
 
@@ -218,15 +220,85 @@ namespace Madara.Client
 
         // ── PDF, laid out like the shop's stock report ───────────────────────
         private const string Face = "Segoe UI";
+
+        private static bool IsSinhala(string s) => s != null && s.Any(ch => ch >= '\u0D80' && ch <= '\u0DFF');
+
+        private static readonly string Collection = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "Nirmala.ttc");
+
+        // before the first font of the process is made: PdfSharp refuses a resolver after that
+        static ReportExport() => GlobalFontSettings.FontResolver = new CollectionFonts();
+
+        /// <summary>Iskoola Pota comes with Windows 8.1; newer Windows may have only Nirmala UI, in a font collection.</summary>
+        private static string SinhalaFace()
+        {
+            using (var installed = new System.Drawing.Text.InstalledFontCollection())
+            {
+                bool Has(string name) => installed.Families.Any(f => f.Name == name);
+                if (Has("Iskoola Pota")) return "Iskoola Pota";
+                if (File.Exists(Collection)) return CollectionFonts.Family;
+                return Has("Nirmala UI") ? "Nirmala UI" : Face;
+            }
+        }
+
+        /// <summary>
+        /// PdfSharp 1.50 cannot read a .ttc file, so its first face (Nirmala UI regular) is copied out as a plain
+        /// font. Every other family is left to Windows.
+        /// </summary>
+        private sealed class CollectionFonts : IFontResolver
+        {
+            public const string Family = "Madara Sinhala";
+
+            public FontResolverInfo ResolveTypeface(string familyName, bool isBold, bool isItalic)
+                => familyName == Family ? new FontResolverInfo(Family, isBold, isItalic)     // bold and italic are drawn from it
+                    : PlatformFontResolver.ResolveTypeface(familyName, isBold, isItalic);
+
+            public byte[] GetFont(string faceName) => faceName == Family ? FirstFace(File.ReadAllBytes(Collection)) : null;
+
+            private static byte[] FirstFace(byte[] all)
+            {
+                int Number(int at, int size) { int n = 0; for (int i = 0; i < size; i++) n = n << 8 | all[at + i]; return n; }
+                int face = Number(12, 4), tables = Number(face + 4, 2), head = 12 + 16 * tables;
+                var font = new MemoryStream();
+                font.Write(all, face, head);
+                for (int t = 0; t < tables; t++)
+                {
+                    int record = 12 + 16 * t, from = Number(face + record + 8, 4), length = Number(face + record + 12, 4);
+                    int to = (int)font.Length;
+                    font.Position = record + 8;
+                    font.Write(new[] { (byte)(to >> 24), (byte)(to >> 16), (byte)(to >> 8), (byte)to }, 0, 4);
+                    font.Position = to;
+                    font.Write(all, from, length);
+                    while (font.Length % 4 != 0) font.WriteByte(0);
+                    font.Position = font.Length;
+                }
+                return font.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// PdfSharp draws letters in the order typed and does no shaping. The vowel signs written to the left of their
+        /// consonant are moved there, and the two-part ones split round it.
+        /// </summary>
+        private static string Visual(string s)
+        {
+            if (!IsSinhala(s)) return s;
+            s = s.Replace("\u0DDA", "\u0DD9\u0DCA").Replace("\u0DDC", "\u0DD9\u0DCF")
+                 .Replace("\u0DDD", "\u0DD9\u0DCF\u0DCA").Replace("\u0DDE", "\u0DD9\u0DDF");
+            // a consonant, with any joined to it (virama, zero width joiner, consonant)
+            return Regex.Replace(s, "((?:[\u0D9A-\u0DC6]\u0DCA\u200D)*[\u0D9A-\u0DC6])([\u0DD9\u0DDB])", "$2$1");
+        }
         private const double Size = 8, Margin = 12, Padding = 7;      // points, millimetres, points
 
         private static void Pdf(ReportDocument report, string path)
         {
             var all = report.Totals == null ? report.Rows : report.Rows.Concat(new[] { report.Totals }).ToList();
+            // Segoe UI has no Sinhala letters, so a report that holds any is set in a face that does
+            string face = all.SelectMany(r => r).OfType<string>()
+                .Concat(new[] { report.Shop.Name, report.Shop.Address, report.Filters }).Any(IsSinhala) ? SinhalaFace() : Face;
             double[] need = new double[report.Columns.Length], least = new double[report.Columns.Length], full = new double[report.Columns.Length];
             using (var g = XGraphics.CreateMeasureContext(new XSize(2000, 2000), XGraphicsUnit.Point, XPageDirection.Downwards))
             {
-                XFont plain = new XFont(Face, Size), bold = new XFont(Face, Size, XFontStyle.Bold);
+                XFont plain = new XFont(face, Size), bold = new XFont(face, Size, XFontStyle.Bold);
                 double Width(string text, XFont font) => g.MeasureString(text, font).Width + Padding;
                 for (int c = 0; c < report.Columns.Length; c++)
                 {
@@ -247,7 +319,7 @@ namespace Madara.Client
             doc.Info.Title = report.Title;
             doc.Info.Author = report.Shop.Name ?? "";
             var normal = doc.Styles[StyleNames.Normal];
-            normal.Font.Name = Face;
+            normal.Font.Name = face;
             normal.Font.Size = Size;
 
             var section = doc.AddSection();
@@ -318,7 +390,7 @@ namespace Madara.Client
                 logo.LockAspectRatio = true;
                 logo.Height = Unit.FromMillimeter(10);
             }
-            var shop = name.AddFormattedText("  " + (report.Shop.Name ?? "").ToUpperInvariant(), TextFormat.Bold);
+            var shop = name.AddFormattedText("  " + Visual((report.Shop.Name ?? "").ToUpperInvariant()), TextFormat.Bold);
             shop.Size = 16;
             var title = top.Rows[0].Cells[1].AddParagraph(report.Title);
             title.Format.Font.Size = 13;
@@ -332,11 +404,11 @@ namespace Madara.Client
 
             var under = Pair(width * 0.55);
             foreach (var line in new[] { report.Shop.Address }.Concat(Contacts(report.Shop)).Where(l => !string.IsNullOrEmpty(l)))
-                under.Rows[0].Cells[0].AddParagraph(line);
+                under.Rows[0].Cells[0].AddParagraph(Visual(line));
             under.Rows[0].Cells[1].AddParagraph(report.Period);
             under.Rows[0].Cells[1].AddParagraph(PrintedOn());
 
-            var filters = header.AddParagraph(report.Filters ?? "");
+            var filters = header.AddParagraph(Visual(report.Filters ?? ""));
             filters.Format.Font.Color = Colors.Gray;
             filters.Format.SpaceBefore = 3;
         }
@@ -403,7 +475,7 @@ namespace Madara.Client
                 row.Cells[0].AddParagraph(first);
                 for (int i = 0; i < columns.Count; i++)
                 {
-                    row.Cells[i + 1].AddParagraph(cell(columns[i]));
+                    row.Cells[i + 1].AddParagraph(Visual(cell(columns[i])));
                     if (report.Right[columns[i]]) row.Cells[i + 1].Format.Alignment = ParagraphAlignment.Right;
                 }
                 return row;

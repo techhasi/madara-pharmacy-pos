@@ -64,6 +64,9 @@ namespace Madara.Tests
     /// <summary>A real service on a free localhost port with its own temporary data folder.</summary>
     public sealed class TestService : IDisposable
     {
+        /// <summary>The newest schema version (PRAGMA user_version) after all migrations. Raise it with each new upgrade.</summary>
+        public const int LatestSchema = 15;
+
         public readonly string DataDir;
         public readonly string Url;
         private ServiceHost _host;

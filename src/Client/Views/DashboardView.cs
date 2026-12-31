@@ -16,14 +16,17 @@ namespace Madara.Client.Views
         internal readonly Label Sales, SalesNote, Bills, BillsNote, Stock, StockNote, Expiry, ExpiryNote;
         internal readonly BarChart Week, Methods, Top;
         internal readonly ListView Low, Expiring, Latest;
+        internal readonly ListView Idle;
+        internal readonly Label IdleNote, TargetMonth, TargetToday;
+        private NonMovingSummary _idle;
 
         public DashboardView(Api api) : base(api)
         {
             // a tile is three fixed rows sized from its fonts, so the figure can never sit on the note under it
             int caption = Theme.Body.Height + 4, figure = Theme.Figure.Height + 4, under = Theme.Small.Height * 2 + 4;
             // the chart row holds a title and all eight payment methods; the last row is used only in a narrow window
-            int[] heights = { 50, caption + figure + under + 28, 248, 210, 0 };
-            var page = new TableLayoutPanel { Dock = DockStyle.Top, Height = heights.Sum(), ColumnCount = 12, RowCount = 5 };
+            int[] heights = { 50, caption + figure + under + 28, 248, 210, 0, 420 };     // the last holds ten items without scrolling
+            var page = new TableLayoutPanel { Dock = DockStyle.Top, Height = heights.Sum(), ColumnCount = 12, RowCount = 6 };
             for (int i = 0; i < 12; i++) page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 12));
             foreach (var height in heights) page.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
 
@@ -83,6 +86,35 @@ namespace Madara.Client.Views
             Low = Card(0, 3, 4, "Running low", Make.Grid("Item:150", "Left:50:r", "Minimum:80:r"));
             Expiring = Card(4, 3, 4, "Expired and expiring", Make.Grid("Item:120", "Expiry:108", "Qty:52:r"));
             Latest = Card(8, 3, 4, "Latest bills today", Make.Grid("Bill:90", "Rs:75:r", "Status:80"));
+            // the second row of lists: what is not selling, and the month against its target
+            var idle = new Panel { Padding = new Padding(0) };
+            Idle = Make.Grid("Item:220", "Stock:60:r", "Cost Rs:90:r", "Last sold:100");
+            IdleNote = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = Theme.Muted };
+            var all = new LinkLabel { Text = "Show the full list", Dock = DockStyle.Right, AutoSize = true, LinkColor = Theme.AccentDark };
+            all.LinkClicked += (s, e) => Run(ShowNonMoving);
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 22 };
+            IdleNote.Dock = DockStyle.Fill;
+            foot.Controls.Add(IdleNote);
+            foot.Controls.Add(all);
+            idle.Controls.Add(Idle);
+            idle.Controls.Add(foot);
+            Idle.Dock = DockStyle.Fill;
+            Card(0, 5, 7, "Non-moving items", idle);
+            Idle.ItemActivate += (s, e) => Run(ShowNonMoving);
+
+            var targets = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            Label Line() => new Label { AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+            TargetMonth = Line();
+            TargetToday = Line();
+            targets.Controls.Add(TargetMonth);
+            targets.Controls.Add(TargetToday);
+            targets.SizeChanged += (s, e) => TargetMonth.MaximumSize = TargetToday.MaximumSize = new Size(Math.Max(100, targets.Width - 4), 0);
+            Card(7, 5, 5, "Sales target (less returns)", targets);
+            targets.Click += (s, e) => Go("Targets");
+            TargetMonth.Click += (s, e) => Go("Targets");
+            TargetToday.Click += (s, e) => Go("Targets");
+            Theme.KeepColumnsFitted(Idle);
+
             Low.ItemActivate += (s, e) => Go("Items", "low");
             Expiring.ItemActivate += (s, e) => Go("Expiring");
             Latest.ItemActivate += (s, e) => Go("Bills");
@@ -116,6 +148,12 @@ namespace Madara.Client.Views
 
         public override void Activated() => Run(LoadData);
 
+        internal async Task ShowNonMoving()
+        {
+            _idle = await Api.Get<NonMovingSummary>("reports/non-moving");
+            using (var form = new NonMovingForm(_idle)) NonMovingForm.Open(form);
+        }
+
         internal async Task LoadData()
         {
             var d = await Api.Get<DashboardDto>("reports/dashboard");
@@ -147,6 +185,18 @@ namespace Madara.Client.Views
             Latest.Items.Clear();
             foreach (var b in latest.Bills.Take(8)) Latest.Add(b, b.BillNo, Money.Format(b.NetCents), b.Status);
             foreach (var list in new[] { Low, Expiring, Latest }) { Theme.ApplySort(list); Theme.FitColumns(list); }
+
+            Idle.Items.Clear();
+            foreach (var i in d.NonMoving.Items) Idle.Add(i, i.Name, i.Qty, Money.Format(i.ValueCents), i.LastSold ?? "never");
+            Theme.ApplySort(Idle);
+            Theme.FitColumns(Idle);
+            IdleNote.Text = d.NonMoving.Count == 0 ? $"Every item in stock has sold in the last {d.NonMoving.Days} days."
+                : $"{d.NonMoving.Count} item(s) not sold in {d.NonMoving.Days} days, Rs {Money.Format(d.NonMoving.ValueCents)} at cost";
+            var t = d.Targets;
+            string Against(long net, long target) => target == 0 ? $"Rs {Money.Format(net)} (no target set)"
+                : $"Rs {Money.Format(net)} of Rs {Money.Format(target)} ({TargetsView.Percent(net, target)})";
+            TargetMonth.Text = "This month: " + Against(t.MonthNetCents, t.MonthTargetCents);
+            TargetToday.Text = "Today: " + Against(t.TodayNetCents, t.TodayTargetCents);
 
             if (d.BackupState == "failed") Say("The last backup failed. Open Reports.");
         }

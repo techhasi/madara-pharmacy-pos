@@ -91,6 +91,22 @@ namespace Madara.Service
             resp.OutputStream.Close();
         }
 
+        /// <summary>A page, script or style sheet of the phone pages, with the headers that keep it to itself.</summary>
+        public static void WriteRaw(HttpListenerResponse resp, int status, RawResponse raw)
+        {
+            resp.StatusCode = status;
+            resp.ContentType = raw.ContentType;
+            resp.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+                                                      "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+            resp.Headers["X-Content-Type-Options"] = "nosniff";
+            resp.Headers["X-Frame-Options"] = "DENY";
+            resp.Headers["Referrer-Policy"] = "no-referrer";
+            resp.Headers["Cache-Control"] = "no-store";
+            resp.ContentLength64 = raw.Body.Length;
+            resp.OutputStream.Write(raw.Body, 0, raw.Body.Length);
+            resp.OutputStream.Close();
+        }
+
         public static T ReadJson<T>(HttpListenerRequest req)
         {
             using (var reader = new System.IO.StreamReader(req.InputStream, System.Text.Encoding.UTF8))

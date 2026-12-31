@@ -26,6 +26,7 @@ namespace Madara.Service.Handlers
             var info = rc.Auth(Sellers);
             var req = rc.Required<CreateQuotationRequest>();
             if (req.Lines == null || req.Lines.Count == 0 || req.Lines.Count > 500) throw new HttpException(400, "lines required");
+            if (req.Lines.Any(l => l == null)) throw new HttpException(400, "a line is empty");
             if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 100000)) throw new HttpException(400, "qty must be a positive number");
 
             using (var conn = Db.Open())

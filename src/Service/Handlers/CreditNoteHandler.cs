@@ -16,6 +16,7 @@ namespace Madara.Service.Handlers
             var req = rc.Required<CreditNoteRequest>();
             if (string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
             if (req.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
+            if (req.Lines.Any(l => l == null)) throw new HttpException(400, "a line is empty");
             if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 100000 || l.UnitPriceCents < 0 || l.UnitPriceCents > 1_000_000_000))
                 throw new HttpException(400, "invalid quantity or price");
 
@@ -60,6 +61,19 @@ namespace Madara.Service.Handlers
                     foreach (var l in req.Lines.Where(l => l.BatchId.HasValue))
                         if (conn.Scalar("SELECT id FROM batches WHERE id=@b AND item_id=@i", ("@b", l.BatchId), ("@i", l.ItemId)) == null)
                             throw new HttpException(400, "batch does not belong to the item");
+                    // against a bill, stock goes back only into a batch sold on it, and no more than that batch gave
+                    if (req.OriginalBillId.HasValue)
+                        foreach (var group in req.Lines.Where(l => l.ReturnStock).GroupBy(l => l.BatchId.Value))
+                        {
+                            long sold = conn.Long("SELECT COALESCE(SUM(qty),0) FROM bill_lines WHERE bill_id=@b AND batch_id=@batch",
+                                ("@b", req.OriginalBillId.Value), ("@batch", group.Key));
+                            long back = conn.Long(@"SELECT COALESCE(SUM(l.qty),0) FROM credit_note_lines l
+                                JOIN credit_notes c ON c.id=l.credit_note_id
+                                WHERE c.original_bill_id=@b AND l.batch_id=@batch AND l.return_stock=1 AND c.status<>'cancelled'",
+                                ("@b", req.OriginalBillId.Value), ("@batch", group.Key));
+                            if (back + group.Sum(l => (long)l.Qty) > sold)
+                                throw new HttpException(422, "return stock only to the batch it was sold from", "wrong_batch");
+                        }
 
                     long total = req.Lines.Sum(l => checked(l.UnitPriceCents * l.Qty));
                     result = Issue(conn, info.UserId, req.OriginalBillId, req.Reason.Trim(), total, req.Lines);

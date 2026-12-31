@@ -276,7 +276,7 @@ namespace Madara.Tests
             _t.Sql("PRAGMA user_version = 8");
 
             _t.Restart();
-            Assert.Equal(10, _t.Count("PRAGMA user_version"));
+            Assert.Equal(TestService.LatestSchema, _t.Count("PRAGMA user_version"));
             _t.Sql("PRAGMA user_version = 8");      // running it again does no harm
             _t.Restart();
             till = _t.Login("cashier", "C1");

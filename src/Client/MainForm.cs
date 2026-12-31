@@ -47,19 +47,28 @@ namespace Madara.Client
             if (Is("pharmacist", "owner")) yield return new DispenseView(api);
             if (Is("assistant", "cashier", "owner")) yield return new CreditNoteView(api);
             if (Is("cashier", "pharmacist", "owner")) yield return new BillsView(api);
+            if (Is("cashier", "pharmacist", "owner")) yield return new ClaimView(api);
             if (Is("assistant", "preparer", "pharmacist", "owner")) yield return new LabelView(api);
             if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new ItemsView(api);
             if (api.CanManageStock) yield return new StockAdjustmentView(api);
+            if (Is("preparer", "pharmacist", "owner") || api.CanManageStock) yield return new StockCountView(api);
             if (api.CanManageStock) yield return new GrnView(api);       // owner and chosen staff (owner's rule)
+            if (api.CanManageStock) yield return new PurchaseOrderView(api);
+            if (api.CanManageStock || Is("preparer")) yield return new ReorderView(api);      // no cost unless chosen
+            if (api.CanManageStock) yield return new PriceUpdateView(api);
             if (Is("preparer", "owner")) yield return new SuppliersView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
             if (Is("pharmacist", "owner")) yield return new PrescriptionView(api);
+            if (Is("owner")) yield return new ChequesView(api);
+            yield return new AttendanceView(api);
+            if (Is("owner")) yield return new TargetsView(api);
             if (Is("owner"))
             {
                 yield return new ReportView(api);
                 yield return new MedicineSalesView(api);
                 yield return new UserView(api);
                 yield return new SettingsView(api);
+                yield return new MessagesView(api);
             }
         }
 
@@ -77,10 +86,19 @@ namespace Madara.Client
                 case "Labels": return ("SALES", NavIcon.Labels);
                 case "Items": return ("STOCK", NavIcon.Items);
                 case "Goods received": return ("STOCK", NavIcon.Goods);
+                case "Purchase orders": return ("STOCK", NavIcon.PurchaseOrders);
+                case "Reorder": return ("STOCK", NavIcon.Reorder);
+                case "Price update": return ("STOCK", NavIcon.PriceUpdate);
                 case "Stock adjustment": return ("STOCK", NavIcon.StockAdjust);
                 case "Suppliers": return ("STOCK", NavIcon.Suppliers);
+                case "Stock count": return ("STOCK", NavIcon.StockCount);
                 case "Expiring": return ("STOCK", NavIcon.Expiring);
                 case "Prescriptions": return ("RECORDS", NavIcon.Prescriptions);
+                case "Cheques and banking": return ("MONEY", NavIcon.Banknote);
+                case "Claim bills": return ("SALES", NavIcon.Claims);
+                case "Attendance": return ("STAFF", NavIcon.Attendance);
+                case "Targets": return ("STAFF", NavIcon.Targets);
+                case "Messages": return ("ADMIN", NavIcon.Messages);
                 case "Reports": return ("ADMIN", NavIcon.Reports);
                 case "Medicine sales": return ("ADMIN", NavIcon.MedicineSales);
                 case "Users": return ("ADMIN", NavIcon.Users);

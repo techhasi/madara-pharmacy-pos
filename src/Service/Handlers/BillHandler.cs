@@ -148,6 +148,7 @@ namespace Madara.Service.Handlers
             else if (req.DiscountType != "percent" && req.DiscountType != "fixed") throw new HttpException(400, "unknown discount type");
             if (req.DiscountValue < 0 || (req.DiscountType == "percent" && req.DiscountValue > 10000))
                 throw new HttpException(400, "invalid discount value");
+            if (req.Payments.Any(p => p == null)) throw new HttpException(400, "a payment is empty");
             foreach (var p in req.Payments)
             {
                 if (p.Method == null || !Methods.Contains(p.Method)) throw new HttpException(400, "unknown payment method");
@@ -172,6 +173,11 @@ namespace Madara.Service.Handlers
                     string status = conn.Text("SELECT status FROM bills WHERE id=@id", ("@id", id))
                                     ?? throw new HttpException(404, "bill not found");
                     if (status != "paid") throw new HttpException(409, "bill not in paid state");
+                    // everything returned: there is nothing left to hand out (a part return: OQ-180)
+                    if (conn.Long(@"SELECT COALESCE(SUM(l.qty),0) FROM credit_note_lines l JOIN credit_notes c ON c.id=l.credit_note_id
+                                    WHERE c.original_bill_id=@id AND c.status<>'cancelled'", ("@id", id))
+                        >= conn.Long("SELECT COALESCE(SUM(qty),0) FROM bill_lines WHERE bill_id=@id", ("@id", id)))
+                        throw new HttpException(409, "everything on this bill was returned", "fully_returned");
                     conn.Exec("UPDATE bills SET status='dispensed',dispensed_at=datetime('now'),pharmacist_id=@p WHERE id=@id",
                         ("@p", info.UserId), ("@id", id));
                     Audit.Write(conn, info.UserId, "bill_dispense", "bill", id);

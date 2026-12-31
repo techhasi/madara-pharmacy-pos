@@ -129,7 +129,43 @@ Damaged, expired or recalled stock: the owner checks it, then the person who han
 
 **Sellable** is what can be sold, **Damaged** is kept apart, **Available** is sellable less what unpaid slips hold.
 
+## Ordering and prices (owner, chosen staff)
+**Reorder** lists what is running short, from the last 30 days' sales and the minimum levels (preparers may look, without
+costs). Choose a supplier (or select rows) and press **F2 Add to PO**: the items go on that supplier's draft order.
+
+**Purchase orders**
+1. **F2 New order**: supplier, then item and quantity in units, **Enter** for each; **F5 Save**. A draft can be edited (**F4**).
+2. **F9 Print** or **F10 Save PDF**, then answer **Yes** to mark it sent. The prices printed are estimates.
+3. When the goods arrive: select the order, **F6 Receive**. Goods received opens with the supplier and a list of what is
+   still to come. Pick an item, **F2 Enter line**, type batch, expiry and cost, then save as usual.
+4. An order closes by itself when everything has arrived. If the rest will not come, **F8 Close order**.
+
+**Price update** changes many prices at once. Choose the items (supplier, manufacturer, category, name, or **All items**),
+give the percentage (**+5**, **-2.5**, or margin over cost), **F5 Preview**, check the red (below cost) and orange (not the
+printed retail) rows, then **F9 Apply**. Saved bills and slips keep their old prices. The **Price comparison** tab shows
+what each supplier last charged and marks the cheapest.
+
 <div style="page-break-after: always"></div>
+
+## Stock count
+
+Who: preparer, pharmacist, owner and chosen staff count. Only the owner and chosen staff post.
+
+1. Stock > Stock count > **New count** (Ctrl+N). Give it a name and choose everything, one rack or one supplier.
+2. Scan or type a code and press **Enter**, choose the batch, type **Counted qty**, press **Enter**. The list moves to the
+   next batch. Count only stock that can be sold; leave the damaged stock you already set aside. Counting again replaces the figure.
+3. Something on the shelf that is not listed: **Not in the system** (F7). It is only noted; enter it later through goods
+   received or stock adjustment.
+4. Owner or chosen staff: **Review differences** (F6), check, then **Post differences** (F9). Batches you did not count stay
+   as they are. A batch held by an unpaid slip is not posted: wait for the slip to be paid or cancelled, count that batch
+   again and post again.
+
+### Counting with a phone
+
+The owner turns this on in Settings > Phone (1 = on). It is off at first. The phone must be on the shop Wi-Fi. Open
+`http://MAINPC:5100/m/` (the main PC's name), log in with your own username and PIN, then count as above. The owner also
+sees today's figures there. The connection is not encrypted (OQ-119): use it only on the shop's own, password protected
+Wi-Fi, log out after use, and turn it off if you do not need it.
 
 ## Users (owner)
 
@@ -152,6 +188,27 @@ The **By payment** view also shows Card by card company. The owner keeps the lis
 A backup is opened with the owner's sign-in PIN, so keep it to yourself and remember it. Keep backup copies (Google
 Drive, the second PC) private: anyone with a copy who guesses the PIN can open it.
 
+**Reports > P & L**: profit and loss for the chosen dates: sales, returns, cost of sales, gross profit, the drawer's expense
+and petty cash entries by reason, and net profit. Only the dates apply.
+
+**Reports > Exceptions**: what to check: cancelled bills, discounts you approved, sales below cost, prices off the printed
+retail, price changes, stock adjustments, returns without a bill, cash refunds, voided sales, refused actions, login
+lock-outs and cash differences. Choose dates, staff and type. **Export** works as on the other views.
+
+## Cheques and banking (owner)
+**Cheques** lists those you gave suppliers and those you received. Cheques from supplier payments and bills appear by
+themselves; press **F2** to enter another one you received. **Only due in the next** 7 days shows what needs attention.
+Choose a cheque, then **Deposited (F6)**, **Cleared (F7)**, **Bounced (F8)** or **Cancel cheque (F9)**. To bank received
+cheques, choose them (Ctrl+click for several) and press **Deposit to bank (F4)**; F6 on one received cheque asks for the
+bank account the same way. A cheque from a cancelled bill cannot be deposited.
+
+Marking a cheque bounced changes no balance or bill. Collect the money or correct the account yourself. A bounced
+cheque is taken out of the deposit total. **If you bounce or cancel a cheque you gave a supplier, the supplier dues
+still show it as paid: correct the supplier's account by hand.**
+
+**Bank accounts** (F2 adds one) and **Deposits** (F2 records a cash deposit). Cash taken from the drawer for the bank is
+still entered by the cashier as a paid-out.
+
 <div style="page-break-after: always"></div>
 
 ## End of day
@@ -165,3 +222,35 @@ Drive, the second PC) private: anyone with a copy who guesses the PIN can open i
 2. Look at the main PC for a "Backup failed" warning; tell the owner if there is one.
 3. Wait about a minute after the last shift is closed, close the program, then shut down. If the PC is
    switched off before the backup ends, one is made when it next starts.
+
+<div style="page-break-after: always"></div>
+
+## Attendance
+Your first log in at a counter each day clocks you in. Before you go home open **Attendance** and press **Clock out** (F5).
+Logging in on a phone does not clock you in. You see your own records and hours per day and month.
+
+A record still open after midnight is shown in orange. The owner picks it, presses **Correct record** (Enter), types the
+right times and a reason.
+
+## Claim bills (insurance)
+1. Open **Claim bills**, type the invoice number from the receipt and press **Enter**.
+2. Choose the insurer, type the member or policy number and the patient's name (the doctor is optional).
+3. Press **Make claim and print** (F5) and choose the A4 printer. The patient signs, you sign and stamp.
+
+A bill can have only one claim, so check the details before you press the button. To print it again, pick it under
+**Saved claims** and press **Reprint**; the page says COPY. The owner adds insurers with **Insurers...**.
+
+## Targets and commission (owner)
+**Targets and commission** shows each person's sales for the month (less returns), their target and commission. Use **Shop
+target**, **Staff target** and **Commission rate**. A target stays until you change it. Commission is only a report.
+
+## Dashboard: non-moving items and target
+**Non-moving items** lists what is in stock and has not sold for 90 days (Settings, Stock), dearest first; **Show the full
+list** opens all of them. **Sales target** shows this month and today against the shop target.
+
+## Messages (owner)
+No SMS or WhatsApp company is connected yet, so the screen says **Provider not set** and messages only wait in the list.
+**New message** (F2) adds one; promotions and refill reminders only go to customers who agreed to them.
+
+Put your mobile number in **Settings**, then each time the last shift closes the day's summary is added to the list. On the
+right you can **Show** or **Print** the summary of any date.

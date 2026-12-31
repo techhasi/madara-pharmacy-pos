@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 600px; padding: 0 12px 32px; font: 16px/1.4 "Segoe UI", Roboto, Arial, sans-serif; color: #1f2733; background: #f4f6f9; overflow-wrap: break-word; }
+header { display: flex; align-items: center; justify-content: space-between; }
+h1 { font-size: 20px; }
+h2 { font-size: 17px; margin: 18px 0 8px; }
+label { display: block; margin: 10px 0 4px; color: #5b6676; }
+input, select, button { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid #b9c2ce; padding: 8px 12px; background: #fff; }
+input[type=text], input[type=password], input[type=search], select { width: 100%; }
+select { margin-bottom: 4px; }
+button { background: #1d6b45; border-color: #1d6b45; color: #fff; font-weight: 600; cursor: pointer; margin-top: 10px; }
+button:disabled { opacity: .5; }
+button.plain { background: #fff; color: #1f2733; border-color: #b9c2ce; }
+nav { display: flex; gap: 8px; }
+nav button { flex: 1; background: #fff; color: #1f2733; border-color: #b9c2ce; margin-top: 0; }
+nav button.current { background: #24303f; border-color: #24303f; color: #fff; }
+label.check { display: flex; align-items: center; gap: 8px; }
+label.check input { min-height: 0; width: 20px; height: 20px; }
+.card { background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.card.done { border-color: #1d6b45; border-width: 2px; }
+.card button { width: 100%; }
+.title { font-weight: 600; }
+.muted { color: #5b6676; font-size: 14px; margin: 2px 0; }
+.entry { display: flex; gap: 8px; align-items: flex-end; }
+.entry input { flex: 1; min-width: 0; margin-top: 10px; }
+.entry button { width: auto; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.tile { flex: 1 1 45%; background: #fff; border: 1px solid #dde2e9; border-radius: 10px; padding: 10px 12px; }
+.tile b { display: block; font-size: 20px; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #eceff3; }
+#message { padding: 10px 12px; border-radius: 8px; background: #fdecea; color: #8a1c12; }
+#message.good { background: #e6f4ea; color: #175536; }

@@ -107,6 +107,14 @@ namespace Madara.Client.Views
             ("Backup", "backup_keep_days", "Days of backups kept on the main PC"),
             ("Backup", "backup_hours", "Hourly backups between (07:00-22:00)"),
             ("Backup", "backup_rclone_remote", "rclone remote (advanced, blank = none)"),
+            // WP-B
+            ("Stock", "reorder_sales_days", "Reorder: days of sales looked at"),
+            ("Stock", "reorder_cover_days", "Reorder: days of stock to keep"),
+            // WP-E
+            ("Sales rules", "owner_phone", "Owner's mobile for the closing message (blank = none)"),
+            ("Stock", "non_moving_days", "Days without a sale before an item is non-moving"),
+            // WP-D
+            ("Phone", "phone_access_enabled", "Phone pages on the shop network (1 = on, 0 = off)"),
         };
         private const string PrinterSection = "Printer", DefaultPrinter = "Windows default printer";
 

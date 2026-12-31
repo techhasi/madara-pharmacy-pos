@@ -97,7 +97,7 @@ namespace Madara.Service
             => ForEachRow(path, report, new[] { "code", "name", "selling_price" }, get =>
             {
                 string code = Need(get, "code"), name = Need(get, "name");
-                if (conn.Scalar("SELECT id FROM items WHERE code=@c", ("@c", code)) != null)
+                if (conn.Scalar("SELECT id FROM items WHERE code=@c COLLATE NOCASE", ("@c", code)) != null)
                     throw new InvalidDataException($"duplicate item code '{code}'");
                 long sell = Money(get, "selling_price", true);
                 if (sell <= 0) throw new InvalidDataException("selling_price must be above zero");
@@ -163,9 +163,7 @@ namespace Madara.Service
         {
             string s = get(column);
             if (s == "" && !required) return 0;
-            if (decimal.TryParse(s, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var v)
-                && v >= 0 && v <= 100_000_000m && v * 100 == decimal.Truncate(v * 100))
-                return (long)(v * 100);
+            if (Shared.Money.TryParse(s, out long cents) && cents <= 10_000_000_000) return cents;
             throw new InvalidDataException(column + " must be an amount such as 12.50");
         }
 

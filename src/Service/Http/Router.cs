@@ -1,13 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using Madara.Service.Handlers;
 
 namespace Madara.Service
 {
     public class Router
     {
         private readonly List<Route> _routes = new List<Route>();
+
+        private readonly LoginLimiter _logins = new LoginLimiter();
 
         public void Add(string method, string pattern, Func<RequestContext, object> handler, int successStatus = 200)
         {
@@ -25,14 +29,25 @@ namespace Madara.Service
                 if (route.Method != method || !m.Success) continue;
 
                 var rc = new RequestContext(ctx, m);
+                MobileHandler.DemandPhoneAccess(rc.Station, path);
+                bool login = path == "/api/v1/auth/login";
+                var from = ctx.Request.RemoteEndPoint?.Address.ToString() ?? "";
+                var attempt = login ? _logins.Begin(from) : default;
+                bool refused = false;
                 object result;
                 try { result = route.Handler(rc); }
                 catch (HttpException ex) when (ex.StatusCode == 401 || ex.StatusCode == 403)
                 {
-                    if (path != "/api/v1/auth/login") AuditDenied(rc, method, path, ex.StatusCode);
+                    refused = true;
+                    if (!login) AuditDenied(rc, method, path, ex.StatusCode);
                     throw;
                 }
-                HttpServer.WriteJson(ctx.Response, route.SuccessStatus, result);
+                finally
+                {
+                    if (login && !refused) _logins.Forget(from, attempt);      // only refused sign-ins count
+                }
+                if (result is RawResponse raw) HttpServer.WriteRaw(ctx.Response, route.SuccessStatus, raw);
+                else HttpServer.WriteJson(ctx.Response, route.SuccessStatus, result);
                 return;
             }
             HttpServer.WriteJson(ctx.Response, 404,
@@ -50,6 +65,45 @@ namespace Madara.Service
             }
             catch (Exception ex) { Logger.Error("audit: " + ex.Message); }
         }
+    }
+
+    /// <summary>
+    /// Refused sign-ins from one address, whoever they name: after 20 in 10 minutes that address must wait. The
+    /// per-user lock in Credentials still applies; this stops one device trying a few PINs on every name (OQ-163).
+    /// </summary>
+    internal sealed class LoginLimiter
+    {
+        internal const int Limit = 20;
+        private static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
+        private readonly Dictionary<string, List<DateTime>> _tries = new Dictionary<string, List<DateTime>>();
+
+        /// <summary>Counted before the PIN is checked, so requests sent side by side cannot get past the limit.</summary>
+        public DateTime Begin(string from)
+        {
+            var now = DateTime.UtcNow;
+            lock (_tries)
+            {
+                if (!_tries.TryGetValue(from, out var list)) _tries[from] = list = new List<DateTime>();
+                list.RemoveAll(t => now - t > Window);
+                if (list.Count >= Limit)
+                    throw new HttpException(429, "too many wrong sign-ins from this device; wait 10 minutes", "too_many_attempts");
+                list.Add(now);
+            }
+            return now;
+        }
+
+        public void Forget(string from, DateTime attempt)
+        {
+            lock (_tries)
+                if (_tries.TryGetValue(from, out var list)) list.Remove(attempt);
+        }
+    }
+
+    /// <summary>A handler's answer that is not JSON: the phone pages.</summary>
+    public sealed class RawResponse
+    {
+        public string ContentType;
+        public byte[] Body;
     }
 
     public class Route
@@ -84,7 +138,22 @@ namespace Madara.Service
         public HttpListenerResponse Response => Http.Response;
         public string Station => Request.Headers["X-Station"];
 
-        public string Q(string name) => Request.QueryString[name] ?? "";
+        /// <summary>
+        /// Read from the raw address as UTF-8. Request.QueryString decodes a GET with the PC's ANSI code page,
+        /// which garbles Sinhala.
+        /// </summary>
+        public string Q(string name)
+        {
+            string url = Request.RawUrl;
+            int start = url.IndexOf('?');
+            if (start < 0) return "";
+            return string.Join(",", url.Substring(start + 1).Split('&').Select(pair => pair.Split(new[] { '=' }, 2))
+                .Where(p => p.Length == 2 && string.Equals(Decode(p[0]), name, StringComparison.OrdinalIgnoreCase))
+                .Select(p => Decode(p[1])));
+        }
+
+        private static string Decode(string text) => Uri.UnescapeDataString(text.Replace('+', ' '));
+
         public int    QInt(string name, int def = 0) => int.TryParse(Q(name), out var v) ? v : def;
         public bool   QBool(string name, bool def = false) => Q(name) == "true" ? true : Q(name) == "false" ? false : def;
 

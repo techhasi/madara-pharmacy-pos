@@ -161,6 +161,10 @@ namespace Madara.Service
                 if (conn.Long("PRAGMA user_version") < 8) UpgradeToVersion8(conn);
                 if (conn.Long("PRAGMA user_version") < 9) UpgradeToVersion9(conn);
                 if (conn.Long("PRAGMA user_version") < 10) UpgradeToVersion10(conn);
+                Upgrade12.Apply(conn);
+                Upgrade13.Apply(conn);
+                Upgrade14.Apply(conn);
+                Upgrade15.Apply(conn);
                 SeedSettings(conn);
             }
         }

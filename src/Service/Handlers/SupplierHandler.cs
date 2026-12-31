@@ -156,13 +156,14 @@ namespace Madara.Service.Handlers
         // ── GET /api/v1/suppliers/{id}/statement ─────────────────────────────
         public static object Statement(RequestContext rc)
         {
-            rc.Auth("preparer", "owner");
+            var info = rc.Auth("preparer", "owner");
             int id = rc.RouteId();
             using (var conn = Db.Open())
             // one read transaction, so the lines and the balance are of the same moment
             using (conn.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
             {
                 RequireSupplier(conn, id);
+                bool cost = StockAccess.Allowed(conn, info.UserId, info.Role);
                 var invoices = LoadInvoices(conn, id);
                 var account = Load(conn, id, invoices).Single();
 
@@ -198,10 +199,15 @@ namespace Madara.Service.Handlers
                     }, r.Str(8)), ("@s", id)));
 
                 long balance = 0;
-                var result = new SupplierStatementDto { Supplier = account.Account, UnallocatedCents = account.Unallocated };
+                // returns are credited at cost. Staff who may not see cost get no return value, no balance from the first
+                // return on (it would give the value away) and no unallocated figure, which includes returns (OQ-181)
+                var result = new SupplierStatementDto { Supplier = account.Account, UnallocatedCents = cost ? account.Unallocated : (long?)null };
+                bool hidden = false;
                 foreach (var (entry, _) in entries.OrderBy(e => e.Entry.Date, StringComparer.Ordinal).ThenBy(e => e.At, StringComparer.Ordinal))
                 {
-                    entry.BalanceCents = balance += entry.ChargeCents - entry.CreditCents;
+                    balance += entry.ChargeCents - (entry.CreditCents ?? 0);
+                    if (!cost && entry.Type == "return") { entry.CreditCents = null; hidden = true; }
+                    entry.BalanceCents = hidden ? (long?)null : balance;
                     result.Entries.Add(entry);
                 }
                 result.Invoices = invoices.Where(i => i.OpenCents > 0)
@@ -222,6 +228,7 @@ namespace Madara.Service.Handlers
             if (cheque && (string.IsNullOrWhiteSpace(req.ChequeNo) || !GrnHandler.IsDate(req.ChequeDate)))
                 throw new HttpException(400, "a cheque needs cheque_no and cheque_date (yyyy-MM-dd)");
             var allocations = req.Allocations ?? new List<PaymentAllocation>();
+            if (allocations.Any(a => a == null)) throw new HttpException(400, "an allocation is empty");
             if (allocations.Any(a => a.AmountCents <= 0 || a.AmountCents > req.AmountCents) ||
                 allocations.Select(a => a.GrnId).Distinct().Count() != allocations.Count ||
                 allocations.Sum(a => a.AmountCents) > req.AmountCents)
@@ -286,6 +293,14 @@ namespace Madara.Service.Handlers
                 Payee(conn, supplier, paid.Method, paid.Payee));
         }
 
+        /// <summary>
+        /// The confirmed goods received lines of supplier @s for batch b. A batch number received from two suppliers
+        /// is one batch that names only the first, so the others are found here.
+        /// </summary>
+        private const string Delivered = @" FROM grn_lines l JOIN grns g ON g.id=l.grn_id
+            WHERE g.supplier_id=@s AND g.status='confirmed' AND l.item_id=b.item_id AND l.batch_no=b.batch_no
+              AND l.expiry_date=b.expiry_date";
+
         // ── GET /api/v1/suppliers/{id}/batches ───────────────────────────────
         /// <summary>Stock that came from this supplier, sellable and damaged, expired batches included.</summary>
         public static object Batches(RequestContext rc)
@@ -299,11 +314,14 @@ namespace Madara.Service.Handlers
                 return new ReturnableDto
                 {
                     Batches = conn.Rows(@"
-                        SELECT b.id, i.name, b.batch_no, b.expiry_date, b.remaining_qty, b.cost_cents,
+                        SELECT b.id, i.name, b.batch_no, b.expiry_date, b.remaining_qty,
+                               CASE WHEN b.supplier_id=@s THEN b.cost_cents ELSE
+                                 (SELECT l.unit_cost_cents" + Delivered + @" ORDER BY l.id DESC LIMIT 1) END,
                                COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr WHERE sr.batch_id=b.id AND sr.released_at IS NULL),0),
                                b.damaged_qty
                         FROM batches b JOIN items i ON i.id=b.item_id
-                        WHERE b.supplier_id=@s AND (b.remaining_qty>0 OR b.damaged_qty>0) ORDER BY b.expiry_date, i.name",
+                        WHERE (b.supplier_id=@s OR EXISTS(SELECT 1" + Delivered + @"))
+                          AND (b.remaining_qty>0 OR b.damaged_qty>0) ORDER BY b.expiry_date, i.name",
                         r => new ReturnableBatch
                         {
                             BatchId = r.Int(0), Name = r.Str(1), BatchNo = r.Str(2), ExpiryDate = r.Str(3), Remaining = r.Int(4),
@@ -320,6 +338,7 @@ namespace Madara.Service.Handlers
             var req = rc.Required<SupplierReturnRequest>();
             if (!Reasons.Contains(req.Reason)) throw new HttpException(400, "reason must be " + string.Join(", ", Reasons));
             if (req.Lines == null || req.Lines.Count == 0) throw new HttpException(400, "lines required");
+            if (req.Lines.Any(l => l == null)) throw new HttpException(400, "a line is empty");
             if (req.Lines.Any(l => l.Qty <= 0 || l.Qty > 1_000_000) ||
                 req.Lines.Select(l => (l.BatchId, l.FromDamaged)).Distinct().Count() != req.Lines.Count)
                 throw new HttpException(400, "each batch once, with a quantity of 1 or more");
@@ -339,7 +358,21 @@ namespace Madara.Service.Handlers
                         var batch = conn.Rows("SELECT item_id, supplier_id, cost_cents FROM batches WHERE id=@b",
                             r => new { Item = r.Int(0), Supplier = r.Int(1), Cost = r.Num(2) }, ("@b", l.BatchId)).FirstOrDefault()
                             ?? throw new HttpException(422, "batch not found");
-                        if (batch.Supplier != req.SupplierId) throw new HttpException(422, "batch did not come from this supplier", "wrong_supplier");
+                        long cost = batch.Cost;
+                        if (batch.Supplier != req.SupplierId)
+                        {
+                            // a later supplier of a shared batch: no more than it delivered, at what it charged
+                            var from = new (string, object)[] { ("@s", req.SupplierId), ("@b", l.BatchId) };
+                            var last = conn.Scalar("SELECT (SELECT l.unit_cost_cents" + Delivered + " ORDER BY l.id DESC LIMIT 1) FROM batches b WHERE b.id=@b", from)
+                                ?? throw new HttpException(422, "batch did not come from this supplier", "wrong_supplier");
+                            long left = conn.Long("SELECT (SELECT SUM(l.received_qty+l.free_qty)" + Delivered + ") FROM batches b WHERE b.id=@b", from)
+                                - conn.Long(@"SELECT COALESCE(SUM(l.qty),0) FROM supplier_return_lines l
+                                              JOIN supplier_returns r ON r.id=l.supplier_return_id
+                                              WHERE r.supplier_id=@s AND l.batch_id=@b", from);
+                            if (l.Qty > left)
+                                throw new HttpException(422, $"this supplier can be sent back {left} unit(s) of this batch", "wrong_supplier");
+                            cost = Convert.ToInt64(last);
+                        }
                         // damaged units are never reserved; the check and the change are one statement under the write lock
                         if (l.FromDamaged)
                         {
@@ -353,9 +386,9 @@ namespace Madara.Service.Handlers
                                 ("@q", l.Qty), ("@b", l.BatchId)) != 1)
                             throw new HttpException(409, "not enough unreserved stock in the batch", "insufficient_stock");
                         conn.Exec(@"INSERT INTO supplier_return_lines(supplier_return_id,item_id,batch_id,qty,unit_cost_cents,from_damaged)
-                                    VALUES(@r,@i,@b,@q,@c,@d)", ("@r", id), ("@i", batch.Item), ("@b", l.BatchId), ("@q", l.Qty), ("@c", batch.Cost),
+                                    VALUES(@r,@i,@b,@q,@c,@d)", ("@r", id), ("@i", batch.Item), ("@b", l.BatchId), ("@q", l.Qty), ("@c", cost),
                             ("@d", l.FromDamaged ? 1 : 0));
-                        total = checked(total + batch.Cost * l.Qty);
+                        total = checked(total + cost * l.Qty);
                     }
                     conn.Exec("UPDATE supplier_returns SET sr_no=@n, total_cents=@t WHERE id=@id", ("@n", $"SR{id:D6}"), ("@t", total), ("@id", id));
                     Audit.Write(conn, info.UserId, "supplier_return", "supplier_return", id,

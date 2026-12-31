@@ -46,6 +46,16 @@ namespace Madara.Client.Views
         internal readonly ListView Lines;
         internal readonly List<ReceivedLine> Received = new List<ReceivedLine>();
         private int? _pendingGrn;
+        // goods received against a purchase order: what is still to come, at the side of the lines
+        private PurchaseOrderDto _order;
+        private int? _chosenOrder;
+        internal readonly ListView Outstanding;
+        internal readonly Panel OrderPanel;
+        private readonly Label _orderTitle;
+        /// <summary>Items of which more has been entered than the order still expected.</summary>
+        internal readonly Label OverNote;
+        /// <summary>The purchase order the goods being entered answer, if any.</summary>
+        internal int? PurchaseOrderId => _order?.Id;
 
         public GrnView(Api api) : base(api)
         {
@@ -88,6 +98,17 @@ namespace Madara.Client.Views
             Theme.DisableSort(Lines);     // the lines are recalculated by position
 
             Controls.Add(Make.Fill(Lines));
+            Outstanding = Make.Grid("Still to come:140", "Qty:60:r");
+            Outstanding.ItemActivate += (s, e) => Run(EnterOrderLine);
+            _orderTitle = new Label { Dock = DockStyle.Top, Height = 40, ForeColor = Theme.Muted, AutoEllipsis = true };
+            OrderPanel = new Panel { Dock = DockStyle.Right, Width = 230, Padding = new Padding(10, 0, 0, 0), Visible = false };
+            OrderPanel.Controls.Add(Make.Fill(Outstanding));
+            OrderPanel.Controls.Add(_orderTitle);
+            OverNote = new Label { Dock = DockStyle.Bottom, Height = 56, ForeColor = Theme.Danger, AutoEllipsis = true, Visible = false };
+            OrderPanel.Controls.Add(OverNote);
+            OrderPanel.Controls.Add(Make.Row(DockStyle.Bottom, Theme.KeyHint(Make.Button("Enter line", () => Run(EnterOrderLine), Theme.Accent), "F2"),
+                Theme.KeyHint(Make.Button("Unlink order", LeaveOrder), "F4")));
+            Controls.Add(OrderPanel);      // added second, so it sits beside the lines and below the rows above them
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item / supplier's code / barcode", Item, 210), InPacks, Make.Button("Add line", () => Run(AddLine)),
                 Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 100), Make.Field("Discount (Rs)", Discount, 90),
@@ -113,7 +134,86 @@ namespace Madara.Client.Views
             ShowTotals();
         }
 
-        public override void Activated() => Run(LoadSuppliers);
+        public override void Activated() => Run(async () =>
+        {
+            int? order = _chosenOrder;
+            _chosenOrder = null;
+            await LoadSuppliers();
+            if (order != null) await ReceiveOrder(order.Value);
+        });
+
+        /// <summary>"po:12" from the purchase orders screen.</summary>
+        public override void Choose(string filter)
+            => _chosenOrder = filter != null && filter.StartsWith("po:") && int.TryParse(filter.Substring(3), out int id) ? id : (int?)null;
+
+        public override bool HandleKey(Keys key)
+        {
+            if ((key != Keys.F2 && key != Keys.F4) || _order == null) return false;
+            if (key == Keys.F2) Run(EnterOrderLine);
+            else LeaveOrder();
+            return true;
+        }
+
+        /// <summary>Fills the supplier and lists what is still to come; batch, expiry and cost are entered from the goods.</summary>
+        internal async Task ReceiveOrder(int id)
+        {
+            var order = await Api.Get<PurchaseOrderDto>("purchase-orders/" + id);
+            if (Received.Count > 0 && _order?.Id != id)
+            {
+                if (!Ui.Confirm($"There are lines not yet saved. Clear them and receive {order.PoNo}?")) return;
+                Received.Clear();
+                Lines.Items.Clear();
+            }
+            var supplier = Suppliers.Items.Cast<Supplier>().FirstOrDefault(s => s.Id == order.SupplierId);
+            if (supplier == null) { Ui.Error($"The supplier of {order.PoNo} is not in use."); return; }
+            _order = order;
+            _pendingGrn = null;
+            _lineSupplier = supplier.Id;
+            Suppliers.SelectedItem = supplier;
+            ShowOutstanding();
+            ShowTotals();
+            Say($"Receiving {order.PoNo} from {order.Supplier}: enter each item as it was delivered.");
+        }
+
+        private void ShowOutstanding()
+        {
+            OrderPanel.Visible = _order != null;
+            Outstanding.Items.Clear();
+            string over = MoreThanOrdered();
+            OverNote.Text = over;
+            OverNote.Visible = over != "";
+            if (_order == null) return;
+            foreach (var l in _order.Lines.Where(l => l.Outstanding > 0 && Received.All(r => r.Request.ItemId != l.ItemId)))
+                Outstanding.Add(l, l.Name, l.Outstanding);
+            _orderTitle.Text = $"Order {_order.PoNo}\n" + (Outstanding.Items.Count == 0 ? "Every item has been entered." : "Pick an item, then Enter line.");
+        }
+
+        private string MoreThanOrdered()
+        {
+            if (_order == null) return "";
+            var over = from line in _order.Lines
+                       let units = Received.Where(r => r.Request.ItemId == line.ItemId).Sum(r => r.Request.Packs == null
+                           ? r.Request.ReceivedQty : (long)r.Request.Packs.Value * (r.Request.PackSize ?? 1) + (r.Request.LooseQty ?? 0))
+                       where units > line.Outstanding
+                       select $"{line.Name} (+{units - line.Outstanding})";
+            string list = string.Join(", ", over);
+            return list == "" ? "" : "More than ordered: " + list;
+        }
+
+        private void LeaveOrder()
+        {
+            _order = null;
+            _pendingGrn = null;
+            ShowOutstanding();
+        }
+
+        internal async Task EnterOrderLine()
+        {
+            var line = Outstanding.Selected<PurchaseOrderLineDto>() ?? Outstanding.Items.Cast<ListViewItem>().FirstOrDefault()?.Tag as PurchaseOrderLineDto;
+            if (line == null) return;
+            var item = await Api.Get<ItemDto>("items/" + line.ItemId);
+            await EnterLine(item, Suppliers.SelectedItem as Supplier, line.Outstanding);
+        }
 
         internal async Task LoadSuppliers()
         {
@@ -175,12 +275,14 @@ namespace Madara.Client.Views
             _pendingGrn = null;
             bool another = Received.Count > 0 && _lineSupplier != null && _lineSupplier != now.Id;
             _lineSupplier = now.Id;
+            if (_order != null && _order.SupplierId != now.Id) LeaveOrder();
             if (!another) return;
             if (Ui.Confirm("The lines were entered for another supplier. Clear them?\n\nNo keeps them, without the supplier's codes and names."))
             {
                 Received.Clear();
                 Lines.Items.Clear();
                 ShowTotals();
+                ShowOutstanding();
             }
             else
                 foreach (var line in Received) line.Request.SupplierCode = line.Request.SupplierName = null;
@@ -266,11 +368,24 @@ namespace Madara.Client.Views
             var (item, cancelled) = await Find(q, supplier);
             if (cancelled) return;
             if (item == null) { Ui.Error("No single match. Scan the barcode, type the exact code, or create a new item."); return; }
+            await EnterLine(item, supplier, _order?.Lines.FirstOrDefault(l => l.ItemId == item.Id)?.Outstanding ?? 0);
+        }
+
+        /// <summary>The line form for one item; <paramref name="expected"/> units from the order are offered as the quantity.</summary>
+        private async Task EnterLine(ItemDto item, Supplier supplier, int expected)
+        {
             SupplierItem known = supplier == null ? null
                 : (await Api.Get<SupplierItemsDto>($"suppliers/{supplier.Id}/items?item_id={item.Id}")).Items.FirstOrDefault();
 
             using (var form = new GrnLineForm(item, InPacks.Checked, known, null))
             {
+                if (expected > 0 && Received.All(r => r.Request.ItemId != item.Id))
+                {
+                    int each = InPacks.Checked ? Math.Max(1, item.PackSize) : 1;
+                    form.Box("received").Text = (expected / each).ToString(CultureInfo.InvariantCulture);
+                    if (expected % each == 0) form.Box("ordered").Text = form.Box("received").Text;
+                    else form.Box("loose").Text = (expected % each).ToString(CultureInfo.InvariantCulture);
+                }
                 GrnLineForm.Open(form);
                 if (form.Result.Count == 0) return;
                 int lineNo = ++_lineNo;
@@ -292,6 +407,7 @@ namespace Madara.Client.Views
             }
             _pendingGrn = null;
             ShowTotals();
+            ShowOutstanding();
             Item.Clear();
             Item.Focus();
         }
@@ -345,6 +461,7 @@ namespace Madara.Client.Views
             _pendingGrn = null;
             Lines.Items.Remove(Lines.SelectedItems[0]);
             ShowTotals();
+            ShowOutstanding();
         }
 
         internal async Task Save()
@@ -391,7 +508,7 @@ namespace Madara.Client.Views
                     SupplierId = supplier.Id, InvoiceNo = invoiceNo, InvoiceDate = invoiceDate,
                     InvoiceGrossCents = gross, InvoiceDiscountCents = discount, ExtraDiscountCents = extra, InvoiceTotalCents = net, VatCents = vat, CashBill = CashBill.Checked,
                     DueDate = DueDate.Text.Trim() == "" ? null : DueDate.Text.Trim(),
-                    Lines = Received.Select(r => r.Request).ToList()
+                    Lines = Received.Select(r => r.Request).ToList(), PurchaseOrderId = _order?.Id
                 });
                 _pendingGrn = (int)made["id"];
                 long rounding = (long)made["rounding_cents"];
@@ -420,12 +537,15 @@ namespace Madara.Client.Views
                     : $"\nIt is recorded as paid by {paidBy}: Rs {Money.Format(amount)}. Do not pay it again.";
             }
 
+            string overOrder = MoreThanOrdered();
+            if (overOrder != "") note += "\n" + overOrder;
             int grn = _pendingGrn.Value;
             _pendingGrn = null;
             Received.Clear();
             Lines.Items.Clear();
             foreach (var box in new[] { InvoiceNo, Gross, Discount, Vat, InvoiceValue, ExtraDiscount, DueDate, ChequeNo }) box.Clear();
             CashBill.Checked = PaidNowBox.Checked = false;
+            LeaveOrder();
             ShowTotals();
             Say($"Goods received note {grn} added to stock.");
             using (var saved = new GrnSavedForm(grn, added + note,

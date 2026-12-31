@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Madara phone pages</title>
+<link rel="stylesheet" href="/m/app.css">
+</head>
+<body>
+<header>
+  <h1>Madara Pharmacy</h1>
+  <button type="button" id="logout" class="plain" hidden>Log out</button>
+</header>
+<p id="message" role="alert" hidden></p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+
+<form id="login" autocomplete="off" hidden>
+  <label for="username">Username</label>
+  <input id="username" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="50">
+  <label for="pin">PIN</label>
+  <input id="pin" type="password" inputmode="numeric" maxlength="6">
+  <button type="submit">Log in</button>
+</form>
+
+<nav id="tabs" hidden>
+  <button type="button" id="tab-count">Stock count</button>
+  <button type="button" id="tab-dash">Dashboard</button>
+</nav>
+
+<main id="counts" hidden>
+  <h2>Open counts</h2>
+  <div id="count-list"></div>
+  <form id="new-count" autocomplete="off">
+    <h2>Start a count</h2>
+    <label for="count-name">Name</label>
+    <input id="count-name" type="text" maxlength="80">
+    <label for="count-scope">What to count</label>
+    <select id="count-scope">
+      <option value="all">Everything</option>
+      <option value="rack">One rack</option>
+      <option value="supplier">One supplier</option>
+    </select>
+    <select id="count-rack" aria-label="Rack" hidden></select>
+    <select id="count-supplier" aria-label="Supplier" hidden></select>
+    <button type="submit">Start counting</button>
+  </form>
+</main>
+
+<main id="count" hidden>
+  <button type="button" id="back" class="plain">Back to counts</button>
+  <h2 id="count-title"></h2>
+  <form id="search" autocomplete="off">
+    <label for="q">Item code, barcode, name or batch</label>
+    <input id="q" type="search" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="80">
+    <button type="submit">Find</button>
+  </form>
+  <label class="check"><input id="uncounted" type="checkbox"> Show only what is not counted yet</label>
+  <p id="count-total" class="muted"></p>
+  <div id="batch-list"></div>
+  <form id="found" autocomplete="off">
+    <h2>On the shelf but not listed</h2>
+    <label for="found-note">What it is (name, batch, expiry)</label>
+    <input id="found-note" type="text" maxlength="200">
+    <label for="found-qty">Quantity</label>
+    <input id="found-qty" type="text" inputmode="numeric" maxlength="7">
+    <button type="submit">Note it</button>
+  </form>
+</main>
+
+<main id="dash" hidden>
+  <div id="dash-body"></div>
+  <button type="button" id="refresh">Refresh</button>
+</main>
+
+<script src="/m/app.js"></script>
+</body>
+</html>

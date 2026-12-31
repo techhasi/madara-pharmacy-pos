@@ -36,6 +36,8 @@ namespace Madara.Service.Handlers
                 {
                     var credit = conn.Scalar("SELECT credit_days FROM suppliers WHERE id=@s", ("@s", req.SupplierId))
                         ?? throw new HttpException(422, "supplier not found");
+                    if (req.PurchaseOrderId != null)
+                        PurchaseOrderHandler.DemandReceivable(conn, req.PurchaseOrderId.Value, req.SupplierId);
                     foreach (var l in req.Lines)
                     {
                         var size = conn.Scalar("SELECT pack_size FROM items WHERE id=@i", ("@i", l.ItemId))
@@ -66,17 +68,20 @@ namespace Madara.Service.Handlers
                     if (total > MaxCents) throw new HttpException(400, "invalid invoice value");
 
                     int days = Convert.ToInt32(credit);
+                    if (string.IsNullOrEmpty(req.DueDate) && days > 0 &&
+                        DateTime.ParseExact(req.InvoiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture) > DateTime.MaxValue.AddDays(-days))
+                        throw new HttpException(400, "invoice_date is out of range");
                     string due = !string.IsNullOrEmpty(req.DueDate) ? req.DueDate
                         : days > 0 ? DateTime.ParseExact(req.InvoiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)
                                              .AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                         : null;
                     id = conn.Insert(@"INSERT INTO grns(supplier_id,invoice_no,invoice_date,status,received_by,invoice_total_cents,due_date,
-                                         invoice_gross_cents,invoice_discount_cents,extra_discount_cents,vat_cents,cash_bill)
-                                       VALUES(@s,@i,@d,'pending',@u,@t,@due,@gross,@disc,@extra,@vat,@cash)",
+                                         invoice_gross_cents,invoice_discount_cents,extra_discount_cents,vat_cents,cash_bill,purchase_order_id)
+                                       VALUES(@s,@i,@d,'pending',@u,@t,@due,@gross,@disc,@extra,@vat,@cash,@po)",
                         ("@s", req.SupplierId), ("@i", req.InvoiceNo.Trim()), ("@d", req.InvoiceDate), ("@u", info.UserId),
                         ("@t", total), ("@due", due), ("@gross", money.Sum(m => m.Amount)),
                         ("@disc", money.Sum(m => m.Discount) + req.ExtraDiscountCents), ("@extra", req.ExtraDiscountCents),
-                        ("@vat", req.VatCents), ("@cash", req.CashBill ? 1 : 0));
+                        ("@vat", req.VatCents), ("@cash", req.CashBill ? 1 : 0), ("@po", req.PurchaseOrderId));
                     rounding = 0;
                     for (int i = 0; i < req.Lines.Count; i++)
                     {
@@ -206,6 +211,7 @@ namespace Madara.Service.Handlers
                     Learn(conn, grn.Supplier, id);
                     LearnRetailBasis(conn, id);
                     conn.Exec("UPDATE grns SET status='confirmed' WHERE id=@id", ("@id", id));
+                    PurchaseOrderHandler.Received(conn, id, info.UserId);
                     if (paid != null) payment = SupplierHandler.PayOnReceipt(conn, info.UserId, grn.Supplier, id, grn.Net, paid);
                     Audit.Write(conn, info.UserId, "grn_confirm", "grn", id, after: new { lines = lines.Count });
                 });

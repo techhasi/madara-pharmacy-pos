@@ -157,7 +157,7 @@ namespace Madara.Tests
                 _t.Sql($"ALTER TABLE {column.Split('.')[0]} DROP COLUMN {column.Split('.')[1]}");
             _t.Sql("PRAGMA user_version = " + from);
             _t.Restart();
-            Assert.Equal(10, _t.Count("PRAGMA user_version"));
+            Assert.Equal(TestService.LatestSchema, _t.Count("PRAGMA user_version"));
             Assert.Equal(201, Adjust(_t.Login("owner"), x.Batch, change: -2).Status);
             _t.Sql("PRAGMA user_version = " + from);        // running it again does no harm
             _t.Restart();

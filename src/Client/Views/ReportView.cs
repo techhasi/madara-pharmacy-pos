@@ -62,13 +62,26 @@ namespace Madara.Client.Views
         private SalesReportDto _sales;
         private StockReportDto _stock;
         private PurchaseReportDto _purchases;
+        private ProfitLossDto _profitLoss;
+        private ExceptionReportDto _exceptions;
+        /// <summary>The kinds the exception report can be narrowed to.</summary>
+        internal static readonly Choice[] ExceptionTypes =
+        {
+            new Choice("", "All types"), new Choice("cancelled_bill", "Cancelled bills"), new Choice("discount_override", "Owner overrides"),
+            new Choice("below_cost", "Below cost"), new Choice("off_mrp", "Off printed retail"), new Choice("price_change", "Price changes"),
+            new Choice("stock_adjustment", "Stock adjustments"), new Choice("return_without_bill", "Returns, no bill"),
+            new Choice("cash_refund", "Cash refunds"), new Choice("void_sale", "Voided sales"), new Choice("reprint", "Reprints"),
+            new Choice("denied", "Refused actions"), new Choice("lockout", "Lock-outs"), new Choice("cash_difference", "Cash differences")
+        };
         private readonly Dictionary<string, ReportChartKind> _kinds = new Dictionary<string, ReportChartKind>
             { { "", ReportChartKind.Column }, { "method", ReportChartKind.Bar }, { "profit", ReportChartKind.Column } };
-        private readonly Dictionary<string, int> _variants = new Dictionary<string, int> { { "items", 0 }, { "profit", 0 } };
+        private readonly Dictionary<string, int> _variants = new Dictionary<string, int> { { "items", 0 }, { "profit", 0 }, { "exceptions", 0 } };
         private bool _filling, _stale, _staffLoaded;
         // the dates of the figures on the screen, which the filters may have moved past
         private string _salesRange, _stockDay;
         private readonly Action _sizeChart;
+        private readonly Control _chartCard;
+        private static bool NoChart(string tab) => tab == "pl" || tab == "exceptions";
 
         internal sealed class Choice
         {
@@ -144,13 +157,24 @@ namespace Madara.Client.Views
             Margin = Tile("Margin %", 11);
 
             Tabs = new FilterBar(TabClicked, ("", "Sales over time"), ("method", "By payment"), ("staff", "By staff"),
-                ("items", "Top items"), ("profit", "Profit"), ("stock", "Stock"), ("purchases", "Purchases"), ("day", "Daily summary"));
-            // eight tabs have to share one line in the smallest window
+                ("items", "Top items"), ("profit", "Profit"), ("pl", "P & L"), ("exceptions", "Exceptions"), ("stock", "Stock"), ("purchases", "Purchases"), ("day", "Daily summary"));
+            // the tabs have to fit the smallest window
             foreach (Button tab in Tabs.Controls)
             {
                 tab.AutoSizeMode = AutoSizeMode.GrowAndShrink;
                 tab.Padding = new Padding(4, 2, 4, 2);
             }
+
+            // where ten full names do not fit one line, a second row would take the chart's room
+            var buttons = Tabs.Controls.Cast<Button>().ToArray();
+            var full = buttons.Select(b => b.Text).ToArray();
+            string[] brief = { "Sales", "Payment", "Staff", "Items", "Profit", "P & L", "Exceptions", "Stock", "Purchases", "Daily" };
+            SizeChanged += (s, e) =>
+            {
+                for (int i = 0; i < buttons.Length; i++) buttons[i].Text = full[i];
+                if (buttons.Sum(b => b.GetPreferredSize(Size.Empty).Width + b.Margin.Horizontal) <= Width - Padding.Horizontal) return;
+                for (int i = 0; i < buttons.Length; i++) buttons[i].Text = brief[i];
+            };
 
             // chart over table; the table is the readable view of the same numbers
             ChartType = Make.Combo(110);
@@ -200,6 +224,8 @@ namespace Madara.Client.Views
             Table("items", "Item:240", "Quantity:80:r", "Net, Rs:120:r", "Cost, Rs:120:r", "Profit, Rs:120:r", "Margin %:90:r");
             Table("profit", "Period:200", "Sales, Rs:130:r", "Cost, Rs:130:r", "Profit, Rs:130:r", "Margin %:90:r");
             Table("profit-staff", "Staff:200", "Sales, Rs:130:r", "Cost, Rs:130:r", "Profit, Rs:130:r", "Margin %:90:r");
+            Table("pl", "Profit and loss:420", "Rs:170:r");
+            Table("exceptions", "What:190", "Time:120", "Staff:90", "Reference:100", "Details:340", "Rs:100:r");
             Table("stock", "Expiry month:220", "Batches:90:r", "Units:90:r", "Value at cost, Rs:170:r");
             Table("purchases", "Invoice date:100", "GRN:60:r", "Supplier:200", "Invoice no:110", "Gross, Rs:110:r", "Discount, Rs:110:r", "VAT, Rs:90:r", "Net, Rs:110:r");
 
@@ -215,12 +241,14 @@ namespace Madara.Client.Views
             report.Controls.Add(head, 0, 0);
             report.Controls.Add(chartCard, 0, 1);
             report.Controls.Add(tableHost, 0, 2);
+            _chartCard = chartCard;
             _reportPage = report;
             // the chart has a little over half; in a small window the ten item names take what they need from the table
             _sizeChart = () =>
             {
                 int room = report.Height - (int)report.RowStyles[0].Height;
                 if (room <= 0) return;
+                if (NoChart(Tabs.Current)) { report.RowStyles[1].Height = 0; return; }
                 int height = room * 57 / 100;
                 if (Tabs.Current == "items")
                     height = Math.Max(height, Math.Min(room - 56, 10 * Theme.Small.Height + 44 + chartCard.Padding.Vertical + chartCard.Margin.Vertical));
@@ -267,7 +295,10 @@ namespace Madara.Client.Views
             while (_stale) await LoadSales();
             if (Tabs.Current == "stock" && _stock == null) await LoadStock();
             if (Tabs.Current == "purchases" && _purchases == null) await LoadPurchases();
+            if (Missing) await LoadOwnerReport();
         }
+
+        private bool Missing => (Tabs.Current == "pl" && _profitLoss == null) || (Tabs.Current == "exceptions" && _exceptions == null);
 
         private void TabClicked()
         {
@@ -276,6 +307,7 @@ namespace Madara.Client.Views
             // a running action loads the stock when it finishes
             if (Tabs.Current == "stock" && _stock == null && Pending.IsCompleted) Run(() => Then(LoadStock));
             if (Tabs.Current == "purchases" && _purchases == null && Pending.IsCompleted) Run(() => Then(LoadPurchases));
+            if (Missing && Pending.IsCompleted) Run(() => Then(LoadOwnerReport));
         }
 
         internal ListView Table => _tables.TryGetValue(TableKey, out var table) ? table : null;
@@ -293,6 +325,7 @@ namespace Madara.Client.Views
             if (Tabs.Current == "stock") await LoadStock();
             if (Tabs.Current == "purchases") await LoadPurchases();
             if (_stale) await LoadSales();
+            if (Missing) await LoadOwnerReport();
             await LoadDay();
         }
 
@@ -329,6 +362,8 @@ namespace Madara.Client.Views
 
             _sales = sales;
             _purchases = null;      // of the old dates
+            _profitLoss = null;
+            _exceptions = null;
             _salesRange = range;
             _salesFilters = filters;
             var t = _sales.Totals;
@@ -355,6 +390,15 @@ namespace Madara.Client.Views
         private async Task LoadPurchases()
         {
             _purchases = await Api.Get<PurchaseReportDto>($"reports/purchases?from={Iso(From.Value)}&to={Iso(To.Value)}");
+            Fill();
+        }
+
+        /// <summary>Profit and loss or exceptions, whichever is on the screen.</summary>
+        private async Task LoadOwnerReport()
+        {
+            string range = $"from={Iso(From.Value)}&to={Iso(To.Value)}";
+            if (Tabs.Current == "pl") _profitLoss = await Api.Get<ProfitLossDto>("reports/profit-loss?" + range);
+            else _exceptions = await Api.Get<ExceptionReportDto>($"reports/exceptions?{range}&user_id={((Choice)Staff.SelectedItem).Value}");
             Fill();
         }
 
@@ -432,6 +476,7 @@ namespace Madara.Client.Views
             Prepare();
             if (Tabs.Current == "stock" && _stock == null) await LoadStock();
             else if (Tabs.Current == "purchases" && _purchases == null) await LoadPurchases();
+            else if (Missing) await LoadOwnerReport();
             else Render();
             if (_stale) await LoadSales();
         }
@@ -451,8 +496,11 @@ namespace Madara.Client.Views
                 : tab == "method" ? new[] { ReportChartKind.Bar, ReportChartKind.Doughnut }
                 : key == "profit" ? new[] { ReportChartKind.Column, ReportChartKind.Line } : new ReportChartKind[0];
             var variants = tab == "items" ? new[] { "Top by value", "Top by profit" }
-                : tab == "profit" ? new[] { "Over time", "By staff" } : new string[0];
+                : tab == "profit" ? new[] { "Over time", "By staff" }
+                : tab == "exceptions" ? ExceptionTypes.Select(c => c.Text).ToArray() : new string[0];
             _filling = true;
+            _chartCard.Visible = !NoChart(tab);
+            Variant.Width = tab == "exceptions" ? 170 : 120;
             Variant.Items.Clear();
             Variant.Items.AddRange(variants);
             if (variants.Length > 0) Variant.SelectedIndex = _variants[tab];
@@ -492,7 +540,36 @@ namespace Madara.Client.Views
                     r.InvoiceDate, r.GrnId, r.Supplier, r.InvoiceNo, new Cents(r.GrossCents), new Cents(r.DiscountCents),
                     new Cents(r.VatCents), new Cents(r.NetCents)
                 }));
+            if (_profitLoss != null) FillProfitLoss();
+            if (_exceptions != null) FillExceptions();
             Render();
+        }
+
+        private void FillProfitLoss()
+        {
+            var p = _profitLoss;
+            var rows = new List<(string Line, long? Cents, bool Strong)>
+            {
+                ("Total sales", p.TotalSalesCents, false), ("Less: returns", p.ReturnsCents, false), ("Net sales", p.NetSalesCents, true),
+                ("Cost of sales", p.CostCents, false), ("Less: cost of returns put back in stock", p.ReturnedCostCents, false),
+                ("Gross profit", p.GrossProfitCents, true), ("Expenses", null, true)
+            };
+            rows.AddRange(p.Expenses.Select(e => ("      " + e.Reason, (long?)e.AmountCents, false)));
+            rows.Add(("Total expenses", p.ExpensesCents, false));
+            rows.Add((p.NetProfitCents < 0 ? "Net loss" : "Net profit", p.NetProfitCents, true));
+            FillTable("pl", rows.Select(r => new object[] { r.Line, r.Cents == null ? null : (object)new Cents(r.Cents.Value) }));
+            // found by name: the list may be sorted
+            foreach (ListViewItem item in _tables["pl"].Items)
+                if (rows.Any(r => r.Strong && r.Line == item.Text)) item.Font = Theme.Strong;
+        }
+
+        private void FillExceptions()
+        {
+            string type = ExceptionTypes[_variants["exceptions"]].Value;
+            FillTable("exceptions", _exceptions.Rows.Where(r => type == "" || r.Type == type).Select(r => new object[]
+            {
+                r.Label, Fmt.Time(r.At), r.User, r.Reference, r.Details, r.AmountCents == null ? null : (object)new Cents(r.AmountCents.Value)
+            }));
         }
 
         private List<ReportItem> TopShown() => _variants["items"] == 1 ? _sales.TopProfitItems : _sales.TopItems;
@@ -530,6 +607,20 @@ namespace Madara.Client.Views
         {
             string tab = Tabs.Current;
             if (tab == "day") return;
+            if (tab == "pl")
+            {
+                var p = _profitLoss;
+                _note.Text = p == null ? "Loading profit and loss..."
+                    : p.TotalSalesCents == 0 && p.ReturnsCents == 0 && p.ExpensesCents == 0 ? "No sales or expenses in this period."
+                    : "Only the dates apply. Sales leave out cancelled bills.\nExpenses are the drawer's expense and petty cash entries.";
+                return;
+            }
+            if (tab == "exceptions")
+            {
+                _note.Text = _exceptions == null ? "Loading exceptions..." : _tables["exceptions"].Items.Count == 0 ? "Nothing to report for this period."
+                    : $"{_tables["exceptions"].Items.Count} to look at, newest first.\nDates, staff and type apply.";
+                return;
+            }
             if (tab == "stock") { RenderStock(); return; }
             if (tab == "purchases") { RenderPurchases(); return; }
             _note.Text = tab == "items" ? "Top 10. Net is after discounts and refunds; cancelled bills are left out.\nRed: loss. Amber: margin under 10%."
@@ -629,6 +720,8 @@ namespace Madara.Client.Views
             string tab = Tabs.Current;
             string name = tab == "" ? "sales" : tab == "day" ? "daily-summary" : TableKey;
             if (tab == "purchases" && _purchases == null) return;
+            if ((tab == "pl" && _profitLoss == null) || (tab == "exceptions" && _exceptions == null)) return;
+            if (tab == "pl") name = "profit-loss";
             string range = tab == "stock" ? _stockDay : tab == "purchases" ? $"{_purchases.From}_{_purchases.To}" : tab == "day" ? (string)_daily?["date"] : _salesRange;
             if (range == null || _shop == null) return;              // nothing loaded yet
             string path = PickFile($"{name}-{range}.{type}");
@@ -640,7 +733,8 @@ namespace Madara.Client.Views
         {
             string title = tab == "method" ? "PAYMENT METHOD REPORT" : tab == "staff" ? "STAFF SALES REPORT" : tab == "items" ? "TOP ITEMS REPORT"
                 : tab == "profit" ? "PROFIT REPORT" : tab == "profit-staff" ? "STAFF PROFIT REPORT"
-                : tab == "stock" ? "STOCK EXPIRY REPORT" : tab == "purchases" ? "PURCHASE REPORT" : tab == "day" ? "DAILY SUMMARY REPORT" : "SALES REPORT";
+                : tab == "stock" ? "STOCK EXPIRY REPORT" : tab == "purchases" ? "PURCHASE REPORT" : tab == "day" ? "DAILY SUMMARY REPORT"
+                : tab == "pl" ? "PROFIT AND LOSS STATEMENT" : tab == "exceptions" ? "EXCEPTION REPORT" : "SALES REPORT";
             var doc = new ReportDocument
             {
                 Title = title, Sheet = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(title.ToLowerInvariant()), Shop = _shop
@@ -684,6 +778,16 @@ namespace Madara.Client.Views
                 doc.Filters = "Goods received by invoice date; the other filters do not apply";
                 doc.Summary.Add(("VAT in the period, Rs", new Cents(_purchases.VatCents)));
             }
+            else if (tab == "pl")
+            {
+                doc.Period = ReportExport.Dates(_profitLoss.From, _profitLoss.To);
+                doc.Filters = "All sales of these dates; the other filters do not apply";
+            }
+            else if (tab == "exceptions")
+            {
+                doc.Period = ReportExport.Dates(_exceptions.From, _exceptions.To);
+                doc.Filters = $"Staff: {Staff.SelectedItem}  |  Type: {ExceptionTypes[_variants["exceptions"]]}";
+            }
             else
             {
                 doc.Period = ReportExport.Dates(_sales.From, _sales.To);
@@ -698,7 +802,8 @@ namespace Madara.Client.Views
                 });
             }
             doc.Totals = Totals(tab, doc.Rows);
-            if (IncludeChart) { doc.Chart = Chart.Png(); doc.ChartCaption = "Chart"; }
+            // the statement and the exception list have no chart; the one hidden behind them is of another tab
+            if (IncludeChart && !NoChart(tab)) { doc.Chart = Chart.Png(); doc.ChartCaption = "Chart"; }
             return doc;
         }
 
@@ -709,6 +814,7 @@ namespace Madara.Client.Views
             var t = _sales?.Totals;
             switch (tab)
             {
+                case "pl": case "exceptions": return null;      // a statement and a list have no totals row
                 case "": return new object[] { "Total", t.Bills, new Cents(t.NetCents) };
                 case "purchases": return new object[] { "Total", null, null, null, Sum(4), Sum(5), Sum(6), Sum(7) };
                 // a split payment is one bill under two methods, so the bills do not add up

@@ -151,7 +151,8 @@ namespace Madara.Client.Views
             Entries.Items.Clear();
             foreach (var e in _statement.Entries)
                 Entries.Add(e, e.Date, e.Number, e.Details, e.ChargeCents == 0 ? "" : Money.Format(e.ChargeCents),
-                    e.CreditCents == 0 ? "" : Money.Format(e.CreditCents), Money.Format(e.BalanceCents));
+                    e.CreditCents == null || e.CreditCents == 0 ? "" : Money.Format(e.CreditCents.Value),
+                    e.BalanceCents == null ? "" : Money.Format(e.BalanceCents.Value));
             Invoices.Items.Clear();
             foreach (var i in _statement.Invoices)
             {
@@ -165,7 +166,7 @@ namespace Madara.Client.Views
                 ? $"{account.Name}: owed Rs {Money.Format(account.OutstandingCents)}, overdue Rs {Money.Format(account.OverdueCents)}" +
                   (account.CreditLimitCents == 0 ? "" : $", credit limit Rs {Money.Format(account.CreditLimitCents)}" + (account.OverLimit ? " - OVER THE LIMIT" : ""))
                 : "Select invoices (Ctrl+click for several), then Record payment." +
-                  (_statement.UnallocatedCents > 0 ? $"\nRs {Money.Format(_statement.UnallocatedCents)} of payments and returns is not set against an invoice." : "");
+                  (_statement.UnallocatedCents > 0 ? $"\nRs {Money.Format(_statement.UnallocatedCents.Value)} of payments and returns is not set against an invoice." : "");
         }
 
         /// <summary>A page hidden while the window was resized still has its old widths.</summary>
@@ -337,6 +338,8 @@ namespace Madara.Client.Views
             Printing.Print("Copy of " + note.SrNo, Printing.ReturnNote(note, shop));
         }
 
+        private static object Shown(long? cents) => cents == null ? null : (object)new Cents(cents.Value);
+
         internal async Task Export(string type)
         {
             if (Chosen == null) { Ui.Error("Choose a supplier first."); return; }
@@ -353,11 +356,13 @@ namespace Madara.Client.Views
                 Columns = new[] { "Date", "Number", "Details", "Charged", "Credited", "Balance" },
                 Right = new[] { false, false, false, true, true, true },
                 Rows = statement.Entries.Select(e => new object[]
-                    { e.Date, e.Number, e.Details, new Cents(e.ChargeCents), new Cents(e.CreditCents), new Cents(e.BalanceCents) }).ToList(),
+                    { e.Date, e.Number, e.Details, new Cents(e.ChargeCents), Shown(e.CreditCents), Shown(e.BalanceCents) }).ToList(),
                 Totals = new object[]
                 {
                     null, null, "Outstanding", new Cents(statement.Entries.Sum(e => e.ChargeCents)),
-                    new Cents(statement.Entries.Sum(e => e.CreditCents)), new Cents(statement.Supplier.OutstandingCents)
+                    // a total of credits with some hidden would be wrong, so it is left blank
+                    statement.Entries.Any(e => e.CreditCents == null) ? null : Shown(statement.Entries.Sum(e => e.CreditCents)),
+                    new Cents(statement.Supplier.OutstandingCents)
                 }
             };
             long vat = statement.Entries.Sum(e => e.VatCents);

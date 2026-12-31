@@ -522,3 +522,103 @@ lists, e-mailing orders, insurer portals, Google Drive (OQ-20), online orders? N
 
 **OQ-130 - Number of customers** How many customers are expected? Name search decrypts every record and is planned for up to
 about 20,000.
+
+**OQ-140 - Bonus units and purchase orders** Assumed: only the units charged for count towards an order; free (bonus) units
+do not. Items delivered that were not on the order are received as usual and leave the order unchanged.
+
+**OQ-141 - Reorder details** Assumed: units sold are those on bills not cancelled (later returns are not taken off); draft
+orders count as "on order"; the order pack is the product's order pack size when above 1, else its units per pack; the
+supplier suggested is the one of the latest goods received in the past 12 months.
+
+**OQ-142 - "Margin % over cost"** Assumed: new price = latest cost plus that percentage of the cost (cost Rs 100 and 25 gives
+Rs 125), not a margin on the selling price. Wholesale changes only when its own percentage is typed.
+
+**OQ-143 - Prices on a purchase order** Assumed: the printed order shows our last cost, marked as an estimate. Should the
+supplier see prices at all?
+
+**OQ-144 - Marking an order sent** Assumed: printing or saving a PDF asks "mark as sent?"; goods can be received only against
+a sent order. A sent order can be cancelled while nothing has been received.
+
+**OQ-150 - Cheques taken on a bill** A bill payment records only the cheque number (reference): no bank and no cheque date, so the
+register shows the date as "not given" and counts it as due now; neither can be added later. A bill that is cancelled keeps its
+cheque in the register, marked "(cancelled)". Should the Cashier ask for bank and date?
+
+**OQ-151 - Bounced cheques** As the spec says (US-30, OQ-114), a bounce changes no balance, bill or supplier account; the screen
+tells the owner to record the correction. The work order for this package said a bounced received cheque should reopen what it
+paid. Which is wanted? The same for a cheque given to a supplier and then bounced or cancelled: the supplier dues still show it
+as paid, the screen warns, and there is no way yet to reverse the payment (OQ-63). Should the dues reopen by themselves?
+
+**OQ-152 - Cheque mistakes** Assumed: cleared, bounced and cancelled are final, a cheque is cleared only after it is marked
+deposited, and a deposit cannot be undone. Is an owner correction needed?
+
+**OQ-153 - Exception report additions** Also listed: price changes and voided (cancelled or discarded) sales. "Below cost" is judged
+after the line's share of the bill discount; "off printed retail" comes from goods received lines only. Reprints are not recorded
+anywhere today, so none are listed. Right?
+
+**OQ-145 - Delivery above the order** Assumed: more than ordered is accepted and added to stock; goods received shows
+"More than ordered" as a note. Should it warn or be refused?
+
+**OQ-170 - Clock in and out (WP-E)** Built as: every counter login clocks a person in when they have no open record that day, so
+logging in again after clocking out starts a second record. The Clock out button closes only today's record; work that runs
+past midnight stays open and the owner corrects it. Is there night work?
+
+**OQ-171 - Target months (WP-E)** A target set for a month stays in force in later months until another one is set. Right?
+
+**OQ-172 - Closing message (WP-E)** It goes by SMS to the owner's mobile when the last open shift closes, for the day that shift
+was opened. A second close the same day updates a message still waiting. It holds sales, bills, amounts by payment method,
+returns, cancelled bills and the drawer expected, counted and difference. Is that what is wanted?
+
+**OQ-173 - Claim on a bill with returns (WP-E)** The claim shows the bill as sold and adds a line "Returned on this invoice" with
+the returned value. Should such a claim instead be refused, or show the lines less the returns?
+
+**OQ-174 - Mistyped claim** A claim cannot be edited or removed, and a bill has only one. Should the owner be able to correct the
+member number, patient or insurer?
+
+**OQ-175 - Non-moving items** An item received only recently and never sold is listed too, as is everything just after the old
+system's stock is imported. Should items first received within the period be left out?
+
+**OQ-176 - Commission detail (WP-E)** The rate in force now is applied to whatever period is shown (no history of rates). When
+returns are more than sales the commission shows as a minus figure. Right?
+
+**OQ-177 - Claim printer** The claim is A4, so the program asks which printer each time (the receipt printer is 80 mm).
+Which printer in the shop takes A4?
+
+**OQ-160 - Stock count and sales during a count** Assumed: posting applies the difference between the figure counted and the
+system quantity at the moment of entry, so units sold afterwards are not put back. A batch is refused (count it again) if it
+was adjusted after it was counted, if a slip held units of it when it was counted or holds them now, or if it would go below
+zero. Accepted batches are posted and the count stays open for the refused ones. Should one refusal stop the whole posting?
+The system quantity is read when the figure is saved, so a figure is refused (count it again) if the batch was sold,
+returned, received or adjusted after it was shown in the counting list. This cannot catch stock counted on paper before the
+list was opened; review marks batches sold between the start of the count and the save as "Sold during count". Posting is
+refused if any figure changed after the review. A count with something already posted closes as posted, never as cancelled.
+
+**OQ-161 - What is counted** Assumed: sellable units only; units already set aside as damaged are not counted. Expired units
+still on the shelf are counted. A rack count goes by the product's rack, a supplier count by the batch's supplier.
+
+**OQ-162 - Who starts and cancels a count** Assumed: everyone who may count may start one; only the owner and chosen staff
+post or cancel. Phones enter figures but do not post.
+
+**OQ-163 - Sign-in limit** Assumed: 20 refused sign-ins from one PC or phone within 10 minutes block sign-in from it for the
+rest of that time, on top of the 5-failure lock per user. It is forgotten when the service restarts. Are these numbers right?
+
+**OQ-180 - Dispensing after a part return** A bill returned in full can no longer be dispensed. After a part return it still can,
+and the dispense screen shows the original quantities. It also still counts as waiting to be dispensed on the dashboard after a
+full return. Should the returned units be shown, and a fully returned bill leave the waiting list?
+
+**OQ-181 - What a preparer who is not chosen sees of supplier returns** The statement now hides return values, the balance from
+the first return onward and the unallocated figure. The amount owed to the supplier (accounts list and statement) still includes
+returns at cost, so the value can be worked out by comparing it before and after a return. Should that be hidden too?
+
+**OQ-190 - Return to a second supplier of a shared batch** One batch number and expiry from two suppliers is one stock
+row. Assumed: the later supplier can be sent back no more than it delivered, at its latest price; the first supplier can
+still be sent back any of the batch, at the first price. Right?
+
+**OQ-191 - Pharmacist and shifts** Assumed: a pharmacist who may open a shift may also close their own. Paid in / out
+stays with cashier and owner. Should a pharmacist handle a shift at all (the screens give them no Cashier tab)?
+
+**OQ-192 - Limits and number typing** Assumed: a product price is at most Rs 10,000,000.00 a unit (as goods received), a
+stock count cannot raise a batch above 10,000,000 units (as import), and commas are accepted only as thousands
+("125,000"), not lakhs ("1,25,000").
+
+**OQ-193 - Item codes that already differ only in letter case** New ones are refused; existing pairs are left as they are.
+Should they be renamed?

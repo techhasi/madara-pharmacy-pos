@@ -336,7 +336,7 @@ namespace Madara.Tests
 
             _t.Sql("UPDATE users SET can_manage_stock=1 WHERE username='assistant'");
             var chosen = await SignIn("assistant", "A1");
-            Assert.Equal("Slip,Returns,Labels,Items,Stock adjustment,Goods received",
+            Assert.Equal("Slip,Returns,Labels,Items,Stock adjustment,Stock count,Goods received,Purchase orders,Reorder,Price update,Attendance",
                 string.Join(",", MainForm.ViewsFor(chosen).Select(v => v.Title)));
             var grn = new GrnView(chosen);
             var f1 = Host(grn);

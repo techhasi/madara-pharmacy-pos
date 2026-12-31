@@ -9,6 +9,7 @@ namespace Madara.Service.Handlers
 {
     public static class ItemHandler
     {
+        private const long MaxUnitCents = 1_000_000_000;
         private static readonly string[] AnyRole = { "assistant", "preparer", "cashier", "pharmacist", "owner" };
 
         // Cost prices are for the owner and the chosen staff only (the brief, B-32).
@@ -205,7 +206,7 @@ namespace Madara.Service.Handlers
                 long id = 0;
                 Db.WithImmediate(conn, () =>
                 {
-                    if (conn.Scalar("SELECT id FROM items WHERE code=@c", ("@c", code)) != null)
+                    if (conn.Scalar("SELECT id FROM items WHERE code=@c COLLATE NOCASE", ("@c", code)) != null)
                         throw new HttpException(409, "item code already exists");
                     id = conn.Insert(@"INSERT INTO items(code,name,generic_name,unit_name,pack_size,is_schedule3,is_non_returnable)
                                        VALUES(@c,@n,@g,@u,@p,@s,@nr)",
@@ -290,6 +291,9 @@ namespace Madara.Service.Handlers
             if (req.AllowedDiscountBps < 0 || req.AllowedDiscountBps > 10000) throw new HttpException(400, "discount must be 0 to 100%");
             if (req.SellingPriceCents < 0 || req.WholesalePriceCents < 0 || req.CostCents < 0)
                 throw new HttpException(400, "prices cannot be negative");
+            // the unit price limit of goods received; larger ones overflow the stock value totals
+            if (req.SellingPriceCents > MaxUnitCents || req.WholesalePriceCents > MaxUnitCents || req.CostCents > MaxUnitCents)
+                throw new HttpException(400, "price is too large");
         }
 
         /// <summary>Saves the given fields. Runs inside the caller's BEGIN IMMEDIATE.</summary>

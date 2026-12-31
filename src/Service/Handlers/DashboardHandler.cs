@@ -51,6 +51,8 @@ namespace Madara.Service.Handlers
                     r => new NamedAmount { Name = r.Str(0), Value = r.Num(1) }, ("@from", Day(1 - TopDays)));
 
                 Count(conn, d, p);
+                NonMovingReport.Fill(conn, d);
+                TargetHandler.Fill(conn, d);
 
                 d.StockAlerts = conn.Rows(StockQueries.With + "SELECT i.name, COALESCE(st.onhand,0), i.min_stock" + StockQueries.From +
                     $"WHERE i.active=1 AND {StockQueries.Low} ORDER BY CAST(st.onhand AS REAL)/i.min_stock, i.name LIMIT {ListSize}",

@@ -78,6 +78,8 @@ namespace Madara.Service.Handlers
             var roles = Wanted(req);
             if (req.Pin != null && !Credentials.IsValidPin(req.Pin)) throw new HttpException(400, "pin must be 4-6 digits");
             string hash = req.Pin == null ? null : Credentials.Hash(req.Pin);
+            string display = req.DisplayName?.Trim();
+            if (display == "") throw new HttpException(400, "display name required");
 
             using (var conn = Db.Open())
             {
@@ -94,7 +96,7 @@ namespace Madara.Service.Handlers
                                   active=COALESCE(@a,active), can_manage_stock=COALESCE(@m,can_manage_stock), pin_hash=COALESCE(@h,pin_hash),
                                   locked_until=CASE WHEN @h IS NULL THEN locked_until ELSE NULL END
                                 WHERE id=@id",
-                        ("@d", req.DisplayName), ("@r", changed == null ? null : MainRole(changed, before.Role)),
+                        ("@d", display), ("@r", changed == null ? null : MainRole(changed, before.Role)),
                         ("@a", req.Active.HasValue ? (object)(req.Active.Value ? 1 : 0) : null), ("@h", hash), ("@id", id),
                         ("@m", req.CanManageStock.HasValue ? (object)(req.CanManageStock.Value ? 1 : 0) : null));
                     if (changed != null) SaveRoles(conn, id, changed);

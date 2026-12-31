@@ -24,7 +24,7 @@ namespace Madara.Tests
             Shot(f, "roles-1-users");
 
             var api = await SignIn("cashier", "C1");
-            Assert.Equal("Slip,Cashier,Returns,Bills,Labels,Items,Suppliers,Expiring", string.Join(",", MainForm.ViewsFor(api).Select(v => v.Title)));
+            Assert.Equal("Slip,Cashier,Returns,Bills,Claim bills,Labels,Items,Stock count,Reorder,Suppliers,Expiring,Attendance", string.Join(",", MainForm.ViewsFor(api).Select(v => v.Title)));
             var main = new MainForm(api) { StartPosition = FormStartPosition.Manual, Location = new Point(-4000, -4000), ShowInTaskbar = false };
             main.Show();
             for (int i = 0; i < 100; i++) { await Task.Delay(5); }      // let the first tab load

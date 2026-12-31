@@ -238,7 +238,7 @@ namespace Madara.Tests
 
             _t.Restart();
 
-            Assert.Equal(10, _t.Count("PRAGMA user_version"));
+            Assert.Equal(TestService.LatestSchema, _t.Count("PRAGMA user_version"));
             // goods received before invoice values were kept are worth what their lines add up to
             Assert.Equal(1000, (long)Account(_t.Login("owner"), supplier)["outstanding_cents"]);
         }

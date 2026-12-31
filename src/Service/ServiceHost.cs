@@ -9,7 +9,7 @@ namespace Madara.Service
     public sealed class ServiceHost : IDisposable
     {
         private HttpServer _server;
-        private Timer _expiry, _purge, _backup;
+        private Timer _expiry, _purge, _backup, _outbox;
         private FileStream _lock;
         private Backup _backups;
 
@@ -56,6 +56,7 @@ namespace Madara.Service
             }), null, TimeSpan.FromSeconds(5), minute);
             _purge = new Timer(_ => Guard("token purge", TokenStore.PurgeExpired), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
             _backup = new Timer(_ => Guard("backup", Backup.Current.RunIfDue), null, TimeSpan.FromSeconds(30), minute);
+            _outbox = new Timer(_ => Guard("messages", () => Messaging.Outbox.ProcessDue()), null, TimeSpan.FromSeconds(20), minute);
         }
 
         private static void Guard(string what, Action work)
@@ -69,6 +70,7 @@ namespace Madara.Service
             _expiry?.Dispose();
             _purge?.Dispose();
             _backup?.Dispose();
+            _outbox?.Dispose();
             _server?.Stop();
             _server = null;
             _backups?.Pending.Wait(TimeSpan.FromSeconds(20));    // a backup started by the last shift close
@@ -165,6 +167,10 @@ namespace Madara.Service
             r.Add("GET", @"/api/v1/quotations/(?<id>\d+)", QuotationHandler.Get);
             r.Add("GET", "/api/v1/favourites", FavouriteHandler.List);
             r.Add("PUT", "/api/v1/favourites", FavouriteHandler.Put);
+            PurchasingRoutes.Register(r);       // WP-B
+            MoneyRoutes.Register(r);
+            StaffRoutes.Register(r);
+            StockCountRoutes.Register(r);
             return r;
         }
     }

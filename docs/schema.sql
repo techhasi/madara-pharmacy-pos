@@ -601,3 +601,189 @@ CREATE TABLE stock_adjustments (
     damaged_change INTEGER NOT NULL DEFAULT 0   -- change to batches.damaged_qty (user_version 10)
 );
 CREATE INDEX idx_stock_adjustments_batch ON stock_adjustments(batch_id);
+
+-- =========================================================================
+-- R2/R3 WP-B (user_version 12): purchase orders and price changes
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+    id          INTEGER PRIMARY KEY,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+    status      TEXT    NOT NULL DEFAULT 'draft'
+                CHECK (status IN ('draft','sent','part_received','received','cancelled','closed')),
+    note        TEXT,
+    created_by  INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    sent_at     TEXT,
+    closed_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_orders_supplier ON purchase_orders(supplier_id, status);
+
+CREATE TABLE IF NOT EXISTS purchase_order_lines (
+    id              INTEGER PRIMARY KEY,
+    po_id           INTEGER NOT NULL REFERENCES purchase_orders(id),
+    item_id         INTEGER NOT NULL REFERENCES items(id),
+    qty             INTEGER NOT NULL CHECK (qty > 0),               -- units ordered
+    pack_size       INTEGER NOT NULL DEFAULT 1 CHECK (pack_size > 0),
+    unit_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_cents >= 0),   -- last cost, an estimate only
+    received_qty    INTEGER NOT NULL DEFAULT 0 CHECK (received_qty >= 0),      -- paid units from confirmed GRNs
+    UNIQUE (po_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_order_lines_item ON purchase_order_lines(item_id);
+
+ALTER TABLE grns ADD COLUMN purchase_order_id INTEGER REFERENCES purchase_orders(id);
+ALTER TABLE item_prices ADD COLUMN change_reason TEXT;   -- 'bulk' for a bulk price update
+
+-- R2/R3 WP-C (user_version 13)
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    id              INTEGER PRIMARY KEY,
+    bank            TEXT    NOT NULL,
+    branch          TEXT,
+    account_name    TEXT    NOT NULL,
+    account_no      TEXT    NOT NULL,
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE (bank, account_no)
+);
+CREATE TABLE IF NOT EXISTS bank_deposits (
+    id              INTEGER PRIMARY KEY,
+    account_id      INTEGER NOT NULL REFERENCES bank_accounts(id),
+    deposit_date    TEXT    NOT NULL,
+    method          TEXT    NOT NULL CHECK (method IN ('cash','cheque')),
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+    slip_no         TEXT,
+    note            TEXT,
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_bank_deposits_account ON bank_deposits(account_id);
+-- cheques given (supplier payments) and received; rows from a source are added once (UNIQUE)
+CREATE TABLE IF NOT EXISTS cheques (
+    id              INTEGER PRIMARY KEY,
+    direction       TEXT    NOT NULL CHECK (direction IN ('given','received')),
+    source_type     TEXT    NOT NULL CHECK (source_type IN ('supplier_payment','bill_payment','customer_payment','manual')),
+    source_id       INTEGER,
+    party_enc       BLOB,       -- manual entries only; encrypted, may name a person
+    cheque_no       TEXT,
+    bank            TEXT,
+    due_date        TEXT,
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+    status          TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','deposited','cleared','bounced','cancelled')),
+    deposit_id      INTEGER REFERENCES bank_deposits(id),
+    note            TEXT,
+    created_by      INTEGER NOT NULL REFERENCES users(id),
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    deposited_on    TEXT,
+    deposited_by    INTEGER REFERENCES users(id),
+    closed_on       TEXT,       -- cleared, bounced or cancelled
+    closed_by       INTEGER REFERENCES users(id),
+    UNIQUE (source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cheques_status ON cheques(status, due_date);
+
+-- R2/R3 WP-E (user_version 15): messages, attendance, commission, targets,
+-- insurance claims. Kept the same as Service/Database/Upgrade15.cs.
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS outbox_messages (
+    id              INTEGER PRIMARY KEY,
+    channel         TEXT    NOT NULL CHECK (channel IN ('sms','whatsapp')),
+    kind            TEXT    NOT NULL CHECK (kind IN ('message','promotion','refill','closing')),
+    customer_id     INTEGER REFERENCES customers(id),
+    phone_enc       BLOB    NOT NULL,           -- encrypted (Crypto)
+    body_enc        BLOB    NOT NULL,           -- encrypted (Crypto)
+    for_date        TEXT,                       -- the day of a closing message
+    status          TEXT    NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sending','sent','failed','cancelled')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    next_attempt_at TEXT,
+    created_by      INTEGER REFERENCES users(id),
+    created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    sent_at         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox_messages(status, next_attempt_at);
+
+CREATE TABLE IF NOT EXISTS attendance (
+    id                INTEGER PRIMARY KEY,
+    user_id           INTEGER NOT NULL REFERENCES users(id),
+    work_date         TEXT    NOT NULL,         -- shop-local yyyy-MM-dd
+    clock_in          TEXT    NOT NULL,         -- UTC
+    clock_out         TEXT,
+    station           TEXT,
+    corrected_by      INTEGER REFERENCES users(id),
+    corrected_at      TEXT,
+    correction_reason TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_open ON attendance(user_id, work_date) WHERE clock_out IS NULL;
+CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance(work_date, user_id);
+
+CREATE TABLE IF NOT EXISTS staff_commission (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    rate_bps   INTEGER NOT NULL CHECK (rate_bps BETWEEN 0 AND 10000),
+    updated_by INTEGER REFERENCES users(id),
+    updated_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS sales_targets (
+    month        TEXT    NOT NULL,              -- yyyy-MM
+    user_id      INTEGER NOT NULL,              -- 0 = the whole shop
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    updated_by   INTEGER REFERENCES users(id),
+    updated_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (month, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS insurers (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    created_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE IF NOT EXISTS insurance_claims (
+    id            INTEGER PRIMARY KEY,
+    claim_no      TEXT    NOT NULL UNIQUE,      -- CL000001
+    bill_id       INTEGER NOT NULL UNIQUE REFERENCES bills(id),
+    insurer_id    INTEGER NOT NULL REFERENCES insurers(id),
+    member_no_enc BLOB    NOT NULL,             -- encrypted (Crypto)
+    patient_enc   BLOB    NOT NULL,             -- encrypted (Crypto)
+    doctor_enc    BLOB,                         -- encrypted (Crypto)
+    print_count   INTEGER NOT NULL DEFAULT 0,
+    created_by    INTEGER NOT NULL REFERENCES users(id),
+    created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- =========================================================================
+-- R2/R3 WP-D (user_version 14): stock counts. Kept in step with Upgrade14.cs.
+-- =========================================================================
+
+CREATE TABLE IF NOT EXISTS stock_counts (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT    NOT NULL,
+    scope       TEXT    NOT NULL CHECK (scope IN ('all','rack','supplier')),
+    rack        TEXT,
+    supplier_id INTEGER REFERENCES suppliers(id),
+    status      TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open','posted','cancelled')),
+    created_by  INTEGER NOT NULL REFERENCES users(id),
+    created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    closed_by   INTEGER REFERENCES users(id),
+    closed_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS stock_count_lines (
+    id                 INTEGER PRIMARY KEY,
+    count_id           INTEGER NOT NULL REFERENCES stock_counts(id),
+    batch_id           INTEGER REFERENCES batches(id),   -- NULL: found on the shelf, not in the system
+    note               TEXT,
+    counted_qty        INTEGER NOT NULL CHECK (counted_qty >= 0),
+    expected_qty       INTEGER NOT NULL DEFAULT 0,       -- sellable units in the system when counted
+    held_qty           INTEGER NOT NULL DEFAULT 0,       -- held by unpaid slips when counted
+    last_adjustment_id INTEGER NOT NULL DEFAULT 0,       -- newest adjustment of the batch when counted
+    counted_by         INTEGER NOT NULL REFERENCES users(id),
+    counted_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    applied_at         TEXT,
+    adjustment_id      INTEGER REFERENCES stock_adjustments(id),
+    UNIQUE (count_id, batch_id)
+);

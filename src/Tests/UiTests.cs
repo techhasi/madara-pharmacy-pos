@@ -879,12 +879,12 @@ namespace Madara.Tests
         });
 
         [Theory]
-        [InlineData("assistant", "Slip,Returns,Labels")]
+        [InlineData("assistant", "Slip,Returns,Labels,Attendance")]
         // owner's rule: only the owner and chosen staff add products and receive goods
-        [InlineData("preparer", "Slip,Labels,Items,Suppliers,Expiring")]
-        [InlineData("cashier", "Slip,Cashier,Returns,Bills")]
-        [InlineData("pharmacist", "Dispense,Bills,Labels,Items,Expiring,Prescriptions")]
-        [InlineData("owner", "Dashboard,Slip,Cashier,Dispense,Returns,Bills,Labels,Items,Stock adjustment,Goods received,Suppliers,Expiring,Prescriptions,Reports,Medicine sales,Users,Settings")]
+        [InlineData("preparer", "Slip,Labels,Items,Stock count,Reorder,Suppliers,Expiring,Attendance")]
+        [InlineData("cashier", "Slip,Cashier,Returns,Bills,Claim bills,Attendance")]
+        [InlineData("pharmacist", "Dispense,Bills,Claim bills,Labels,Items,Stock count,Expiring,Prescriptions,Attendance")]
+        [InlineData("owner", "Dashboard,Slip,Cashier,Dispense,Returns,Bills,Claim bills,Labels,Items,Stock adjustment,Stock count,Goods received,Purchase orders,Reorder,Price update,Suppliers,Expiring,Prescriptions,Cheques and banking,Attendance,Targets,Reports,Medicine sales,Users,Settings,Messages")]
         public void Each_role_gets_its_own_tabs(string role, string tabs) => Sta(async () =>
         {
             var api = await SignIn(role);
