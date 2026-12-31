@@ -48,7 +48,10 @@ namespace Madara.Client.Views
             List.ItemActivate += (s, e) =>
             {
                 var m = List.Selected<MessageDto>();
-                if (m != null) Ui.Info($"To {m.Phone}\n{m.Status}{(m.LastError == null ? "" : " - " + m.LastError)}\n\n{m.Body}");
+                if (m == null) return;
+                var sheet = new DetailSheet("Message").Field("To", m.Phone).Field("Status", m.Status);
+                if (m.LastError != null) sheet.Field("Error", m.LastError);
+                Ui.Details(sheet.Section("Text").Text(m.Body));
             };
         }
 

@@ -1,5 +1,5 @@
 # Installs the Madara POS service on the MAIN PC (to upgrade, use update.ps1). Run from an administrator PowerShell.
-# NOT YET RUN on any machine. Try it on a spare PC (and on Windows 8.1) before the shop's PC.
+# NOT YET RUN on any machine. Try it on a spare PC (and on Windows 7, see docs\windows7.md) before the shop's PC.
 #
 #   .\Install-MadaraService.ps1 -Source C:\MadaraBuild\Service
 param(

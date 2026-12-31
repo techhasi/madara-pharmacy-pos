@@ -66,6 +66,13 @@ namespace Madara.Shared
         public static long RetailUnit(long mrp, int packSize, bool perUnit) => perUnit ? mrp : mrp / Math.Max(1, packSize);
 
         /// <summary>
+        /// What the customer saved, in cents: the amount under the printed price of one unit on every line that has one,
+        /// plus the bill discount. A line sold at or above the printed price saves nothing and takes nothing away.
+        /// </summary>
+        public static long Saved(IEnumerable<(long? Mrp, long Price, int Qty)> lines, long discountCents)
+            => discountCents + lines.Sum(l => l.Mrp > l.Price ? checked((l.Mrp.Value - l.Price) * l.Qty) : 0);
+
+        /// <summary>
         /// Null when the lines agree with the invoice to the cent, otherwise what differs. A figure not given is not checked.
         /// VAT is added on top of gross less discount to make the net (OQ-79); it changes no unit cost (OQ-80).
         /// </summary>

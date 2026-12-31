@@ -9,6 +9,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 
@@ -26,6 +27,10 @@ namespace Madara.Service
         [JsonProperty("state")] public string State;          // never | ok | failed
         [JsonProperty("last_run")] public DateTime? LastRun;  // local time
         [JsonProperty("file")] public string File;
+        /// <summary>When the last daily backup was made (local time); hourly and manual ones do not set it.</summary>
+        [JsonProperty("last_daily")] public DateTime? LastDaily;
+        /// <summary>When the service first ran here; the 2-day warning counts from it until a backup succeeds.</summary>
+        [JsonProperty("first_start")] public DateTime? FirstStart;
         [JsonProperty("uploaded")] public bool Uploaded;      // a copy was handed to Google Drive or rclone
         [JsonProperty("error")] public string Error;
         /// <summary>The backup was made but something about it needs attention.</summary>
@@ -42,15 +47,17 @@ namespace Madara.Service
     }
 
     /// <summary>
-    /// Online backup (VACUUM INTO), compressed and encrypted with the data key. Runs nightly at 01:30 (or at the next
-    /// start), hourly during opening hours and when the last open shift closes. See docs/runbooks/restore.md.
+    /// Online backup (VACUUM INTO), compressed and encrypted with the data key. Runs once a day, an hour after the
+    /// service starts (at midnight if it stays on), which holds everything up to the end of the previous day. Also
+    /// nightly at 01:30 (or at the next start), hourly during opening hours and when the last open shift closes.
+    /// See docs/runbooks/restore.md.
     /// </summary>
     public class Backup
     {
-        public const int DefaultKeepDays = 14;
+        public const int DefaultKeepDays = 30;
         public const string DefaultHours = "07:00-22:00";
         private static readonly TimeSpan NightlyAt = new TimeSpan(1, 30, 0);
-        private static readonly TimeSpan Hourly = TimeSpan.FromHours(1);
+        private static readonly TimeSpan Hourly = TimeSpan.FromHours(1), DailyAfterStart = TimeSpan.FromHours(1);
         // .db: unencrypted backups of earlier builds, so they age out too
         private static readonly Regex Name = new Regex(@"^madara-(\d{8})-\d{6}-\d{3}\.(mbak|db)$", RegexOptions.IgnoreCase);
         // MBAK2: magic, header length (4 bytes, little-endian), header JSON, encrypted database. MBAK1 had no header.
@@ -67,6 +74,14 @@ namespace Madara.Service
         /// <summary>The shop's local time. Replaced in tests.</summary>
         internal Func<DateTime> Clock = () => DateTime.Now;
 
+        /// <summary>
+        /// Time since the service started, from a monotonic timer so a changed PC clock does not move the daily
+        /// backup. Null (the command line) means no daily backup is scheduled.
+        /// </summary>
+        internal Func<TimeSpan> Uptime;
+
+        private volatile bool _stopping;
+
         /// <summary>The last background run; the service waits for it before stopping.</summary>
         internal Task Pending { get; private set; } = Task.CompletedTask;
 
@@ -82,10 +97,54 @@ namespace Madara.Service
             try
             {
                 if (System.IO.File.Exists(_statusFile))
-                    return JsonConvert.DeserializeObject<BackupStatus>(System.IO.File.ReadAllText(_statusFile));
+                {
+                    // a power cut can leave the file empty, which reads as no object at all
+                    var read = JsonConvert.DeserializeObject<BackupStatus>(System.IO.File.ReadAllText(_statusFile));
+                    if (read != null) return read;
+                }
             }
             catch (Exception ex) { Logger.Error("backup status: " + ex.Message); }
             return new BackupStatus { State = "never" };
+        }
+
+        private void WriteStatus(BackupStatus status)
+            => AtomicFile.Write(_statusFile, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(status)));
+
+        /// <summary>Records the first start of the service on this data folder.</summary>
+        internal void NoteStart()
+        {
+            lock (_gate)
+            {
+                var status = ReadStatus();
+                if (status.FirstStart != null) return;
+                status.FirstStart = Clock();
+                WriteStatus(status);
+            }
+        }
+
+        /// <summary>Deletes what an interrupted backup left behind; .tmp is an unencrypted copy of the database.</summary>
+        internal void DeleteUnfinished()
+        {
+            if (!Directory.Exists(_dir)) return;
+            foreach (var file in Directory.GetFiles(_dir, "*.tmp*").Concat(Directory.GetFiles(_dir, "*.part")))
+                try { System.IO.File.Delete(file); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Logger.Error("backup tidy: " + ex.Message); }
+        }
+
+        /// <summary>For the service stop: lets a running backup finish, then removes any unencrypted copy.</summary>
+        internal void Stop(TimeSpan timeout)
+        {
+            _stopping = true;
+            var waited = Stopwatch.StartNew();
+            Pending.Wait(timeout);                              // the one started by the last shift close
+            var left = timeout - waited.Elapsed;
+            bool idle = Monitor.TryEnter(_gate, left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            try
+            {
+                if (!idle) Logger.Warn("backup: still running at the service stop");
+                DeleteUnfinished();
+            }
+            finally { if (idle) Monitor.Exit(_gate); }
         }
 
         /// <summary>
@@ -107,13 +166,32 @@ namespace Madara.Service
             return now.TimeOfDay >= from && now.TimeOfDay < to;
         }
 
+        /// <summary>Once per calendar day, not before an hour after the start; a failed try waits an hour.</summary>
+        public static bool IsDailyDue(BackupStatus status, DateTime now, TimeSpan uptime)
+        {
+            if (uptime < DailyAfterStart || status.LastDaily?.Date == now.Date) return false;
+            return !(status.State == "failed" && status.LastRun <= now && now - status.LastRun < Hourly);
+        }
+
+        /// <summary>No backup made on this PC today or yesterday, counted from the first start if none ever was.</summary>
+        public static bool IsStale(BackupStatus status, DateTime now)
+        {
+            BackupTarget local = null;
+            status.Targets?.TryGetValue("local", out local);
+            return (local?.LastSuccess ?? status.FirstStart)?.Date <= now.Date.AddDays(-2);
+        }
+
         public void RunIfDue()
         {
             lock (_gate)
             {
+                if (_stopping) return;
                 string hours;
                 using (var conn = Db.Open()) hours = Db.GetSetting(conn, "backup_hours", DefaultHours);
-                if (IsDue(ReadStatus(), Clock(), hours)) Run();
+                var status = ReadStatus();
+                var now = Clock();
+                bool daily = Uptime != null && IsDailyDue(status, now, Uptime());
+                if (daily || IsDue(status, now, hours)) Run(daily);
             }
         }
 
@@ -128,12 +206,14 @@ namespace Madara.Service
                 }, TaskScheduler.Default);
         }
 
-        public BackupStatus Run()
+        public BackupStatus Run(bool daily = false)
         {
             lock (_gate)
             {
                 var now = Clock();
-                var status = new BackupStatus { LastRun = now, State = "failed", Targets = ReadStatus().Targets ?? new Dictionary<string, BackupTarget>() };
+                var before = ReadStatus();
+                var status = new BackupStatus { LastRun = now, State = "failed", LastDaily = before.LastDaily, FirstStart = before.FirstStart,
+                                                Targets = before.Targets ?? new Dictionary<string, BackupTarget>() };
                 var errors = new List<string>();
                 string drive = "", second = "", remote = "", file = null;
                 int keep = DefaultKeepDays;
@@ -142,8 +222,7 @@ namespace Madara.Service
                 {
                     Directory.CreateDirectory(_dir);
                     // left behind if the power went during a backup; .tmp is an unencrypted copy
-                    foreach (var stale in Directory.GetFiles(_dir, "*.tmp").Concat(Directory.GetFiles(_dir, "*.part")))
-                        System.IO.File.Delete(stale);
+                    DeleteUnfinished();
 
                     string target = Path.Combine(_dir, "madara-" + now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) + ".mbak");
                     string plain = target + ".tmp";
@@ -171,11 +250,12 @@ namespace Madara.Service
                     }
                     finally { System.IO.File.Delete(plain); }
                     status.File = file = target;
-                    Prune(_dir, keep);
+                    Prune(_dir, keep, target);
                 });
 
                 if (file != null)
                 {
+                    if (daily) status.LastDaily = now;
                     Offsite(status, errors, "drive", drive, () => CopyTo(drive, file, now));
                     Offsite(status, errors, "second", second, () => CopyTo(second, file, now));
                     Offsite(status, errors, "rclone", remote, () => Upload(file, remote));
@@ -184,7 +264,7 @@ namespace Madara.Service
                 status.Uploaded = file != null && new[] { "drive", "rclone" }.Any(n => status.Targets.TryGetValue(n, out var t) && t.State == "ok");
                 status.State = errors.Count == 0 ? "ok" : "failed";
                 status.Error = errors.Count == 0 ? null : string.Join("; ", errors);
-                System.IO.File.WriteAllText(_statusFile, JsonConvert.SerializeObject(status));
+                WriteStatus(status);
                 return status;
             }
         }
@@ -227,19 +307,24 @@ namespace Madara.Service
             try
             {
                 // here no day is ever removed, only the extra copies within older days
-                Prune(Directory.GetDirectories(folder, "????-??").SelectMany(Directory.GetFiles), int.MaxValue);
+                Prune(Directory.GetDirectories(folder, "????-??").SelectMany(Directory.GetFiles), int.MaxValue, target);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Logger.Error("backup tidy: " + ex.Message); }
         }
 
-        private static void Prune(string dir, int keepDays) => Prune(Directory.GetFiles(dir), keepDays);
+        private static void Prune(string dir, int keepDays, string written) => Prune(Directory.GetFiles(dir), keepDays, written);
 
         /// <summary>
         /// Keeps the newest <paramref name="keepDays"/> days that have a backup: every copy of the two newest,
         /// the last copy of each older one. Days are counted from the files, so a long closure deletes nothing extra.
+        /// The file just written and the newest by file time always stay: after the clock is put back their names are old.
         /// </summary>
-        private static void Prune(IEnumerable<string> files, int keepDays)
+        private static void Prune(IEnumerable<string> files, int keepDays, string written)
         {
+            files = files.ToList();
+            var newest = files.Where(f => Name.IsMatch(System.IO.Path.GetFileName(f)))
+                              .OrderByDescending(System.IO.File.GetLastWriteTimeUtc).FirstOrDefault();
+            var stays = new HashSet<string>(new[] { written, newest }.Select(System.IO.Path.GetFileName), StringComparer.OrdinalIgnoreCase);
             var days = files.Select(f => (Path: f, Match: Name.Match(System.IO.Path.GetFileName(f))))
                             .Where(f => f.Match.Success)
                             .GroupBy(f => f.Match.Groups[1].Value)
@@ -248,7 +333,7 @@ namespace Madara.Service
             {
                 var newestFirst = days[i].OrderByDescending(f => System.IO.Path.GetFileName(f.Path), StringComparer.Ordinal);
                 foreach (var old in newestFirst.Skip(i >= keepDays ? 0 : i >= 2 ? 1 : int.MaxValue))
-                    System.IO.File.Delete(old.Path);
+                    if (!stays.Contains(System.IO.Path.GetFileName(old.Path))) System.IO.File.Delete(old.Path);
             }
         }
 

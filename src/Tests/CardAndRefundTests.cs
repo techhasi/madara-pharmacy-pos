@@ -45,7 +45,7 @@ namespace Madara.Tests
 
         private static JToken Seen(Session s, JObject note) => s.Get("credit-notes?cn_no=" + note["cn_no"]).Body;
 
-        [Fact] public void A_cash_refund_never_exceeds_the_cash_and_card_the_bill_received()
+        [Fact] public void A_cash_refund_never_exceeds_the_cash_the_bill_received()
         {
             var x = _t.Stock();
             var till = _t.Till("C1");
@@ -60,11 +60,25 @@ namespace Madara.Tests
             Assert.Equal(0, (long)Seen(till, owed)["refundable_cents"]);
             Assert.Equal(2500, (long)Seen(till, owed)["balance_cents"]);     // the note keeps its value
 
-            // part card, part credit: Rs 30.00 received, shared by both notes of the bill
+            // owner, OQ-99: money paid by card is never handed back in cash, alone or with pay later
+            var byCard = till.Ok("bills", Pay(Slip(x), "card", 2500, "Visa"));
+            var carded = ReturnOne(till, byCard, x);
+            var refused = Refund(till, carded, 1);
+            Assert.Equal((409, "refund_exceeds_received"), (refused.Status, refused.Code));
+            Assert.Contains("No cash refund on money paid by card or pay later.", refused.Body.ToString());
+            Assert.Equal((0L, 2500L), ((long)Seen(till, carded)["refundable_cents"], (long)Seen(till, carded)["balance_cents"]));
+            var both = till.Ok("bills", new
+            {
+                slip_id = Slip(x, customer: family),
+                payments = new object[] { new { method = "card", amount_cents = 1500, card_company = "Visa" }, new { method = "credit", amount_cents = 1000 } }
+            });
+            Assert.Equal("refund_exceeds_received", Refund(till, ReturnOne(till, both, x), 1).Code);
+
+            // part cash, part credit: Rs 30.00 received in cash, shared by both notes of the bill
             var part = till.Ok("bills", new
             {
                 slip_id = Slip(x, 2, family),
-                payments = new object[] { new { method = "card", amount_cents = 3000, card_company = "Visa" }, new { method = "credit", amount_cents = 2000 } }
+                payments = new object[] { new { method = "cash", amount_cents = 3000 }, new { method = "credit", amount_cents = 2000 } }
             });
             JObject first = ReturnOne(till, part, x), second = ReturnOne(till, part, x);
             Assert.Equal(201, Refund(till, first, 2500).Status);
@@ -78,13 +92,67 @@ namespace Madara.Tests
             Assert.Equal(2500, (long)Seen(till, ReturnOne(till, cash, x))["refundable_cents"]);
         }
 
+        [Fact] public void A_split_bill_gives_back_only_its_cash_part()
+        {
+            var x = _t.Stock();
+            var till = _t.Till("C1");
+            var bill = till.Ok("bills", new
+            {
+                slip_id = Slip(x, 2),
+                payments = new object[] { new { method = "card", amount_cents = 4000, card_company = "Visa" }, new { method = "cash", amount_cents = 2000 } }
+            });
+            var note = till.Ok("credit-notes", new
+            {
+                original_bill_id = (int)bill["id"], reason = "back",
+                lines = new[] { new { item_id = x.Item, batch_id = x.Batch, qty = 2, unit_price_cents = 2500, return_stock = true } }
+            });
+            Assert.Equal(1000, (long)Seen(till, note)["refundable_cents"]);         // 20.00 cash less 10.00 change
+            Assert.Equal("refund_exceeds_received", Refund(till, note, 1001).Code);
+            Assert.Equal(201, Refund(till, note, 1000).Status);
+        }
+
+        [Fact] public void A_cancelled_card_bill_gives_no_cash_back()
+        {
+            var x = _t.Stock();
+            var till = _t.Till("C1");
+            var owner = _t.Till("O1", "owner");
+            var bill = till.Ok("bills", Pay(Slip(x), "card", 2500, "Visa"));
+            var note = owner.Ok($"bills/{bill["id"]}/cancel", new { reason = "wrong", return_to_stock = true })["credit_note"].ToObject<JObject>();
+            foreach (var who in new[] { till, owner })
+                Assert.Equal("refund_exceeds_received", Refund(who, note, 1).Code);
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM cash_movements"));
+        }
+
+        [Fact] public void A_note_without_the_bill_is_issued_but_never_refunded_in_cash()
+        {
+            var x = _t.Stock();
+            var till = _t.Till("C1");
+            var owner = _t.Till("O1", "owner");
+            var note = owner.Ok("credit-notes", new
+            {
+                reason = "no receipt", lines = new[] { new { item_id = x.Item, batch_id = x.Batch, qty = 1, unit_price_cents = 2500, return_stock = false } }
+            });
+            var seen = Seen(till, note);
+            Assert.Equal((2500L, 0L), ((long)seen["balance_cents"], (long)seen["refundable_cents"]));
+            Assert.Null((string)seen["warning"]);
+            foreach (var who in new[] { till, owner })
+            {
+                var refused = Refund(who, note, 1);
+                Assert.Equal((409, "refund_needs_bill"), (refused.Status, refused.Code));
+                Assert.Contains("No cash refund without the bill. The credit note can be used later.", refused.Body.ToString());
+            }
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM cash_movements"));
+            Assert.Equal(201, Refund(till, Note(till), 2500).Status);       // with the bill it is refunded as before
+        }
+
         [Fact] public void A_note_from_before_refund_tracking_is_for_the_owner_to_refund()
         {
             var till = _t.Till("C1");
             var owner = _t.Till("O1", "owner");
-            // as an earlier version stored it: the note alone
-            _t.Sql($@"INSERT INTO credit_notes(id,cn_no,reason,total_cents,status,issued_by)
-                      VALUES(900,'CN000900','old',5000,'open',{till.UserId})");
+            // as an earlier version stored it: the note without the refund-tracking mark
+            var bill = till.Ok("bills", Pay(Slip(_t.Stock(), 2), "cash", 5000));
+            _t.Sql($@"INSERT INTO credit_notes(id,cn_no,original_bill_id,reason,total_cents,status,issued_by)
+                      VALUES(900,'CN000900',{bill["id"]},'old',5000,'open',{till.UserId})");
             var old = JObject.Parse("{\"id\":900,\"cn_no\":\"CN000900\"}");
 
             Assert.Contains("before refund tracking", (string)Seen(till, old)["warning"]);

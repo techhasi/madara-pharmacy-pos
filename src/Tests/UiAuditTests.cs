@@ -172,6 +172,7 @@ namespace Madara.Tests
             void Note(string check, string what) => found.Add(new Finding { Check = check, Screen = _where, What = what });
             Ui.Error = m => Note("error", m);
             Ui.Info = m => Note("info", m);
+            Ui.Details = sheet => { Note("info", sheet.ToText()); return false; };
             Ui.Confirm = _ => false;
             Ui.Warn = (m, a) => false;
             Ui.Ask = (title, fields) => { asked[title] = fields; return null; };

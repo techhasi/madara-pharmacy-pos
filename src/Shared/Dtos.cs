@@ -79,6 +79,7 @@ namespace Madara.Shared
         [JsonProperty("expiring_count")] public int ExpiringCount;
         [JsonProperty("expired_count")] public int ExpiredCount;
         [JsonProperty("backup_state")] public string BackupState;
+        [JsonProperty("backup_stale")] public bool BackupStale;
         public List<DaySales> Week = new List<DaySales>();
         public List<NamedAmount> Methods = new List<NamedAmount>();
         [JsonProperty("top_items")] public List<NamedAmount> TopItems = new List<NamedAmount>();
@@ -99,7 +100,7 @@ namespace Madara.Shared
     }
     public class SlipLineRequest    { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; }
     public class SlipResponse       { public int Id; [JsonProperty("slip_no")] public string SlipNo; public string Status; [JsonProperty("expires_at")] public string ExpiresAt; public List<SlipLineDto> Lines = new List<SlipLineDto>(); public bool Wholesale; [JsonProperty("buyer_name")] public string BuyerName; [JsonProperty("customer_id")] public int? CustomerId; [JsonProperty("customer_name")] public string CustomerName; }
-    public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; }
+    public class SlipLineDto        { public int Id; [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; [JsonProperty("mrp_cents")] public long? MrpCents; }
     public class CancelRequest      { public string Reason; }
 
     // ── Bills ────────────────────────────────────────────────────────────────
@@ -151,6 +152,8 @@ namespace Madara.Shared
         [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int BatchId; public string Name;
         [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate; public int Qty;
         [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("line_total_cents")] public long LineTotalCents;
+        /// <summary>Printed retail price (MRP) of one unit of this batch; null when the delivery recorded none.</summary>
+        [JsonProperty("mrp_cents")] public long? MrpCents;
     }
 
     // ── Credit notes ─────────────────────────────────────────────────────────

@@ -174,11 +174,14 @@ namespace Madara.Client.Views
             // empty ones are asked for too: a batch may hold only damaged units
             var batches = (await Api.Get<BatchList>($"items/{item.Id}/batches?include_expired=true&include_empty=true")).Batches
                 .Where(b => b.RemainingQty > 0 || b.DamagedQty > 0).ToList();
-            var lines = batches.Select(b => $"Batch {b.BatchNo}   expires {b.ExpiryDate}   {b.RemainingQty} sellable"
-                                            + (b.FreeQty > 0 ? $" ({b.RemainingQty - b.FreeQty} paid, {b.FreeQty} free)" : "")
-                                            + (b.DamagedQty > 0 ? $", {b.DamagedQty} damaged" : "")
-                                            + (Fmt.DaysTo(b.ExpiryDate) < 0 ? "   EXPIRED" : ""));
-            Ui.Info($"{item.Name}\n{item.GenericName}\n\n" + (batches.Count == 0 ? "No stock." : string.Join("\n", lines)));
+            var sheet = new DetailSheet(item.Name).Field("Generic name", item.GenericName);
+            sheet.Section("Batches");
+            if (batches.Count == 0) sheet.Text("No stock.");
+            else sheet.Columns("Batch", "Expires", "Sellable:r", "Paid:r", "Free:r", "Damaged:r", "Note");
+            foreach (var b in batches)
+                sheet.Row(b.BatchNo, b.ExpiryDate, b.RemainingQty, b.RemainingQty - b.FreeQty, b.FreeQty, b.DamagedQty,
+                    Fmt.DaysTo(b.ExpiryDate) < 0 ? "EXPIRED" : "");
+            Ui.Details(sheet);
         }
     }
 }

@@ -4,9 +4,9 @@ Not yet tried on an installed PC or on Windows 8.1. Only the automated tests hav
 
 ## What is backed up, and when
 - The whole database, compressed and encrypted with the shop's data key: `madara-yyyyMMdd-HHmmss-fff.mbak`.
-- Nightly at 01:30 (if the PC is off then, at the next start), hourly between the times in
+- Once a day, an hour after the service starts (just after midnight if it stays on). Also nightly at 01:30 (if the PC is off then, at the next start), hourly between the times in
   Settings > Backup (default 07:00-22:00), when the last open shift closes, and on **Back up now**.
-- On the main PC in `C:\ProgramData\MadaraPOS\backups`: the last 14 days that have a backup
+- On the main PC in `C:\ProgramData\MadaraPOS\backups`: the last 30 days that have a backup
   (Settings > Backup). Every copy of the newest two days, the last copy of each older day.
 - Copies in `yyyy-MM` subfolders of the Google Drive folder and the second folder, if set. No day is
   ever deleted there; only the extra copies of older days are removed.

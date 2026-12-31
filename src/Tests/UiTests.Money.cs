@@ -117,9 +117,15 @@ namespace Madara.Tests
             await OpenShift(cashier);
             var returns = new CreditNoteView(cashier);
             var form = Host(returns);
-            returns.Item.Text = "IT1";
+            // cash goes back only against a bill (OQ-242)
+            var slip = (await cashier.Get<Newtonsoft.Json.Linq.JObject>("slips?slip_no=" + await MoneySlip(x, 2)))["slips"][0].Value<int>("id");
+            var sold = await cashier.Post<BillResponse>("bills", new CreateBillRequest
+            { SlipId = slip, Type = "retail", Payments = { new PaymentRequest { Method = "cash", AmountCents = 5000 } } });
+            returns.BillNo.Text = sold.BillNo;
+            await returns.LoadBill();
+            returns.BillLines.Items[0].Selected = true;
             Answer(("qty", "2"));
-            await returns.AddWithoutBill();
+            await returns.AddFromBill();
             returns.Reason.Text = "unopened";
             await returns.Issue();
             Assert.Contains("Amount Rs 50.00", returns.Balance.Text);
@@ -174,6 +180,27 @@ namespace Madara.Tests
             Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM cash_movements"));
         });
 
+        [Fact]
+        public void Returns_screen_refuses_cash_without_the_bill() => Sta(async () =>
+        {
+            var x = _t.Stock(qty: 5);
+            var owner = await SignIn("owner", "O1");
+            await OpenShift(owner);
+            var returns = new CreditNoteView(owner);
+            var form = Host(returns);
+            returns.Item.Text = "IT1";
+            Answer(("qty", "1"));
+            await returns.AddWithoutBill();
+            returns.Reason.Text = "no receipt";
+            await returns.Issue();
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM credit_notes"));
+            Assert.Contains("No cash refund without the bill. The credit note can be used later.", returns.Balance.Text);
+            Shot(form, "m14-returns-no-bill");
+            await returns.Refund();                     // no amount is asked for
+            Assert.Equal("No cash refund without the bill. The credit note can be used later.", _errors.Single());
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM cash_movements"));
+        });
+
         private static void Small(Form form)
         {
             form.ClientSize = new System.Drawing.Size(784, 525);
@@ -205,8 +232,8 @@ namespace Madara.Tests
             Answer(("no", bills[0].BillNo.ToLowerInvariant()));
             till.Push("Bill inquiry");
             await till.Pending;
-            Assert.Contains("Order no 1", _infos.Last());
-            Assert.Contains("Paid cash 25.00", _infos.Last());
+            Assert.Contains("Order no: 1", _infos.Last());
+            Assert.Contains("Paid cash: 25.00", _infos.Last());
             Shot(f1, "m6-cashier-menu-cashier");
             var seen = new BillsView(counter);
             Host(seen);

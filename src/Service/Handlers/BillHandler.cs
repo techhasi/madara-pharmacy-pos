@@ -359,6 +359,7 @@ namespace Madara.Service.Handlers
                     ItemId = r.Int(0), BatchId = r.Int(1), Name = r.Str(2), BatchNo = r.Str(3), ExpiryDate = r.Str(4),
                     Qty = r.Int(5), UnitPriceCents = r.Num(6), LineTotalCents = r.Num(7)
                 }, ("@id", id));
+            foreach (var l in bill.Lines) l.MrpCents = PrintedRetail.Unit(conn, l.BatchId, bill.PaidAt);
             bill.Payments = conn.Rows("SELECT method,amount_cents,card_company FROM bill_payments WHERE bill_id=@id ORDER BY id",
                 r => new PaymentRequest { Method = r.Str(0), AmountCents = r.Num(1), CardCompany = r.Str(2) }, ("@id", id));
             return bill;

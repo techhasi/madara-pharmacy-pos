@@ -6,7 +6,7 @@
 - **Database:** SQLite 3 (System.Data.SQLite), WAL mode, `synchronous=FULL`
 - **Build:** `dotnet build` (SDK 9.0.321) with VS 2022 BuildTools MSBuild for net48
 - **NuGet source must be present:** `dotnet nuget add source https://api.nuget.org/v3/index.json --name nuget.org`
-- Target deployment OS: Windows 8.1 (32-bit or 64-bit; check each PC before shipping installer)
+- Target deployment OS: main PC (service and data) Windows 8.1; counter and cashier PCs Windows 7 (owner, 2027-01-01). .NET 4.8 needs Windows 7 SP1. 32-bit or 64-bit unknown: check each PC before shipping the installer. Never claim it works on Windows 7 without testing there.
 
 ## Repository layout
 ```

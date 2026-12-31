@@ -29,6 +29,9 @@ namespace Madara.Client
         public static Func<string, bool> Confirm = m =>
             MessageBox.Show(m, "Madara POS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
 
+        /// <summary>One record laid out to be read. True when its Print button was chosen.</summary>
+        public static Func<Views.DetailSheet, bool> Details = Views.DetailsDialog.ShowSheet;
+
         /// <summary>A warning with one named action and Cancel. True when the action was chosen.</summary>
         public static Func<string, string, bool> Warn = ShowWarning;
 

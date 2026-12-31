@@ -18,7 +18,7 @@ if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole('Adminis
 if (-not (Test-Path (Join-Path $Source 'MadaraService.exe'))) { throw "MadaraService.exe not found in $Source" }
 if (-not (Test-Path (Join-Path $DataDir 'madara.db'))) { throw "No database in $DataDir" }
 
-$service = Get-CimInstance Win32_Service -Filter "Name='MadaraPOS'"
+$service = Get-WmiObject Win32_Service -Filter "Name='MadaraPOS'"
 if (-not $service) { throw 'The MadaraPOS service is not installed. Use Install-MadaraService.ps1.' }
 $oldPath = $service.PathName
 if ($oldPath -notmatch '^\s*(?:"[^"]+"|\S+)(.*)$') { throw "Cannot read the service path: $oldPath" }
@@ -27,19 +27,32 @@ $port = 5100
 if ($arguments -match '--host\s+https?://[^\s:]+:(\d+)') { $port = $Matches[1] }
 
 function Set-ServicePath($path) {
-    $result = Get-CimInstance Win32_Service -Filter "Name='MadaraPOS'" | Invoke-CimMethod -MethodName Change -Arguments @{ PathName = $path }
+    # WMI calls that PowerShell 2.0 (Windows 7) also has; only PathName is set, the rest is left as it is
+    $svc = Get-WmiObject Win32_Service -Filter "Name='MadaraPOS'"
+    $in = $svc.psbase.GetMethodParameters('Change')
+    $in['PathName'] = $path
+    $result = $svc.psbase.InvokeMethod('Change', $in, $null)
     if ($result.ReturnValue -ne 0) { throw "Could not change the service path (code $($result.ReturnValue))" }
 }
 function Stop-Pos {
     Stop-Service MadaraPOS
     (Get-Service MadaraPOS).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
 }
+function Test-Healthz {
+    try {
+        $request = [Net.WebRequest]::Create("http://localhost:$port/healthz")
+        $request.Timeout = 5000
+        $response = $request.GetResponse()
+        try { return [int]$response.StatusCode -eq 200 } finally { $response.Close() }
+    }
+    catch { return $false }
+}
 function Start-PosAndCheck {
     Start-Service MadaraPOS
     for ($i = 0; $i -lt 30; $i++) {
         Start-Sleep -Seconds 2
         if ((Get-Service MadaraPOS).Status -ne 'Running') { continue }
-        try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$port/healthz").StatusCode -eq 200) { return } } catch { }
+        if (Test-Healthz) { return }
     }
     throw "The service does not answer http://localhost:$port/healthz"
 }

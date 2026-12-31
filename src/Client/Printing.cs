@@ -93,8 +93,9 @@ namespace Madara.Client
                 doc.Add(new PrintLine("Paid " + Method(p) + (p.Method == "credit" && bill.CustomerId == null ? " (no account)" : ""), Money.Format(p.AmountCents)));
             if (bill.ChangeCents > 0) doc.Add(new PrintLine("Change", Money.Format(bill.ChangeCents)));
             doc.Add(new PrintLine(Pieces(bill.Lines.Sum(l => l.Qty)), center: true));
-            if (bill.DiscountCents > 0)
-                doc.Add(new PrintLine("Your total saving: Rs " + Money.Format(bill.DiscountCents), center: true) { Big = true });
+            long saved = GrnMath.Saved(bill.Lines.Select(l => (l.MrpCents, l.UnitPriceCents, l.Qty)), bill.DiscountCents);
+            if (saved > 0)
+                doc.Add(new PrintLine("You saved Rs " + Money.Format(saved), center: true) { Big = true });
             if (!string.IsNullOrEmpty(bill.ReceiptFooter)) doc.Add(new PrintLine(bill.ReceiptFooter, center: true));
             doc.Add(new PrintLine { Barcode = bill.BillNo });
             doc.Add(new PrintLine("*" + bill.BillNo + "*", center: true));
@@ -277,6 +278,9 @@ namespace Madara.Client
             new PrintLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
         };
 
+        /// <summary>Set when a printout could not be sent; a caller that records printing clears it first.</summary>
+        internal static bool Failed;
+
         private static void ToPrinter(string title, List<PrintLine> doc)
         {
             try
@@ -297,6 +301,7 @@ namespace Madara.Client
             }
             catch (Exception ex) when (ex is InvalidPrinterException || ex is System.ComponentModel.Win32Exception)
             {
+                Failed = true;
                 Ui.Error($"Could not print {title}: {ex.Message}\nThe record is saved; only the printout failed.");
             }
         }

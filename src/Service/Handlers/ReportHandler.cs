@@ -81,6 +81,8 @@ namespace Madara.Service.Handlers
         /// <summary>
         /// A band is one of the expiry_alert_bands figures and holds the batches after the band below it, so with
         /// 30,60,90 band 60 is 31 to 60 days. Without band or within_days the shop's expiry_alert_days applies.
+        /// Expired batches still on the shelf are always listed (days below zero, in no band), and alone with
+        /// band=expired. As on the dashboard they are those of active items only.
         /// </summary>
         public static object ExpiringBatches(RequestContext rc)
         {
@@ -91,25 +93,30 @@ namespace Madara.Service.Handlers
                     .Select(v => int.TryParse(v.Trim(), out int d) ? d : 0).Where(d => d > 0).Distinct().OrderBy(d => d).ToList();
                 int BandOf(int days) => limits.FirstOrDefault(l => days <= l);        // 0 = beyond the last band
 
-                int band = rc.QInt("band", 0);
-                if (rc.Q("band") != "" && !limits.Contains(band)) throw new HttpException(400, "unknown band");
+                bool expiredOnly = rc.Q("band") == "expired";
+                int band = expiredOnly ? 0 : rc.QInt("band", 0);
+                if (!expiredOnly && rc.Q("band") != "" && !limits.Contains(band)) throw new HttpException(400, "unknown band");
                 int within = band > 0 ? band : rc.QInt("within_days", Db.GetIntSetting(conn, "expiry_alert_days", 30));
 
                 var all = conn.Rows(@"
                     SELECT b.item_id, i.name, b.batch_no, b.expiry_date, b.remaining_qty,
                            CAST(julianday(b.expiry_date) - julianday(@today) AS INTEGER)
                     FROM batches b JOIN items i ON i.id=b.item_id
-                    WHERE b.remaining_qty>0 AND b.expiry_date >= @today AND b.expiry_date <= date(@today,@w)
+                    WHERE b.remaining_qty>0 AND (b.expiry_date < @today AND i.active=1
+                          OR b.expiry_date >= @today AND b.expiry_date <= date(@today,@w))
                     ORDER BY b.expiry_date",
                     r => new
                     {
                         item_id = r.Int(0), item_name = r.Str(1), batch_no = r.Str(2), expiry_date = r.Str(3),
-                        remaining_qty = r.Int(4), days_to_expiry = r.Int(5), band = BandOf(r.Int(5))
+                        remaining_qty = r.Int(4), days_to_expiry = r.Int(5), band = r.Int(5) < 0 ? 0 : BandOf(r.Int(5))
                     }, ("@today", Db.Today), ("@w", $"+{Math.Max(within, limits.LastOrDefault())} days"));
 
+                var expired = all.Where(b => b.days_to_expiry < 0).ToList();
                 return new
                 {
-                    batches = all.Where(b => b.days_to_expiry <= within && (band == 0 || b.band == band)).ToList(),
+                    batches = expiredOnly ? expired : all.Where(b => b.days_to_expiry <= within && (band == 0 || b.band == band)).ToList(),
+                    // items is the dashboard's "expired items on shelf"
+                    expired = new { batches = expired.Count, items = expired.Select(b => b.item_id).Distinct().Count() },
                     bands = limits.Select((days, n) => new { days, from = n == 0 ? 0 : limits[n - 1] + 1, count = all.Count(b => b.band == days) }).ToList()
                 };
             }

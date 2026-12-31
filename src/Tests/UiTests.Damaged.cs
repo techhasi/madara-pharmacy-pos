@@ -48,7 +48,8 @@ namespace Madara.Tests
             Shot(f1, "73b-items-damaged-small");
             row.Selected = true;
             await items.Batches();
-            Assert.Contains("6 sellable, 3 damaged", _infos.Last());
+            var batch = _sheet.Parts.Last().Rows.Single();      // batch, expires, sellable, paid, free, damaged, note
+            Assert.Equal(new[] { "6", "3" }, new[] { batch[2], batch[5] });
 
             var suppliers = new SuppliersView(owner);
             var f2 = Host(suppliers);
@@ -180,7 +181,8 @@ namespace Madara.Tests
             Shot(f1, "77-items-free");
             items.List.Items[0].Selected = true;
             await items.Batches();
-            Assert.Contains("(0 paid, 4 free)", _infos.Last());
+            var free = _sheet.Parts.Last().Rows.Single(r => r[4] != "0");
+            Assert.Equal(new[] { "0", "4" }, new[] { free[3], free[4] });
 
             var reports = new ReportView(owner);
             var f3 = Host(reports);

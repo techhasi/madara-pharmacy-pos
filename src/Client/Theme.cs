@@ -75,8 +75,15 @@ namespace Madara.Client
                 }) ?? fonts[fonts.Length - 1];
                 if (ReferenceEquals(label.Font, font)) return;
                 busy = true;
+                var was = label.Size;
                 label.Font = font;
                 label.Parent?.PerformLayout(label, "Font");
+                // the reset can outlast that layout, leaving a docked label 23 px high with only the top of its figure showing
+                if (label.Dock != DockStyle.None && label.Size != was)
+                {
+                    label.Size = was;
+                    label.Parent?.PerformLayout();
+                }
                 busy = false;
             }
             label.TextChanged += (s, e) => Apply();
@@ -422,7 +429,7 @@ namespace Madara.Client
         }
     }
 
-    public enum ButtonKind { Primary, Secondary, Danger, Navigation, Tile, Soft, Key, IconOnly }
+    public enum ButtonKind { Primary, Secondary, Danger, Navigation, Tile, Soft, Key, IconOnly, Alert }
 
     /// <summary>A rounded flat button. It is still a Button, so keyboard and screen readers work as usual.</summary>
     public class FlatButton : Button
@@ -501,6 +508,7 @@ namespace Madara.Client
                     edge = Current ? Theme.Accent : Theme.Line;
                     break;
                 case ButtonKind.Soft: back = Theme.AccentSoft; text = Theme.AccentDark; break;
+                case ButtonKind.Alert: back = Theme.TintRed; text = Theme.Ink; edge = Theme.Danger; break;
                 case ButtonKind.Key:
                 case ButtonKind.IconOnly:
                     back = _hover ? Theme.AccentSoft : Theme.Card;

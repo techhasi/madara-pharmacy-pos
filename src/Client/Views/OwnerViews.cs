@@ -104,7 +104,7 @@ namespace Madara.Client.Views
             ("Labels", "label_drops_instructions", "Eye / ear drops template phrases"),
             ("Backup", "backup_drive_folder", "Google Drive folder on the main PC (blank = none)"),
             ("Backup", "backup_second_folder", "Second PC or disk folder (blank = none)"),
-            ("Backup", "backup_keep_days", "Days of backups kept on the main PC"),
+            ("Backup", "backup_keep_days", "Daily backups kept on the main PC (days)"),
             ("Backup", "backup_hours", "Hourly backups between (07:00-22:00)"),
             ("Backup", "backup_rclone_remote", "rclone remote (advanced, blank = none)"),
             // WP-B
@@ -154,6 +154,7 @@ namespace Madara.Client.Views
 
         private readonly FlowLayoutPanel _form, _printers;
         private readonly Label _title;
+        internal readonly Label LastBackup = new Label { AutoSize = true, Margin = new Padding(4, 8, 4, 4) };
         private JToken _all;
         /// <summary>The printer option as first shown; only a different one is written to this PC.</summary>
         private string _shownPrinter;
@@ -208,6 +209,9 @@ namespace Madara.Client.Views
         {
             var r = await Api.Get<JObject>("settings");
             _all = r["settings"];
+            var backup = await Api.Get<JObject>("backup/status");
+            string last = (string)backup["targets"]?["local"]?["last_success"];
+            LastBackup.Text = "Last backup: " + (last == null ? "never" : Fmt.LocalTime(last));
             foreach (var old in _fields.Values) old.Dispose();
             _fields.Clear();
             Inputs.Clear();
@@ -245,6 +249,7 @@ namespace Madara.Client.Views
                     _fields[key] = field = SettingField(key, input);
                 _form.Controls.Add(field);
             }
+            if (_section == "Backup") _form.Controls.Add(LastBackup);
             if (!printer && _all != null && _form.Controls.Count == 0)
                 _form.Controls.Add(new Label { Text = "Nothing to set here.", AutoSize = true, ForeColor = Theme.Muted });
             _ = Settings.Handle;       // a hidden list only keeps its selection once it has a handle

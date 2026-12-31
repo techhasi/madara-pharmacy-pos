@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using Madara.Shared;
 using Newtonsoft.Json.Linq;
@@ -28,25 +27,36 @@ namespace Madara.Client.Views
             var bill = int.TryParse(no, out int order)
                 ? await api.Get<BillDetail>($"bills?order_no={order}&date={Uri.EscapeDataString(v["date"].Trim())}")
                 : await ByInvoice(api, no);
-            Ui.Info(Describe(bill));
+            Ui.Details(Describe(bill));
         }
 
-        public static string Describe(BillDetail bill)
+        public static DetailSheet Describe(BillDetail bill)
         {
-            var text = new StringBuilder($"Invoice no {bill.BillNo} - {bill.Status}\n");
-            if (bill.Type == "wholesale") text.Append($"Wholesale - buyer {bill.BuyerName}\n");
-            if (bill.OrderNo != null) text.Append($"Order no {bill.OrderNo}\n");
-            text.Append($"{Fmt.Time(bill.PaidAt)}, cashier {bill.Cashier}\n\n");
-            foreach (var l in bill.Lines) text.Append($"{l.Qty} x {l.Name} (batch {l.BatchNo})   {Money.Format(l.LineTotalCents)}\n");
-            text.Append('\n');
-            if (bill.DiscountCents > 0) text.Append($"Discount {Money.Format(bill.DiscountCents)} {bill.DiscountReason}\n");
-            text.Append($"Net Rs {Money.Format(bill.NetCents)}");
+            var sheet = new DetailSheet($"Invoice no {bill.BillNo}").Field("Status", bill.Status);
+            if (bill.Type == "wholesale") sheet.Field("Type", "Wholesale").Field("Buyer", bill.BuyerName);
+            if (bill.OrderNo != null) sheet.Field("Order no", bill.OrderNo);
+            sheet.Field("Paid at", Fmt.Time(bill.PaidAt)).Field("Cashier", bill.Cashier);
+            sheet.Section("Items").Columns("Item", "Batch", "Qty:r", "Rs:r");
+            foreach (var l in bill.Lines) sheet.Row(l.Name, l.BatchNo, l.Qty, Money.Format(l.LineTotalCents));
+            sheet.Section("Payment");
+            if (bill.DiscountCents > 0) sheet.Field("Discount", $"{Money.Format(bill.DiscountCents)} {bill.DiscountReason}".Trim());
+            sheet.Field("Net Rs", Money.Format(bill.NetCents));
             foreach (var p in bill.Payments)
-                text.Append($"\nPaid {Printing.Method(p)}{(p.Method == "credit" && bill.CustomerId == null ? " (no account)" : "")} {Money.Format(p.AmountCents)}");
-            return text.ToString();
+                sheet.Field($"Paid {Printing.Method(p)}{(p.Method == "credit" && bill.CustomerId == null ? " (no account)" : "")}", Money.Format(p.AmountCents));
+            return sheet;
         }
 
         /// <summary>Owner only, as the service enforces. True when the bill was cancelled.</summary>
+        /// <summary>Card and pay later money is never given back in cash, so such a bill is offered none.</summary>
+        private static string CashBack(BillDetail bill)
+        {
+            string no = "No cash refund on money paid by card or pay later.";
+            if (!bill.Payments.Any(p => p.Method == "card" || p.Method == "credit"))
+                return "If you give cash back, refund it against this credit note under Customer return.";
+            return bill.Payments.All(p => p.Method == "card" || p.Method == "credit") ? no
+                : no + "\nThe rest can be refunded against this credit note under Customer return.";
+        }
+
         public static async Task<bool> Cancel(Api api, BillDetail bill)
         {
             var items = string.Join("\n", bill.Lines.Select(l => $"{l.Qty} x {l.Name}"));
@@ -65,7 +75,7 @@ namespace Madara.Client.Views
             Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
                     (back ? "The items are back in stock.\n" : "The items were not put back into stock.\n") +
                     ((long?)r["account_reversed_cents"] > 0 ? $"Rs {Money.Format((long)r["account_reversed_cents"])} was taken off the pay later account.\n" : "") +
-                    "If you give cash back, refund it against this credit note under Customer return.");
+                    CashBack(bill));
             return true;
         }
     }

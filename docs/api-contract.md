@@ -248,7 +248,7 @@ Where this section differs from the text above, this section is what the service
   `cost_cents` is only ever sent to the owner and chosen staff (users with `can_manage_stock`).
 - `POST /items` (owner and chosen staff): `{ code, name, generic_name?, unit_name?, pack_size?, barcode?, is_schedule3?, is_non_returnable?, allowed_discount_bps? }`
 - `GET /suppliers`, `POST /suppliers` (preparer, owner, chosen staff): `{ name, phone?, address? }`
-- `GET /slips?slip_no=SL000001` (cashier, owner). Slip lines include `name`, `batch_no`, `expiry_date`.
+- `GET /slips?slip_no=SL000001` (cashier, owner). Slip lines include `name`, `batch_no`, `expiry_date`. A loaded slip and a bill also give each line `mrp_cents`, the printed retail of one unit from the latest confirmed delivery of that batch (null when none recorded it).
 - `POST /slips` refuses a price that is not the current selling price (422 `price_mismatch`).
 - `POST /bills` accepts `override_username` and `override_pin` (owner) for a discount above the limit.
   `discount_type` is `percent` (value in basis points) or `fixed` (value in cents).
@@ -390,6 +390,9 @@ Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks"
   expiry_date, qty_before, qty_after, qty_change, damaged_change, reason, note, user, adjusted_at }] }`
 - `GET /reports/expiring-batches?band=N`: N is one of the `expiry_alert_bands` setting figures and selects the batches after the
   band below it. The response adds `band` to each batch and `bands: [{ days, from, count }]`.
+- Expired batches with stock (active items) are listed too, with negative `days_to_expiry` and `band` 0, unless a band is
+  asked for; `band=expired` gives only them. The response adds `expired: { batches, items }`; `items` matches the
+  dashboard's `expired_count`.
 
 ## 14. Held sales, quotations, wholesale, alternatives, favourites
 
@@ -467,7 +470,7 @@ See docs/specs/supplier-invoices.md. Money is integer cents. All three below: ow
 - `POST /credit-notes/{id}/refunds` (cashier, owner): `{ amount_cents }` -> 201 with the note as above. Runs inside
   `BEGIN IMMEDIATE`. It is recorded as a `paid_out` cash movement of the caller's open shift that names the note, so it
   comes off that shift's expected cash. 409 `over_refund` above the balance, 409 `shift_required` without an open
-  shift, 409 for a cancelled note. Audited as `credit_note_refund`.
+  shift, 409 for a cancelled note, 409 `refund_needs_bill` for a note made without the original bill (no override). Audited as `credit_note_refund`.
 - `POST /shifts/{id}/close` also returns `cashier`, `bills`, `opened_at`, `opening_cash_cents`, `cash_in_cents`,
   `card_in_cents`, `cards: [{ company, bills, amount_cents }]` and `refunds_cents`.
 - `GET /reports/cashier-summary` also returns `cards` and `refunds_cents`. `GET /reports/sales` also returns `cards`

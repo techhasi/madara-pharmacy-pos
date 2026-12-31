@@ -33,6 +33,8 @@ namespace Madara.Tests
         {
             Ui.Error = _errors.Add;
             Ui.Info = _infos.Add;
+            // record pop-ups are read as their copied text, and kept to check their cells
+            Ui.Details = sheet => { _sheet = sheet; _infos.Add(sheet.ToText()); return false; };
             GrnLineForm.Open = FillLine;
             GrnSavedForm.Open = form => { _infos.Add(form.Heading.Text + "\n" + form.Details.Text); _grnSaved?.Invoke(form); };
             Ui.Confirm = _ => true;
@@ -47,6 +49,7 @@ namespace Madara.Tests
 
         public void Dispose() => _t.Dispose();
 
+        private DetailSheet _sheet;
         private readonly Queue<(string, string)[]> _lines = new Queue<(string, string)[]>();
         private Action<GrnLineForm> _onLine;
         private Action<GrnSavedForm> _grnSaved;
@@ -426,7 +429,7 @@ namespace Madara.Tests
             Assert.Contains(receipt, l => l.Left == "Order no 1" && l.Big);
             Assert.Contains(receipt, l => l.Left == "Tel: 0372281340");
             Assert.Contains(receipt, l => l.Left == "10 pieces");
-            Assert.Contains(receipt, l => l.Left == "Your total saving: Rs 40.74");
+            Assert.Contains(receipt, l => l.Left == "You saved Rs 40.74");
             var barcode = receipt.Single(l => l.Barcode != null).Barcode;
             Assert.Contains(receipt, l => l.Left == "Invoice no " + barcode);
             Assert.Contains("Order no 1", _infos.Last());
@@ -800,7 +803,7 @@ namespace Madara.Tests
             await bills.Reprint();
             Assert.Contains(_printed.Last().Doc, l => l.Left == "*** COPY ***");
             await bills.Details();
-            Assert.Contains("Net Rs 76.50", _infos.Last());
+            Assert.Contains("Net Rs: 76.50", _infos.Last());
             Shot(f3, "16-bills");
 
             var settings = new SettingsView(owner);

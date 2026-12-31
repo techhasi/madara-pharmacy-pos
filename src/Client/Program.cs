@@ -20,10 +20,21 @@ namespace Madara.Client
         static void Main()
         {
             CatchErrors();
-            SetProcessDPIAware();       // never stretched by Windows; fonts and layout are both in pixels (Theme.Px)
+            MakeDpiAware(() => SetProcessDPIAware());   // never stretched by Windows; fonts and layout are both in pixels (Theme.Px)
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LoginForm(ClientConfig.Load()));
+        }
+
+        /// <summary>
+        /// SetProcessDPIAware is the Vista and Windows 7 call; the per-monitor ones need Windows 8.1. A Windows without
+        /// it only gets a stretched window, so the program still starts. False when the call was not there or failed.
+        /// </summary>
+        internal static bool MakeDpiAware(Func<bool> call)
+        {
+            try { return call(); }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
         }
 
         /// <summary>An error on a screen is logged and shown, and the program stays open. Call before any window exists.</summary>

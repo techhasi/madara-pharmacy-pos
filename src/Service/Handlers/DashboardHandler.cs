@@ -68,6 +68,7 @@ namespace Madara.Service.Handlers
                 d.OpenSlips = (int)conn.Long("SELECT COUNT(*) FROM slips WHERE status='open' AND held_name IS NULL AND expires_at > datetime('now')");
                 d.BackupState = Backup.Current?.ReadStatus() is object status
                     ? Newtonsoft.Json.Linq.JObject.FromObject(status).Value<string>("state") : null;
+                if (Backup.Current is Backup backups) d.BackupStale = Backup.IsStale(backups.ReadStatus(), backups.Clock());
                 return d;
             }
         }

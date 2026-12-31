@@ -77,7 +77,10 @@ namespace Madara.Client.Views
         internal async Task Details()
         {
             var bill = await Load();
-            if (bill != null) Ui.Info(BillActions.Describe(bill));
+            if (bill == null) return;
+            var sheet = BillActions.Describe(bill);
+            if (Api.Is("cashier", "owner")) sheet.PrintText = "Print copy";       // who may reprint
+            if (Ui.Details(sheet)) await PrintCopy(bill);
         }
 
         internal async Task CancelBill()
@@ -89,8 +92,14 @@ namespace Madara.Client.Views
         internal async Task Reprint()
         {
             var bill = await Load();
-            if (bill == null) return;
+            if (bill != null) await PrintCopy(bill);
+        }
+
+        private async Task PrintCopy(BillDetail bill)
+        {
+            Printing.Failed = false;
             Printing.Print("Copy of " + bill.BillNo, Printing.Receipt(bill, copy: true));
+            if (Printing.Failed) return;        // nothing came out, so there is no reprint to record
             await Api.Post<object>($"bills/{bill.Id}/reprint", new { });
             Say($"Copy of {bill.BillNo} sent to the printer.");
         }

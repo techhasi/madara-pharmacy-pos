@@ -293,5 +293,31 @@ namespace Madara.Tests
             Assert.Equal(200, owner.Send("PUT", "/api/v1/settings/expiry_alert_bands", new { value = "10,100" }).Status);
             Assert.Equal("30,31,90", Days("?band=100"));
         }
+
+        [Fact]
+        public void Expired_batches_on_the_shelf_are_listed_and_counted_as_the_dashboard_does()
+        {
+            var x = _t.Stock(qty: 4, expiryDays: -12);
+            _t.Stock(expiryDays: -1);
+            var gone = _t.Stock(expiryDays: -5);
+            _t.Sql($"UPDATE batches SET remaining_qty=0 WHERE id={gone.Batch}");   // nothing left on the shelf
+            _t.Stock(expiryDays: 0);                            // still sellable today
+            // a second expired batch of one item: two rows, one item
+            _t.Sql($@"INSERT INTO batches(item_id,batch_no,expiry_date,received_qty,remaining_qty,cost_cents)
+                      SELECT item_id,'OLD2',date(expiry_date,'-1 day'),2,2,cost_cents FROM batches WHERE id={x.Batch}");
+            var p = _t.Login("pharmacist");
+            string Days(JToken body) => string.Join(",", body["batches"].Select(b => (int)b["days_to_expiry"]));
+
+            var all = p.Get("reports/expiring-batches").Body;
+            Assert.Equal("-13,-12,-1,0", Days(all));
+            var only = p.Get("reports/expiring-batches?band=expired").Body;
+            Assert.Equal("-13,-12,-1", Days(only));
+            Assert.Equal(3, (int)only["expired"]["batches"]);
+            Assert.Equal("0", Days(p.Get("reports/expiring-batches?band=30").Body));
+            Assert.Equal(1, (int)all["bands"][0]["count"]);
+            var dashboard = _t.Login("owner").Get("reports/dashboard").Body;
+            Assert.Equal(2, (int)dashboard["expired_count"]);
+            Assert.Equal(2, (int)all["expired"]["items"]);
+        }
     }
 }

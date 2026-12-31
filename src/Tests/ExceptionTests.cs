@@ -57,11 +57,18 @@ namespace Madara.Tests
             });
             owner.Ok($"grns/{grn["id"]}/confirm");
             owner.Ok("stock-adjustments", new { lines = new[] { new { batch_id = good.Batch, reason = "damaged", qty_change = -2 } } });
-            var loose = _t.Login("owner", "C1").Ok("credit-notes", new
+            _t.Login("owner", "C1").Ok("credit-notes", new
             {
                 reason = "no receipt", lines = new[] { new { item_id = good.Item, batch_id = good.Batch, qty = 1, unit_price_cents = 2500, return_stock = false } }
             });
-            till.Ok($"credit-notes/{loose["id"]}/refunds", new { amount_cents = 1000, request_id = Guid.NewGuid() });
+            // cash goes back only against a bill (OQ-242)
+            var billed = Sell(till, good, price: 2700);            // the delivery above raised it
+            var back = till.Ok("credit-notes", new
+            {
+                original_bill_id = (int)billed["id"], reason = "back",
+                lines = new[] { new { item_id = good.Item, batch_id = good.Batch, qty = 1, unit_price_cents = 2700, return_stock = false } }
+            });
+            till.Ok($"credit-notes/{back["id"]}/refunds", new { amount_cents = 1000, request_id = Guid.NewGuid() });
             var slip = _t.Login("assistant", "A1").Ok("slips", new { lines = new[] { Line(good, 1, 2700) } });
             till.Ok($"slips/{slip["id"]}/cancel", new { reason = "changed mind" });
             Assert.Equal(403, _t.Login("cashier", "C1").Get("reports/sales").Status);

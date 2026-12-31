@@ -142,7 +142,7 @@ As a **counter PC**, I continue to take sales when the LAN is intermittent (serv
 As the **owner**, I know a backup ran successfully last night.
 1. Nightly scheduled task takes an online SQLite backup (`VACUUM INTO`) at 01:30.
 2. Backup file is uploaded to the configured Google Drive folder (OQ-20 resolved before go-live).
-3. The last 14 days with a backup are retained locally (setting); older are purged.
+3. The last 30 days with a backup are retained locally (setting); older are purged.
 6. Backups are also taken hourly during opening hours and when the last shift closes, are encrypted with the
    data key, and are copied to `yyyy-MM` folders for Google Drive and an optional second PC.
 7. `MadaraService.exe --restore <file>` restores one, keeping the previous database (`docs/runbooks/restore.md`).

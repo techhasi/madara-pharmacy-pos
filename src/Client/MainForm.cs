@@ -272,7 +272,7 @@ namespace Madara.Client
             catch (ApiException) { }        // shown by the connection indicator
         }
 
-        /// <summary>Brand and menu button on the left; full screen, who is signed in and Log out on the right.</summary>
+        /// <summary>Menu button and brand on the left; full screen, who is signed in and Log out on the right.</summary>
         private Panel TopBar(ToolTip tips)
         {
             var bar = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Theme.Card, Padding = new Padding(0, 0, 0, 1) };
@@ -282,13 +282,13 @@ namespace Madara.Client
             };
 
             var mark = new PictureBox { Size = new Size(42, 42), Image = Brand.Rounded(42), Margin = new Padding(0, -3, 10, 0), AccessibleName = "Madara Pharmacy logo" };
-            var menuButton = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.Menu, Size = new Size(36, 36), Margin = new Padding(14, 0, 0, 0), AccessibleName = "Show or fold the menu" };
+            var menuButton = new FlatButton { Kind = ButtonKind.IconOnly, Icon = NavIcon.Menu, Size = new Size(36, 36), Margin = new Padding(0, 0, 12, 0), AccessibleName = "Show or fold the menu" };
             menuButton.Click += (s, e) => ToggleMenu();
             tips.SetToolTip(menuButton, menuButton.AccessibleName);
-            var left = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 320, WrapContents = false, Padding = new Padding(16, 9, 0, 0) };
+            var left = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 320, WrapContents = false, Padding = new Padding(11, 9, 0, 0) };
+            left.Controls.Add(menuButton);      // far left, above the menu it folds
             left.Controls.Add(mark);
             left.Controls.Add(new Label { Text = "Madara Pharmacy", AutoSize = true, Font = Theme.Heading, Margin = new Padding(0, 5, 0, 0) });
-            left.Controls.Add(menuButton);
 
             var logout = new LinkLabel { Text = "Log out", AutoSize = true, LinkColor = Theme.AccentDark, ActiveLinkColor = Theme.Accent, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.Strong, Margin = new Padding(14, 9, 0, 0) };
             logout.LinkClicked += async (s, e) => { await _api.Logout(); LogOut(); };

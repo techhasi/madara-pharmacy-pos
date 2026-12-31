@@ -10,6 +10,8 @@ namespace Madara.Client
         private readonly (string Value, string Text)[] _choices;
         private readonly FlatButton[] _buttons;
         private string _current = "";
+        private string _alarm;
+        private ToolTip _tips;
 
         public FilterBar(Action changed, params (string Value, string Text)[] choices)
         {
@@ -36,10 +38,34 @@ namespace Madara.Client
                 _current = value ?? "";
                 for (int i = 0; i < _buttons.Length; i++)
                 {
-                    _buttons[i].Kind = _choices[i].Value == _current ? ButtonKind.Primary : ButtonKind.Secondary;
+                    bool alarm = _choices[i].Value == _alarm, chosen = _choices[i].Value == _current;
+                    _buttons[i].Kind = chosen ? alarm ? ButtonKind.Danger : ButtonKind.Primary
+                        : alarm ? ButtonKind.Alert : ButtonKind.Secondary;
                     _buttons[i].Invalidate();
                 }
             }
+        }
+
+        /// <summary>Words shown when the pointer rests on one choice.</summary>
+        public void Tip(string value, string text)
+        {
+            if (_tips == null)
+            {
+                _tips = new ToolTip();
+                Disposed += (s, e) => _tips.Dispose();
+            }
+            _tips.SetToolTip(Button(value), text);
+        }
+
+        internal string TipOf(string value) => _tips?.GetToolTip(Button(value)) ?? "";
+
+        private FlatButton Button(string value) => _buttons[Array.FindIndex(_choices, c => c.Value == value)];
+
+        /// <summary>Marks one choice in red, chosen or not: something there needs attention.</summary>
+        public void Alarm(string value)
+        {
+            _alarm = value;
+            Current = _current;
         }
 
         /// <summary>Counts in the order the choices were given.</summary>

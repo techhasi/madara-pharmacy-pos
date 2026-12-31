@@ -467,7 +467,7 @@ namespace Madara.Service
                 ("backup_rclone_remote", ""),               // e.g. gdrive:madara-backups (OQ-20)
                 ("backup_drive_folder", ""),                // a folder the Google Drive program syncs
                 ("backup_second_folder", ""),               // e.g. \\\\PC2\\MadaraBackup
-                ("backup_keep_days", "14"),
+                ("backup_keep_days", Backup.DefaultKeepDays.ToString()),
                 ("backup_hours", Backup.DefaultHours),      // hourly backups between these times (OQ-48)
                 // dosage labels; lists hold one phrase per line and the owner may change or translate them
                 ("label_frequencies", Lines("once daily", "twice daily", "3 times daily", "4 times daily", "every 4 hours",
@@ -481,6 +481,9 @@ namespace Madara.Service
             };
             foreach (var (k, v) in defaults)
                 conn.Exec("INSERT OR IGNORE INTO settings(key,value,updated_by) VALUES(@k,@v,NULL)", ("@k", k), ("@v", v));
+            // the earlier default of 14 days, never changed by the owner, becomes the present one (OQ-260)
+            conn.Exec("UPDATE settings SET value=@v WHERE key='backup_keep_days' AND value='14' AND updated_by IS NULL",
+                ("@v", Backup.DefaultKeepDays.ToString()));
         }
     }
 }

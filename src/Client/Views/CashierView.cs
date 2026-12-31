@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Client.Payments;
@@ -31,10 +32,18 @@ namespace Madara.Client.Views
         private bool _byHand;
         internal int? ShiftId;
 
-        private readonly FlatButton _cashTile;
+        private readonly MethodTile _cashTile;
         private readonly List<FlatButton> _methodTiles = new List<FlatButton>();
         private readonly TableLayoutPanel _middle;
-        private readonly Control _otherRow, _companyField;
+        private readonly Control _otherRow;
+        /// <summary>A large button for each of the shop's card companies, shown while Card is chosen.</summary>
+        private readonly TableLayoutPanel _cards = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0), AutoScroll = true };
+        private const int CardsAcross = 5, CardRowHeight = 80;
+        /// <summary>The non-cash amount the screen filled in; null once there is none.</summary>
+        private string _filled;
+        private bool Filled => _filled != null && Other.Text == _filled;
+        /// <summary>More digits arrived than the last-4 box holds: something was scanned into it.</summary>
+        private bool _tooMany;
         private readonly ReceiptPreview _preview = new ReceiptPreview { Dock = DockStyle.Fill };
         /// <summary>True while the Cash tile is chosen.</summary>
         private bool _cash = true;
@@ -75,35 +84,20 @@ namespace Madara.Client.Views
             Shift = new Label { Text = "Checking shift...", Dock = DockStyle.Bottom, Height = 56, Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft };
 
             // ── payment: method tiles, figures, discount and keypad ──
-            var top = Columns(50, 50);
-            _cashTile = Tile("Cash", ButtonKind.Tile, () => Choose(null));
-            _cashTile.Icon = NavIcon.Banknote;
-            var card = Tile("Card", ButtonKind.Tile, () => Choose("card"));
-            card.Icon = NavIcon.Card;
-            card.Tag = "card";
-            _cashTile.Font = card.Font = Theme.Heading;
-            _methodTiles.Add(card);
-            top.Controls.Add(_cashTile, 0, 0);
-            top.Controls.Add(card, 1, 0);
-
-            var more = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
-            foreach (var (name, method) in new[] { ("LankaQR", "lankaQR"), ("Transfer", "transfer"), ("Wallet", "wallet"), ("Voucher", "voucher"), ("Cheque", "cheque"), ("Credit", "credit") })
+            var methods = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2, Margin = new Padding(0) };
+            for (int i = 0; i < 4; i++) methods.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+            for (int i = 0; i < 2; i++) methods.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            _cashTile = new MethodTile("Cash", null, () => Choose(null));
+            Theme.KeyHint(_cashTile, "F4");
+            methods.Controls.Add(_cashTile);
+            foreach (var (name, method, key) in new[] { ("Card", "card", "F6"), ("Pay later", "credit", "F7"), ("Cheque", "cheque", null),
+                     ("LankaQR", "lankaQR", null), ("Transfer", "transfer", null), ("Wallet", "wallet", null), ("Voucher", "voucher", null) })
             {
-                var tile = Tile(name, ButtonKind.Tile, () => Choose(method));
-                tile.Tag = method;
-                tile.Font = Theme.Small;
-                tile.Dock = DockStyle.None;
-                tile.Size = new Size(88, 28);
-                if (method == "credit") Theme.KeyHint(tile, "F7").Text = "Pay later";
+                var tile = new MethodTile(name, method, () => Choose(method));
+                if (key != null) Theme.KeyHint(tile, key);
                 _methodTiles.Add(tile);
-                more.Controls.Add(tile);
+                methods.Controls.Add(tile);
             }
-            more.SizeChanged += (s, e) =>
-            {
-                // six in a row when there is room, otherwise three
-                int across = more.Width >= 620 ? 6 : 3;
-                foreach (Control tile in more.Controls) tile.Width = Math.Max(60, more.Width / across - tile.Margin.Horizontal);
-            };
 
             var cashEdge = new Panel { Dock = DockStyle.Bottom, Height = 2, BackColor = Theme.Line };
             Cash.Enter += (s, e) => { cashEdge.BackColor = Theme.Accent; _cash = true; Mark(); };
@@ -113,7 +107,7 @@ namespace Madara.Client.Views
             cashHolder.Controls.Add(Cash);
             cashHolder.Controls.Add(cashEdge);
 
-            var figures = Columns(31, 38, 31);
+            var figures = Columns(31, 31, 38);
             figures.Controls.Add(Summary("Bill amount", Totals), 0, 0);
             figures.Controls.Add(Summary("Cash received", cashHolder), 1, 0);
             figures.Controls.Add(Summary("Change", Change), 2, 0);
@@ -125,18 +119,39 @@ namespace Madara.Client.Views
             discount.Controls.Add(Stretch(Make.Field("Value", DiscountValue)), 1, 0);
             discount.Controls.Add(Stretch(Make.Field("Reason", DiscountReason)), 2, 0);
 
-            var other = Columns(24, 30, 20, 26);
-            _companyField = Stretch(Make.Field("Card company", CardCompany));
+            var other = Columns(34, 30, 36);
             other.Controls.Add(Stretch(Make.Field("Amount", Other)), 0, 0);
-            other.Controls.Add(_companyField, 1, 0);
-            other.Controls.Add(Stretch(Make.Field("Card last 4", CardLast4)), 2, 0);
-            other.Controls.Add(Stretch(Make.Field("Reference", Reference)), 3, 0);
+            other.Controls.Add(Stretch(Make.Field("Card last 4", CardLast4)), 1, 0);
+            other.Controls.Add(Stretch(Make.Field("Reference", Reference)), 2, 0);
             _otherRow = other;
             Other.Enter += (s, e) => { _cash = false; Mark(); };
             _padBox = Cash;
             foreach (var box in new[] { Cash, Other, CardLast4, Reference, DiscountValue }) box.Enter += (s, e) => _padBox = (TextBox)s;
 
-            var pad = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 4, Margin = new Padding(0, 2, 0, 0), MaximumSize = new Size(0, 260) };
+            // Enter goes on to the next thing to fill in, and saves from the last
+            void OnEnter(TextBox box, Action then) => box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; then(); } };
+            // from the last 4, Enter saves only once all four are there; F5 still saves without them
+            OnEnter(CardLast4, () =>
+            {
+                if (!_tooMany && CardLast4.TextLength == 4) Run(Pay);
+                else
+                {
+                    if (_tooMany) CardLast4.Clear();
+                    Say("Type the card's last 4 digits and press Enter, or press F5 to save without them.");
+                }
+            });
+            CardLast4.TextChanged += (s, e) => _tooMany = false;
+            // a slip scanned here is loaded, never saved as a reference
+            OnEnter(Reference, () =>
+            {
+                if (!Regex.IsMatch(Reference.Text.Trim(), @"^SL\d+$", RegexOptions.IgnoreCase)) { Run(Pay); return; }
+                SlipNo.Text = Reference.Text.Trim();
+                Run(LoadSlip);
+            });
+            OnEnter(DiscountValue, () => (DiscountReason.Text.Trim() == "" ? DiscountReason : _cash ? Cash : Other).Focus());
+            OnEnter(DiscountReason, () => (_cash ? Cash : Other).Focus());
+
+            var pad = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 4, Margin = new Padding(0, 2, 0, 0) };
             foreach (var width in new[] { 17, 17, 17, 17, 32 }) pad.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
             for (int i = 0; i < 4; i++) pad.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
             void Put(string text, int column, int row, Action click, ButtonKind kind = ButtonKind.Key, int span = 1, string name = null)
@@ -164,14 +179,20 @@ namespace Madara.Client.Views
 
             _middle = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6 };
             _middle.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
-            _middle.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
-            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
-            _middle.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
-            _middle.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            // the payment tiles and the keypad share what the fixed rows leave
+            foreach (var style in new[] { new RowStyle(SizeType.Percent, 52), new RowStyle(SizeType.Absolute, 96), new RowStyle(SizeType.Absolute, 60),
+                                          new RowStyle(SizeType.Absolute, 0), new RowStyle(SizeType.Absolute, 0), new RowStyle(SizeType.Percent, 48) })
+                _middle.RowStyles.Add(style);
+            // four across, or three where the window is too narrow for the words
+            methods.SizeChanged += (s, e) => Arrange(methods, methods.Width < 380 ? 3 : 4);
+            // the middle column's width, not the card row's: that one is a sliver while the row is hidden
+            _middle.SizeChanged += (s, e) =>
+            {
+                if (_cards.Controls.Count == 0 || CardColumns(_cards.Controls.Count) == _cards.ColumnCount) return;
+                ShowCardTiles(CardCompany.Items.Cast<string>().ToList());
+            };
             int line = 0;
-            foreach (var part in new Control[] { top, more, summary, discount, other, pad }) _middle.Controls.Add(part, 0, line++);
+            foreach (var part in new Control[] { methods, summary, discount, _cards, other, pad }) _middle.Controls.Add(part, 0, line++);
 
             // ── left: the bill to pay, those waiting, and the shift ──
             var find = Columns(42, 58);
@@ -269,10 +290,14 @@ namespace Madara.Client.Views
                 SlipNo.Text = picked;
                 Run(LoadSlip);
             };
+            // a filled-in amount follows a discount given after it
+            DiscountValue.TextChanged += (s, e) => { if (Filled) FillDue(); };
+            DiscountType.SelectedIndexChanged += (s, e) => { if (Filled) FillDue(); };
+            Cash.Enter += (s, e) => DropFilled();
             foreach (var box in new[] { DiscountValue, Cash, Other }) box.TextChanged += (s, e) => Recalculate();
             DiscountType.SelectedIndexChanged += (s, e) => Recalculate();
             Method.SelectedIndexChanged += (s, e) => { Mark(); Recalculate(); };
-            CardCompany.SelectedIndexChanged += (s, e) => Recalculate();
+            CardCompany.SelectedIndexChanged += (s, e) => { Mark(); Recalculate(); };
             Mark();
             Recalculate();
         }
@@ -280,7 +305,12 @@ namespace Madara.Client.Views
         private static Label Figure(Color colour)
         {
             var label = new Label { Dock = DockStyle.Fill, ForeColor = colour, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
-            Theme.Fit(label, Theme.Heading, Theme.Px("Segoe UI Semibold", 12f), Theme.Strong, Theme.Px("Segoe UI Semibold", 8.5f));
+            Theme.Fit(label, Theme.Figure, Theme.Heading, Theme.Px("Segoe UI Semibold", 12f), Theme.Strong, Theme.Px("Segoe UI Semibold", 8.5f));
+            // a new font puts the label back to its default size; during a window resize the box does not lay it out again
+            label.FontChanged += (s, e) =>
+            {
+                if (label.IsHandleCreated) label.BeginInvoke((Action)(() => label.Parent?.PerformLayout()));
+            };
             return label;
         }
 
@@ -310,6 +340,23 @@ namespace Madara.Client.Views
             return control;
         }
 
+        private static void Arrange(TableLayoutPanel grid, int across)
+        {
+            if (grid.ColumnCount == across) return;
+            var tiles = grid.Controls.Cast<Control>().ToList();
+            int down = (tiles.Count + across - 1) / across;
+            grid.SuspendLayout();
+            grid.Controls.Clear();
+            grid.ColumnStyles.Clear();
+            grid.RowStyles.Clear();
+            grid.ColumnCount = across;
+            grid.RowCount = down;
+            for (int i = 0; i < across; i++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / across));
+            for (int i = 0; i < down; i++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / down));
+            for (int i = 0; i < tiles.Count; i++) grid.Controls.Add(tiles[i], i % across, i / across);
+            grid.ResumeLayout();
+        }
+
         /// <summary>The bill's customer changed: points can be spent only by a customer who has some.</summary>
         private void CustomerChanged()
         {
@@ -328,27 +375,112 @@ namespace Madara.Client.Views
         private void Choose(string method)
         {
             _cash = method == null;
-            if (method != null) Method.SelectedItem = method;
+            if (_cash) DropFilled();
+            else Method.SelectedItem = method;
             Mark();
             _padBox = _cash ? Cash : Other;
-            _padBox.Focus();
-            // pay later is normally for what is still due
-            if (method == "credit" && Slip != null && Other.Text.Trim() == "" && TryDiscount(out _, out _, out long off))
-            {
-                Money.TryParse(Cash.Text, out long paid);
-                if (Gross - off > paid) Other.Text = Money.Format(Gross - off - paid).Replace(",", "");
-            }
+            // a non-cash payment is normally for what is still due
+            if (!_cash && (Filled || Other.Text.Trim() == "")) FillDue();
+            // card: the company comes first, so its buttons take the keyboard
+            if (method == "card" && CardCompany.SelectedIndex < 0 && _cards.Controls.Count > 0) _cards.Controls[0].Focus();
+            else _padBox.Focus();
+        }
+
+        private void FillDue()
+        {
+            if (Slip == null || _approved != null || !TryDiscount(out _, out _, out long off)) return;
+            Money.TryParse(Cash.Text, out long paid);
+            long due = Gross - off - paid;
+            _filled = due > 0 ? Money.Format(due).Replace(",", "") : "";
+            Other.Text = _filled;
+            Other.SelectAll();          // typing replaces it
+        }
+
+        /// <summary>Back on cash, an amount the screen filled in is taken away, so it cannot be saved by mistake.</summary>
+        private void DropFilled()
+        {
+            if (_approved != null) return;          // money taken on the terminal stays on the bill
+            if (Filled) Other.Clear();
+            _filled = null;
         }
 
         private void Mark()
         {
             _cashTile.Current = _cash;
             foreach (var tile in _methodTiles) tile.Current = !_cash && (string)tile.Tag == (string)Method.SelectedItem;
+            foreach (FlatButton tile in _cards.Controls) tile.Current = tile.Text == (string)CardCompany.SelectedItem;
             bool show = !_cash || Other.Text.Trim() != "";
+            bool cards = show && (string)Method.SelectedItem == "card";
+            // hiding the box being typed in would pass the focus along and could pick a non-cash method again
+            if (!show && (_otherRow.ContainsFocus || _cards.ContainsFocus)) Cash.Focus();
             _otherRow.Visible = show;
-            _companyField.Visible = (string)Method.SelectedItem == "card";
+            _cards.Visible = cards;
+            _middle.RowStyles[3].Height = cards ? CardRowHeight * Math.Max(1, Math.Min(2, _cards.RowCount)) : 0;
             _middle.RowStyles[4].Height = show ? 60 : 0;
             ShowTerminal();
+        }
+
+        private void ShowCardTiles(List<string> names)
+        {
+            _cards.SuspendLayout();
+            var old = _cards.Controls.Cast<Control>().ToList();
+            _cards.Controls.Clear();
+            old.ForEach(c => c.Dispose());
+            _cards.ColumnStyles.Clear();
+            _cards.RowStyles.Clear();
+            int across = CardColumns(names.Count);
+            _cards.ColumnCount = across;
+            _cards.RowCount = Math.Max(1, (names.Count + across - 1) / across);
+            for (int i = 0; i < across; i++) _cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / across));
+            for (int i = 0; i < _cards.RowCount; i++) _cards.RowStyles.Add(new RowStyle(SizeType.Absolute, CardRowHeight));
+            for (int i = 0; i < names.Count; i++)
+            {
+                string name = names[i];
+                var tile = new CardTile(name, () => PickCard(name));
+                if (i < 9) Theme.KeyHint(tile, "Alt+" + (i + 1));
+                _cards.Controls.Add(tile, i % across, i / across);
+            }
+            _cards.ResumeLayout();
+            Mark();
+        }
+
+        private int CardColumns(int count) => Math.Max(1, Math.Min(Math.Min(CardsAcross, count), _middle.Width > 0 ? _middle.Width / 70 : CardsAcross));
+
+        /// <summary>The company is chosen; on to the terminal when there is one, otherwise the last four digits.</summary>
+        private void PickCard(string name)
+        {
+            CardCompany.SelectedItem = name;
+            if (Other.Text.Trim() == "") FillDue();
+            if (UsesDevice("card")) Terminal.Focus();
+            else CardLast4.Focus();
+        }
+
+        private Control FocusedControl()
+        {
+            Control focused = this;
+            while (focused is IContainerControl holder && holder.ActiveControl != null) focused = holder.ActiveControl;
+            return focused;
+        }
+
+        /// <summary>
+        /// Alt+1 to Alt+9 pick a card company (a scanner never holds Alt), and the arrows move between the buttons.
+        /// </summary>
+        private bool CardKey(Keys key)
+        {
+            if (_cash || (string)Method.SelectedItem != "card" || _cards.Controls.Count == 0) return false;
+            var code = key & Keys.KeyCode;
+            int number = code >= Keys.D1 && code <= Keys.D9 ? code - Keys.D1 : code >= Keys.NumPad1 && code <= Keys.NumPad9 ? code - Keys.NumPad1 : -1;
+            if ((key & Keys.Modifiers) == Keys.Alt && number >= 0 && number < _cards.Controls.Count)
+            {
+                PickCard(_cards.Controls[number].Text);
+                return true;
+            }
+            var focused = FocusedControl();
+            int at = _cards.Controls.IndexOf(focused);
+            int step = key == Keys.Left ? -1 : key == Keys.Right ? 1 : key == Keys.Up ? -_cards.ColumnCount : key == Keys.Down ? _cards.ColumnCount : 0;
+            if (at < 0 || step == 0 || (key & Keys.Modifiers) != 0) return false;          // Enter presses the button that has the focus
+            _cards.Controls[Math.Max(0, Math.Min(_cards.Controls.Count - 1, at + step))].Focus();
+            return true;
         }
 
         /// <summary>One key of the on-screen keypad: a digit, "00", ".", "back" or "clear".</summary>
@@ -392,6 +524,7 @@ namespace Madara.Client.Views
             CardCompany.Items.Clear();
             CardCompany.Items.AddRange(names.Cast<object>().ToArray());
             CardCompany.SelectedItem = chosen;
+            ShowCardTiles(names);
         }
 
         internal async Task CancelBill()
@@ -402,16 +535,47 @@ namespace Madara.Client.Views
             if (await BillActions.Cancel(Api, bill)) Say($"{bill.BillNo} cancelled.");
         }
 
+        /// <summary>
+        /// A scanner types wherever the focus is. A letter arriving on a button (or in the digits-only last 4) is the
+        /// start of a slip number, so it goes to the Bill no box and the rest of the scan follows it there.
+        /// </summary>
+        private bool ScanKey(Keys key)
+        {
+            if ((key & Keys.Modifiers & ~Keys.Shift) != 0) return false;
+            var code = key & Keys.KeyCode;
+            bool letter = code >= Keys.A && code <= Keys.Z;
+            bool digit = code >= Keys.D0 && code <= Keys.D9 || code >= Keys.NumPad0 && code <= Keys.NumPad9;
+            var focused = FocusedControl();
+            if (focused == CardLast4)
+            {
+                if (digit && CardLast4.TextLength == CardLast4.MaxLength && CardLast4.SelectionLength == 0) _tooMany = true;
+                if (!letter) return false;
+            }
+            else if (focused is TextBoxBase || focused is ComboBox) return false;
+            if (letter)
+            {
+                SlipNo.Focus();
+                SlipNo.Text = code.ToString();
+                SlipNo.SelectionStart = 1;
+                return true;
+            }
+            if (!digit || !(focused is CardTile)) return false;
+            Say("Alt and the number picks a card.");
+            return true;
+        }
+
         public override bool HandleKey(Keys key)
         {
             if (key == Keys.F5) Run(Pay);
             else if (key == Keys.F2) { SlipNo.Focus(); SlipNo.SelectAll(); }
             else if (key == Keys.F3) Run(RefreshWaiting);
             else if (key == (Keys.Control | Keys.U)) Customer.Focus();
+            else if (key == Keys.F4) Choose(null);
+            else if (key == Keys.F6) Choose("card");
             else if (key == Keys.F7) Choose("credit");
             else if (key == Keys.F8 && Terminal.Visible) Run(SendToTerminal);
             else if (key == Keys.Escape) Clear();
-            else return false;
+            else return CardKey(key) || ScanKey(key);
             return true;
         }
 
@@ -424,12 +588,14 @@ namespace Madara.Client.Views
 
         private void ExactCash()
         {
+            Choose(null);           // a cash key: the screen says cash from here on
             Money.TryParse(Other.Text, out long other);
             if (TryDiscount(out _, out _, out long off)) Cash.Text = Money.Format(Math.Max(0, Gross - off - other)).Replace(",", "");
         }
 
         private void AddCash(long cents)
         {
+            Choose(null);
             Money.TryParse(Cash.Text, out long cash);
             Cash.Text = Money.Format(cash + cents).Replace(",", "");
         }
@@ -585,7 +751,10 @@ namespace Madara.Client.Views
         {
             bool discountOk = TryDiscount(out _, out _, out long discount);
             long net = Gross - discount;
-            Totals.Text = discountOk ? "Rs " + Money.Format(net) + (discount > 0 ? $"\nafter {Money.Format(discount)} off {Money.Format(Gross)}" : "") : "Check the discount";
+            long saved = Slip == null || !discountOk ? 0 : Saved(discount);
+            Totals.Text = discountOk ? "Rs " + Money.Format(net) + (discount > 0 ? $"\nafter {Money.Format(discount)} off {Money.Format(Gross)}" : "")
+                                       // the discount is already named above; this adds what is under the printed price
+                                       + (saved > discount ? $"\nYou save {Money.Format(saved)}" : "") : "Check the discount";
 
             Money.TryParse(Cash.Text, out long cash);
             Money.TryParse(Other.Text, out long other);
@@ -595,6 +764,9 @@ namespace Madara.Client.Views
             ShowReceipt(discountOk ? discount : 0, cash, other);
             ShowTerminal();
         }
+
+        private long Saved(long discount)
+            => GrnMath.Saved(Slip.Lines.Select(l => (l.MrpCents, l.UnitPriceCents, l.Qty)), discount);
 
         /// <summary>The loaded slip set out like the printed receipt.</summary>
         private void ShowReceipt(long discount, long cash, long other)
@@ -626,7 +798,8 @@ namespace Madara.Client.Views
             long balance = cash + other - (Gross - discount);
             if (cash + other > 0) doc.Add(new PrintLine(balance >= 0 ? "Change" : "Still due", Money.Format(Math.Abs(balance))));
             doc.Add(new PrintLine(Printing.Pieces(Slip.Lines.Sum(l => l.Qty)), center: true));
-            if (discount > 0) doc.Add(new PrintLine("Your total saving: Rs " + Money.Format(discount), bold: true, center: true));
+            long saved = Saved(discount);
+            if (saved > 0) doc.Add(new PrintLine("You saved Rs " + Money.Format(saved), bold: true, center: true));
             _preview.Show(doc);
         }
 
@@ -656,6 +829,8 @@ namespace Madara.Client.Views
                 payments.Add(payment);
             }
             if (payments.Count == 0) { Ui.Error("Enter the payment."); return; }
+            long shortBy = Gross - discount - payments.Sum(p => p.AmountCents);
+            if (shortBy > 0) { Ui.Error($"Not enough paid. Rs {Money.Format(shortBy)} is still due."); (_cash ? Cash : Other).Focus(); return; }
             if (payments.Any(p => p.Method == "credit") && Customer.Chosen == null) { Ui.Error("Choose the customer for pay later (Ctrl+U)."); return; }
             await RefreshShift();               // it may have been opened or closed at another counter
             if (ShiftId == null)
@@ -818,6 +993,7 @@ namespace Madara.Client.Views
             if (result.Status == TerminalStatus.Approved)
             {
                 _approved = (slipId, method, cents, result);
+                _filled = null;             // no longer the screen's amount to take away or change
                 return result;
             }
             if (result.Status == TerminalStatus.Declined)

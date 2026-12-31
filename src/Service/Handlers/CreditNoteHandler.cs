@@ -141,7 +141,7 @@ namespace Madara.Service.Handlers
                     if (req.AmountCents > note.BalanceCents)
                         throw new HttpException(409, $"only Rs {Money.Format(note.BalanceCents)} is left on {note.CnNo}", "over_refund");
                     if (req.AmountCents > note.RefundableCents)
-                        throw new HttpException(409, note.CapReason, "refund_exceeds_received");
+                        throw new HttpException(409, note.CapReason, note.BillNo == null ? "refund_needs_bill" : "refund_exceeds_received");
                     var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
                                 ?? throw new HttpException(409, "open a shift before giving a refund", "shift_required");
                     conn.Exec(@"INSERT INTO cash_movements(shift_id,type,amount_cents,reason,by_user_id,credit_note_id)
@@ -211,8 +211,15 @@ namespace Madara.Service.Handlers
                 note.CanApplyCents = CustomerCredit.CanApply(conn, note, billId.Value);
             }
 
+            else
+            {
+                // without the bill nothing shows how it was paid: no cash for anyone, the owner included (owner, OQ-242)
+                note.RefundableCents = 0;
+                note.CapReason = "No cash refund without the bill. The credit note can be used later.";
+            }
+
             // notes from before refund tracking may have been paid out by hand, so only the owner refunds them
-            if (note.BalanceCents > 0 && conn.Long(@"SELECT COUNT(*) FROM audit_log
+            if (billId != null && note.BalanceCents > 0 && conn.Long(@"SELECT COUNT(*) FROM audit_log
                     WHERE entity_type='credit_note' AND entity_id=@id AND action=@a", ("@id", id), ("@a", Tracked)) == 0)
             {
                 note.Warning = "This note is from before refund tracking; check it was not already paid.";
@@ -226,13 +233,13 @@ namespace Madara.Service.Handlers
         }
 
         /// <summary>
-        /// Cash back is limited to the money the bill took (every method but credit), over all its notes together (OQ-99),
-        /// and cash and pay later account together never give back more than the bill's net.
+        /// Cash back is limited to the money the bill took other than by card or pay later (owner, OQ-99), over all its
+        /// notes together, and cash and pay later account together never give back more than the bill's net.
         /// </summary>
         private static void CapToReceived(SQLiteConnection conn, CreditNoteDetail note, long billId)
         {
             long received = conn.Long(@"SELECT COALESCE((SELECT SUM(amount_cents) FROM bill_payments
-                                                          WHERE bill_id=b.id AND method <> 'credit'),0) - b.change_cents
+                                                          WHERE bill_id=b.id AND method NOT IN ('credit','card')),0) - b.change_cents
                                         FROM bills b WHERE b.id=@b", ("@b", billId));
             long refunded = conn.Long(@"SELECT COALESCE(SUM(m.amount_cents),0) FROM credit_notes c
                                         JOIN cash_movements m ON m.credit_note_id=c.id
@@ -243,8 +250,11 @@ namespace Madara.Service.Handlers
             long left = Math.Max(0, Math.Min(received - refunded, worth));
             if (left >= note.BalanceCents) return;
             note.RefundableCents = left;
-            note.CapReason = $"Cash refund limited to Rs {Money.Format(left)}: bill {note.BillNo} received " +
-                             $"Rs {Money.Format(Math.Max(0, received))} in payments" +
+            bool cardOrLater = conn.Long("SELECT COUNT(*) FROM bill_payments WHERE bill_id=@b AND method IN ('credit','card')",
+                                         ("@b", billId)) > 0;
+            note.CapReason = (cardOrLater ? "No cash refund on money paid by card or pay later.\n" : "") +
+                             $"Cash refund limited to Rs {Money.Format(left)}: bill {note.BillNo} received " +
+                             $"Rs {Money.Format(Math.Max(0, received))} in payments that can be given back in cash" +
                              (refunded > 0 ? $", and Rs {Money.Format(refunded)} of it has been refunded" : "") +
                              (applied > 0 ? $"; Rs {Money.Format(applied)} went to the pay later account." : ".");
         }

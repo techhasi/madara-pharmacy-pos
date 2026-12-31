@@ -1,7 +1,7 @@
 # Restores the database on the MAIN PC from a .mbak backup. Run from an administrator PowerShell.
 # Stops the service, restores, starts it again. Read docs\runbooks\restore.md first.
 # On a new or reinstalled PC the restore asks "Owner PIN:".
-# NOT YET RUN on any installed PC or on Windows 8.1.
+# NOT YET RUN on any installed PC or on Windows 7.
 #
 #   .\restore.ps1 -BackupFile "C:\ProgramData\MadaraPOS\backups\madara-20260101-210000-000.mbak"
 param(
@@ -14,7 +14,7 @@ $id = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole('Administrators')) { throw 'Run as administrator.' }
 $BackupFile = (Resolve-Path -LiteralPath $BackupFile).Path
 
-$service = Get-CimInstance Win32_Service -Filter "Name='MadaraPOS'"
+$service = Get-WmiObject Win32_Service -Filter "Name='MadaraPOS'"
 if (-not $service) { throw 'The MadaraPOS service is not installed on this PC. Install it first.' }
 if ($service.PathName -notmatch '^\s*"([^"]+)"|^\s*(\S+)') { throw "Cannot read the service path: $($service.PathName)" }
 $exe = "$($Matches[1])$($Matches[2])"
@@ -43,7 +43,13 @@ Start-Service MadaraPOS
 $healthy = $false
 for ($i = 0; $i -lt 30 -and -not $healthy; $i++) {
     Start-Sleep -Seconds 2
-    try { $healthy = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 "http://localhost:$port/healthz").StatusCode -eq 200 } catch { }
+    try {
+        $request = [Net.WebRequest]::Create("http://localhost:$port/healthz")
+        $request.Timeout = 5000
+        $response = $request.GetResponse()
+        $healthy = [int]$response.StatusCode -eq 200
+        $response.Close()
+    } catch { }
 }
 if ($failed) { throw 'The restore failed (see the message above). Unless it says otherwise, the database was not replaced.' }
 if (-not $healthy) { throw "Restored, but the service does not answer on port $port. See $DataDir\service.log." }

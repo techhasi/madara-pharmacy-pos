@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Shared;
@@ -103,13 +102,16 @@ namespace Madara.Client.Views
             var entry = Entries.Selected<JToken>();
             if (entry == null) return;
             var p = await Api.Get<JObject>("prescriptions/" + entry["id"]);
-            var text = new StringBuilder()
-                .AppendLine($"Patient: {p["patient_name"]}   Age: {p["patient_age"]}")
-                .AppendLine($"Doctor: {p["doctor_name"]}   SLMC: {p["slmc_no"]}")
-                .AppendLine($"Notes: {p["notes"]}");
-            foreach (var l in p["lines"] ?? new JArray())
-                text.AppendLine($"- {l["name"]}  {l["dose"]}  {l["duration_days"]} day(s)");
-            Ui.Info(text.ToString());
+            var sheet = new DetailSheet($"Prescription {entry["id"]}").Patient()
+                .Field("Patient", p["patient_name"]).Field("Age", p["patient_age"])
+                .Field("Doctor", p["doctor_name"]).Field("SLMC no", p["slmc_no"]).Field("Notes", p["notes"]);
+            var lines = p["lines"] ?? new JArray();
+            if (lines.Any())
+            {
+                sheet.Section("Medicines").Columns("Medicine", "Dose", "Days:r");
+                foreach (var l in lines) sheet.Row(l["name"], l["dose"], l["duration_days"]);
+            }
+            Ui.Details(sheet);
         }
     }
 }

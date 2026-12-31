@@ -59,8 +59,9 @@ Seen in old system; conditions and authorized users unknown.
 *Assumed: items with expiry < 30 days are highlighted in orange, < 7 days in red; blocked from sale if expired.*
 
 **OQ-13 — Minimum Windows version on counter PCs**
-Confirmed Windows 8.1 (Pro, possibly not activated on one screen). 32-bit or 64-bit unknown for each PC.
-*Action: check each PC before building the installer.*
+Corrected by the owner (2026-12-31): the counter and cashier PCs run **Windows 7**, not 8.1. 32-bit or 64-bit is
+unknown for each, and so is the main PC's Windows. Nothing has run on Windows 7 yet.
+*Action: go through the checklist in `docs/windows7.md` on every PC.*
 
 **OQ-14 — Fridge / cold-chain items**
 Fridge log mentioned. What sensors or records are needed?
@@ -226,7 +227,10 @@ stock off; units held by unpaid slips cannot be taken off; no value limit; an in
 Each item's "expiry notice days" and maximum stock are saved but not used: the expiry alerts use the shop setting
 and bands. Should a per-item notice period override them? Selling below cost is not blocked. Should it be?
 
-**OQ-48 — Backup times and how long to keep them**
+**OQ-48 — Backup times and how long to keep them (answered 2026-12-31)**
+Owner: "run the previous day backup after 1 hour of starting system on each day". Built: a daily backup one hour after
+the service starts, once per calendar day. How long to keep them was not answered (OQ-260); see also OQ-261.
+The text below is the earlier position.
 Hourly backups run between 07:00 and 22:00 (Settings > Backup); the real opening hours are not known.
 The main PC keeps 14 days with a backup: every copy of the newest two days, the last one of older days.
 Drive and second-PC folders are tidied the same way but no day is ever deleted there, so they grow by about
@@ -417,7 +421,7 @@ note that was exchanged for goods by hand.
 **OQ-98 - Returns on a discounted bill** A return against a bill is credited at the line price before the bill discount,
 so the cash given back can be more than the customer paid. Should the discount be taken off the credit? Unchanged for now.
 
-**OQ-99 - Cash refunds on non-cash bills** A cash refund is capped at the money the bill actually took: every payment
+**OQ-99 - Cash refunds on non-cash bills** ANSWERED (owner, 2026-12-31): no cash refund on a bill paid by card or pay later. Built: card and pay later money is never given back in cash (a part-cash bill gives back at most its cash part). Was: a cash refund is capped at the money the bill actually took: every payment
 method except "credit" (pay later) counts, so a bill paid by transfer, LankaQR, wallet, cheque or voucher can get cash
 back up to that amount. Should refunds instead go back the way the bill was paid (e.g. no cash for a voucher)?
 
@@ -685,3 +689,33 @@ entry is corrected in Stock adjustment.
 **OQ-223 - Bonus units already in stock at the upgrade** Worked out by going back through each batch's receipts, sales, returns,
 adjustments and supplier returns, paid units gone first. A batch whose records do not add up to its stock is given no free
 units, so the figure may be low there but is never more than the records prove.
+
+**OQ-240 - Saving on the bill (owner: "you saved")** Assumed: the saving is the bill discount (points spent included) plus,
+line by line, the printed retail (MRP) of one unit less the selling price, times quantity, only where the price is below it.
+The MRP is the one on the latest confirmed delivery of the same item, batch and expiry, per unit as the off printed retail
+report works it out; a batch with no MRP recorded counts nothing, even if another batch of the item has one. Wholesale
+invoices show the saving too, measured against the retail MRP. The line reads "You saved Rs X" and is left out when zero.
+Confirm, especially for wholesale and points.
+
+**OQ-241 - Cash refunds, what OQ-99 did not cover** (a) A bill paid partly by card or pay later and partly in cash: assumed the
+cash part (and no more) can still be refunded in cash. (b) Transfer, LankaQR, wallet, cheque and voucher bills are unchanged
+and can still be refunded in cash up to what they paid. Confirm both.
+
+**OQ-242 - Returns with no bill refunded in cash** ANSWERED (owner, 2027-01-01): no. A credit note made without the original
+bill is still issued but is never refunded in cash, by anyone, the owner included.
+
+## Daily backup and Windows 7 (2026-12-31)
+
+**OQ-260 - How many daily backups to keep** Not answered. Assumed: the last 30 days that have a backup on the main PC
+(Settings > Backup, the owner may change it). A shop that still had the old default of 14 is moved to 30. The Drive and
+second-PC folders still never lose a day. Is 30 right?
+
+**OQ-261 - Other automatic backups** The daily backup was added; the earlier ones stay: 01:30 (or at the next start),
+hourly in opening hours and at the last shift close. So a backup can still start as soon as the PC does. Should any of
+these stop, leaving only the daily one?
+
+**OQ-262 - A main PC that is never switched off** Assumed: the next day's backup then runs just after midnight.
+
+**OQ-263 - Windows 7 and the programs around the system** Windows 7 gets no security updates. Which Windows does the
+main PC run? Current Google Drive and rclone builds may not run on Windows 7 (not checked), so if the main PC is on 7,
+which off-site copy should be used?

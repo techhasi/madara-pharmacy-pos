@@ -23,7 +23,9 @@ namespace Madara.Client.Views
         public DashboardView(Api api) : base(api)
         {
             // a tile is three fixed rows sized from its fonts, so the figure can never sit on the note under it
-            int caption = Theme.Body.Height + 4, figure = Theme.Figure.Height + 4, under = Theme.Small.Height * 2 + 4;
+            // (measured as drawn too: the text renderer can need more than the font says it does)
+            int LineHeight(Font font) => Math.Max(font.Height, TextRenderer.MeasureText("0,g", font).Height);
+            int caption = LineHeight(Theme.Body) + 4, figure = LineHeight(Theme.Figure) + 6, under = LineHeight(Theme.Small) * 2 + 4;
             // the chart row holds a title and all eight payment methods; the last row is used only in a narrow window
             int[] heights = { 50, caption + figure + under + 28, 248, 210, 0, 420 };     // the last holds ten items without scrolling
             var page = new TableLayoutPanel { Dock = DockStyle.Top, Height = heights.Sum(), ColumnCount = 12, RowCount = 6 };
@@ -49,6 +51,7 @@ namespace Madara.Client.Views
                 title.Text = name;
                 var value = Part(Theme.Figure, Theme.Ink, ContentAlignment.MiddleLeft);
                 value.Text = "-";
+                value.AutoEllipsis = false;
                 var note = Part(Theme.Small, Theme.Muted, ContentAlignment.TopLeft);
                 var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0) };
                 rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -200,7 +203,8 @@ namespace Madara.Client.Views
             TargetMonth.Text = "This month: " + Against(t.MonthNetCents, t.MonthTargetCents);
             TargetToday.Text = "Today: " + Against(t.TodayNetCents, t.TodayTargetCents);
 
-            if (d.BackupState == "failed") Say("The last backup failed. Open Reports.");
+            if (d.BackupStale) Say("No backup for 2 days or more. Open Reports and press Back up now.");
+            else if (d.BackupState == "failed") Say("The last backup failed. Open Reports.");
         }
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -29,6 +30,7 @@ namespace Madara.Client.Views
             Theme.StockList(Batches);
             Theme.KeepColumnsFitted(Batches);
             _chips = new Panel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            SizeChanged += (s, e) => WrapChips();
             var card = Make.Fill(Batches);
             card.Controls.Add(_legend);
             Batches.Controls.Add(_none);
@@ -57,38 +59,50 @@ namespace Madara.Client.Views
             if (!typed && (band == "" || band == "days") && bands.Count > 0)
                 r = await Api.Get<JObject>("reports/expiring-batches?within_days=" + bands[bands.Count - 1].Days);
 
-            ShowChips(bands);
+            ShowChips(bands, (int)r["expired"]["batches"], (int)r["expired"]["items"]);
             Bands.Current = typed ? "days" : band == "days" ? "" : band;
 
             Batches.Items.Clear();
             foreach (var b in r["batches"])
             {
                 int at = bands.FindIndex(x => x.Days == (int)b["band"]);
+                bool gone = (int)b["days_to_expiry"] < 0;
                 var row = Batches.Add(b, b["item_name"], b["batch_no"], b["expiry_date"], b["days_to_expiry"], b["remaining_qty"],
-                    at < 0 ? "" : $"{bands[at].From}-{bands[at].Days} days");
+                    gone ? "Expired" : at < 0 ? "" : $"{bands[at].From}-{bands[at].Days} days");
                 row.BackColor = (int)b["days_to_expiry"] < 7 ? Theme.TintRed : Theme.BandTint(at);
             }
             Theme.ApplySort(Batches);
             Theme.FitColumns(Batches);
             _none.Visible = Batches.Items.Count == 0;
-            Say($"{Batches.Items.Count} batch(es) expiring");
+            int past = Batches.Items.Cast<ListViewItem>().Count(row => (int)((JToken)row.Tag)["days_to_expiry"] < 0);
+            Say(past == 0 ? $"{Batches.Items.Count} batch(es) expiring" : $"{Batches.Items.Count} batch(es), {past} already expired");
         }
 
-        private void ShowChips(List<(int Days, int From, int Count)> bands)
+        /// <summary>With the Expired chip the row no longer fits a narrow window, so it goes onto a second line.</summary>
+        private void WrapChips()
+        {
+            if (Bands != null) Bands.MaximumSize = new Size(Math.Max(200, ClientSize.Width - Padding.Horizontal), 0);
+        }
+
+        /// <summary>Every chip counts batches, so they add up; the Expired chip's tip gives the dashboard's count of items.</summary>
+        private void ShowChips(List<(int Days, int From, int Count)> bands, int expiredBatches, int expiredItems)
         {
             string key = string.Join(",", bands.Select(b => b.Days));
             if (key != _shownBands)
             {
                 _shownBands = key;
                 Bands?.Dispose();
-                var choices = new[] { ("", "All") }.Concat(bands.Select(b => (b.Days.ToString(), $"{b.From}-{b.Days} days"))).ToArray();
+                var choices = new[] { ("", "All"), ("expired", "Expired") }.Concat(bands.Select(b => (b.Days.ToString(), $"{b.From}-{b.Days} days"))).ToArray();
                 Bands = new FilterBar(() => { Days.Text = ""; Run(LoadData); }, choices);
                 _chips.Controls.Add(Bands);
+                WrapChips();
                 _legend.Show(new[] { (Theme.TintRed, "Expired or under 7 days") }
                     .Concat(bands.Select((b, i) => (Theme.BandTint(i), $"{b.From}-{b.Days} days")))
                     .Concat(bands.Count < Theme.TintedBands ? new[] { (Theme.TintGrey, "Later") } : new (Color, string)[0]).ToArray());
             }
-            Bands.Counts(new[] { bands.Sum(b => b.Count) }.Concat(bands.Select(b => b.Count)).ToArray());
+            Bands.Counts(new[] { bands.Sum(b => b.Count) + expiredBatches, expiredBatches }.Concat(bands.Select(b => b.Count)).ToArray());
+            Bands.Alarm(expiredBatches > 0 ? "expired" : null);
+            Bands.Tip("expired", $"{expiredItems} item{(expiredItems == 1 ? "" : "s")}");
         }
     }
 }

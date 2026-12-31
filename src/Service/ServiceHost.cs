@@ -38,10 +38,13 @@ namespace Madara.Service
 
         public void Start(string dataDir, string prefix, bool workers = true)
         {
+            RequireTls12();
             _lock = LockData(dataDir);
             OpenData(dataDir);
             Logger.ToFile(Path.Combine(dataDir, "service.log"));
             Backup.Current = _backups = new Backup(dataDir);
+
+            Guard("backup start", () => { _backups.DeleteUnfinished(); _backups.NoteStart(); });
 
             _server = new HttpServer(prefix, BuildRoutes());
             _server.Start();
@@ -49,6 +52,8 @@ namespace Madara.Service
 
             if (!workers) return;
             var minute = TimeSpan.FromSeconds(60);
+            var since = System.Diagnostics.Stopwatch.StartNew();
+            _backups.Uptime = () => since.Elapsed;
             _expiry = new Timer(_ => Guard("slip expiry", () =>
             {
                 int n = SlipHandler.ExpireDue();
@@ -58,6 +63,9 @@ namespace Madara.Service
             _backup = new Timer(_ => Guard("backup", Backup.Current.RunIfDue), null, TimeSpan.FromSeconds(30), minute);
             _outbox = new Timer(_ => Guard("messages", () => Messaging.Outbox.ProcessDue()), null, TimeSpan.FromSeconds(20), minute);
         }
+
+        /// <summary>Windows 7 offers only TLS 1.0 to .NET unless 1.2 is asked for; any HTTPS sender needs it.</summary>
+        internal static void RequireTls12() => System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
 
         private static void Guard(string what, Action work)
         {
@@ -73,7 +81,7 @@ namespace Madara.Service
             _outbox?.Dispose();
             _server?.Stop();
             _server = null;
-            _backups?.Pending.Wait(TimeSpan.FromSeconds(20));    // a backup started by the last shift close
+            Guard("backup stop", () => _backups?.Stop(TimeSpan.FromSeconds(20)));
             _lock?.Dispose();
         }
 

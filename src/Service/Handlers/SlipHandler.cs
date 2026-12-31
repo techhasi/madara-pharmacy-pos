@@ -282,6 +282,7 @@ namespace Madara.Service.Handlers
                     Id = r.Int(0), ItemId = r.Int(1), BatchId = r.Int(2), Qty = r.Int(3), UnitPriceCents = r.Num(4),
                     Name = r.Str(5), BatchNo = r.Str(6), ExpiryDate = r.Str(7)
                 }, ("@id", id));
+            foreach (var l in slip.Lines) l.MrpCents = PrintedRetail.Unit(conn, l.BatchId, null);
             return slip;
         }
     }
