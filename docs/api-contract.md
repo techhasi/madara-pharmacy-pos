@@ -513,6 +513,8 @@ Owner only; every other role gets 403. Money is integer cents. Database version 
   details, amount_cents }] }`, newest first. Types: `cancelled_bill`, `discount_override`, `below_cost`, `off_mrp`,
   `price_change`, `stock_adjustment`, `return_without_bill`, `cash_refund`, `void_sale`, `reprint`, `denied`,
   `lockout`, `cash_difference`.
+- `POST /bills/{id}/reprint` (cashier, owner): call after a copy of the receipt has gone to the printer; it is listed
+  under `reprint`. 404 if there is no such bill.
 - `GET /cheques?direction=given|received&status&due_days`: `{ cheques: [{ id, direction, source_type, party, cheque_no,
   bank, due_date, amount_cents, status, status_date, status_by, details }], received_cents, given_cents }`. The totals
   are of the pending and deposited cheques listed. Reading adds the cheques of supplier payments, bill payments and pay

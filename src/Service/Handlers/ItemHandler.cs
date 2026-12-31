@@ -335,8 +335,9 @@ namespace Madara.Service.Handlers
             if (selling == 0 && now.SellingPriceCents != 0) throw new HttpException(400, "selling price must be above zero");
 
             // prices are never overwritten: the latest row is the current one and the older rows are the history
-            conn.Exec(@"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,margin_pct,allowed_discount_pct,created_by)
-                        VALUES(@i,@c,@s,@w,COALESCE((SELECT margin_pct FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1),0),@d,@u)",
+            conn.Exec(@"INSERT INTO item_prices(item_id,cost_cents,selling_price_cents,wholesale_price_cents,margin_pct,allowed_discount_pct,
+                                                created_by,change_reason)
+                        VALUES(@i,@c,@s,@w,COALESCE((SELECT margin_pct FROM item_prices WHERE item_id=@i ORDER BY id DESC LIMIT 1),0),@d,@u,'edit')",
                 ("@i", id), ("@c", cost), ("@s", selling), ("@w", wholesale), ("@d", discount), ("@u", userId));
         }
 

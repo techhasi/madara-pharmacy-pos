@@ -99,3 +99,65 @@ Paths below are under `src/`. No blockers found.
 - OQ-98: a return against a discounted bill is credited at the price before the discount, so a part return can
   pay back more cash than was paid for those units. This is a money loss and worth deciding before go-live.
 - OQ-26: a cashier can issue a credit note with no bill at any price and then refund it in cash.
+
+# Hunt 2 (2026-12-31, Release 2 and 3 on f754237; customers/loyalty not included)
+
+Tests are in `src/Tests/QaHunt2Defects.cs`, marked `[Fact(Skip = "DEFECT QH-n: ...")]`; each has been seen to fail with
+its Skip removed. Behaviour that was probed and holds is in `src/Tests/QaHunt2Cover.cs`. Paths are under `src/`.
+No blockers found.
+
+## Major
+
+### QH-21 A write-off of damaged stock is valued at Rs 0.00 in the exception report
+**Fixed:** a write-off is valued from the damaged figure.
+- Breaks: US-31.1 (stock adjustments and write-offs, for the owner to question).
+- Steps: batch of cost 20.00; adjust -2 reason `damaged`; then -2 `damaged` with `from_damaged: true`;
+  `GET /reports/exceptions?type=stock_adjustment`.
+- Expected: the write-off row shows -40.00. Actual: `amount_cents: 0`. Units set aside by a damaged return have no
+  earlier adjustment row, so their loss is never valued.
+- Where: `Service/Handlers/ExceptionReport.cs:123` (`qty_change * cost`; a write-off changes only `damaged_change`).
+
+### QH-22 Reprints are never listed
+**Fixed:** bill reprints are logged (POST /bills/{id}/reprint) and listed with claim copies.
+- Breaks: US-31.1 (the list includes reprints).
+- Steps: make a claim bill, print it twice (the second answer has `copy: true`); `GET /reports/exceptions?type=reprint`.
+- Expected: one row. Actual: none. Bill reprints from Bills / reprint are not recorded at all.
+- Where: `Service/Handlers/ExceptionReport.cs:137` looks for `%reprint%`; `Service/Handlers/ClaimHandler.cs:155` writes
+  `claim_print`; `Client/Views/BillsView.cs:84` tells the service nothing.
+
+### QH-24 A day's closing message is lost when another day's shift is closed last
+**Fixed:** every day with a shift closed since there was last no shift open is queued.
+- Breaks: US-40.4 (when the last open shift closes, the day summary is queued).
+- Steps: set `owner_phone`; cashier's shift opened yesterday and still open; owner opens one today, sells, closes it;
+  then the cashier's shift is closed. No shift is open now.
+- Expected: a closing message for today (and yesterday). Actual: yesterday's only; today's is never queued.
+- Where: `Service/Handlers/ShiftHandler.cs:138` and `Service/Handlers/MessageHandler.cs:172` (only the date of the
+  shift closed last).
+
+## Minor
+
+### QH-23 A price set off the printed retail after goods received is not listed
+**Fixed:** bulk and product form changes are listed. Product form edits made before this fix carry no mark and are not listed.
+- Breaks: US-31.1 (prices set off printed retail).
+- Steps: item received at its printed retail; bulk update +10% (the preview flags `off_retail`), apply;
+  `GET /reports/exceptions?type=off_mrp`.
+- Expected: the item. Actual: empty; only `price_change` shows it, without the retail. The same for a product form edit.
+- Where: `Service/Handlers/ExceptionReport.cs:94` reads goods received lines only.
+
+### QH-25 A count by supplier leaves out a batch that supplier also delivered
+**Fixed:** the scope includes batches the supplier delivered.
+- Breaks: US-33.1 (scope supplier); differs from the fix of QH-11.
+- Steps: receive one batch number (same expiry) from two suppliers; start a count for the second; list or search it.
+- Expected: the batch. Actual: not listed, and saving a figure is refused `out_of_scope`.
+- Where: `Service/Handlers/StockCountHandler.cs:50` (`b.supplier_id`, the first supplier only).
+
+### QH-26 A phone number with a non-ASCII digit is accepted with that digit dropped
+**Fixed:** only 0-9 count as digits.
+- Breaks: US-40.1 (the message goes to the number entered).
+- Steps: `POST /messages` with phone `077123456` followed by U+FF17. Expected: 400. Actual: 201, queued to `077123456`.
+- Where: `Service/Handlers/MessageHandler.cs:41-42` (`char.IsDigit` lets it through, the filter drops it).
+
+## Questions for the owner (not counted, no failing test)
+- Do units returned by a customer count as "sold" for purchase suggestions and non-moving items? Both count them today.
+- A claim bill can be made for a bill whose goods were all returned; the page shows the full net with a "Returned" line.
+- Outside Release 2/3: a bill discounted to exactly zero cannot be saved (`payments required`).

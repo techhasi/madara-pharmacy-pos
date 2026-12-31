@@ -38,7 +38,7 @@ namespace Madara.Service.Handlers
         internal static string Normalise(string phone)
         {
             phone = (phone ?? "").Trim();
-            if (phone.Any(c => !char.IsDigit(c) && " +-()".IndexOf(c) < 0)) return null;
+            if (phone.Any(c => (c < '0' || c > '9') && " +-()".IndexOf(c) < 0)) return null;
             string digits = new string(phone.Where(c => c >= '0' && c <= '9').ToArray());
             if (digits.StartsWith("94") && digits.Length == 11) digits = "0" + digits.Substring(2);
             return digits.Length >= 9 && digits.Length <= 15 ? digits : null;
@@ -161,15 +161,27 @@ namespace Madara.Service.Handlers
         }
 
         /// <summary>
-        /// Called when the last open shift closes. The day is the one the shift was opened on. A problem here is logged
-        /// and never stops the shift from closing.
+        /// Called when the last open shift closes. A day is the one a shift was opened on, and every day is queued that had
+        /// a shift closed since there was last no shift open. A problem here is logged and never stops the shift from closing.
         /// </summary>
         internal static void QueueClosingFor(SQLiteConnection conn, long shiftId)
         {
             try
             {
                 if (Normalise(Db.GetSetting(conn, "owner_phone")) == null) return;
-                QueueClosing(conn, conn.Text("SELECT date(opened_at,'localtime') FROM shifts WHERE id=@id", ("@id", shiftId)), null);
+                // walk back through the shifts that overlap one another; shift times are written in two formats
+                double start = Convert.ToDouble(conn.Scalar("SELECT julianday(opened_at) FROM shifts WHERE id=@id", ("@id", shiftId)));
+                while (true)
+                {
+                    double earliest = Convert.ToDouble(conn.Scalar(
+                        "SELECT COALESCE(MIN(julianday(opened_at)),@s) FROM shifts WHERE julianday(closed_at)>@s", ("@s", start)));
+                    if (earliest >= start) break;
+                    start = earliest;
+                }
+                var days = conn.Rows(@"SELECT DISTINCT date(opened_at,'localtime') FROM shifts
+                                       WHERE id=@id OR julianday(closed_at)>@s ORDER BY 1",
+                    r => r.Str(0), ("@id", shiftId), ("@s", start));
+                foreach (var day in days) QueueClosing(conn, day, null);
             }
             catch (Exception ex) { Logger.Error("closing message: " + ex.Message); }
         }

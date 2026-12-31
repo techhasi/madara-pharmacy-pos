@@ -552,8 +552,8 @@ as paid, the screen warns, and there is no way yet to reverse the payment (OQ-63
 deposited, and a deposit cannot be undone. Is an owner correction needed?
 
 **OQ-153 - Exception report additions** Also listed: price changes and voided (cancelled or discarded) sales. "Below cost" is judged
-after the line's share of the bill discount; "off printed retail" comes from goods received lines only. Reprints are not recorded
-anywhere today, so none are listed. Right?
+after the line's share of the bill discount; "off printed retail" covers goods received lines, bulk price updates and product form edits (against the retail of
+the last delivery before the change). Reprints are bill reprints and claim copies (see OQ-213). Right?
 
 **OQ-145 - Delivery above the order** Assumed: more than ordered is accepted and added to stock; goods received shows
 "More than ordered" as a note. Should it warn or be refused?
@@ -654,3 +654,16 @@ the audit log records each change).
 **OQ-200 - Returns on a bill discounted by points** Assumed: the points used come back as points in proportion to the value
 returned, and the money credited for those units is their share of what was paid (net / gross), never the full price. Ordinary
 discounts are unchanged (OQ-98). Should the customer instead get the full price back and lose the points?
+
+**OQ-210 - Returned units and "sold"** Do units returned by a customer count as "sold" for purchase suggestions and non-moving
+items? Both count them today.
+
+**OQ-211 - Claim on a fully returned bill** A claim bill can be made for a bill whose goods were all returned; the page shows
+the full net with a "Returned" line. Should it be refused?
+
+**OQ-212 - Bill discounted to zero** A bill discounted to exactly zero cannot be saved (`payments required`). Should it be allowed?
+
+**OQ-213 - Other reprints** Quote, supplier return note and day summary reprints are not logged. Should they be listed too?
+
+**OQ-214 - Damaged stock shown twice** The exception report gives an amount when units are set aside as damaged and again
+when they are written off. Should only one of the two carry the amount?

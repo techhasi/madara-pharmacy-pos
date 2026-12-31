@@ -86,6 +86,7 @@ namespace Madara.Client.Views
             var bill = await Load();
             if (bill == null) return;
             Printing.Print("Copy of " + bill.BillNo, Printing.Receipt(bill, copy: true));
+            await Api.Post<object>($"bills/{bill.Id}/reprint", new { });
             Say($"Copy of {bill.BillNo} sent to the printer.");
         }
     }

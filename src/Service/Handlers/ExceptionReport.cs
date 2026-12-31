@@ -107,6 +107,29 @@ namespace Madara.Service.Handlers
                         };
                     }, p).Where(r => r != null));
 
+            // a bulk update or a product form edit can also move the price off the retail printed on the last delivery
+            if (Wanted("off_mrp"))
+                rows.AddRange(conn.Rows(@"SELECT n.effective_from, n.created_by, i.code, i.name, n.selling_price_cents, l.retail_price_cents,
+                                                 COALESCE(l.pack_size, i.pack_size), l.retail_per_unit
+                                          FROM item_prices n JOIN items i ON i.id=n.item_id
+                                          JOIN grn_lines l ON l.id=(SELECT MAX(x.id) FROM grn_lines x JOIN grns g ON g.id=x.grn_id
+                                                 WHERE x.item_id=n.item_id AND g.status='confirmed' AND x.retail_price_cents > 0
+                                                   AND julianday(g.received_at) <= julianday(n.effective_from))
+                                          WHERE n.change_reason IN ('bulk','edit') AND n.selling_price_cents <> COALESCE(
+                                                  (SELECT selling_price_cents FROM item_prices o WHERE o.item_id=n.item_id AND o.id<n.id
+                                                   ORDER BY o.id DESC LIMIT 1), 0)
+                                            AND " + In("n.effective_from"),
+                    r =>
+                    {
+                        long price = r.Num(4), retail = GrnMath.RetailUnit(r.Num(5), r.Int(6), r.Int(7) == 1);
+                        return price == retail ? null : new ExceptionRow
+                        {
+                            Type = "off_mrp", At = r.Str(0), UserId = r.IsDBNull(1) ? (int?)null : r.Int(1), Reference = r.Str(2),
+                            Details = $"{r.Str(3)}: price changed to {Money.Format(price)}, printed retail {Money.Format(retail)} a unit",
+                            AmountCents = price - retail
+                        };
+                    }, p).Where(r => r != null));
+
             // prices are never overwritten: a change is a row whose prices differ from the row before it
             Query("price_change", @"SELECT n.effective_from, n.created_by, i.code, i.name, n.selling_price_cents,
                                            o.selling_price_cents, o.wholesale_price_cents, n.wholesale_price_cents
@@ -120,7 +143,8 @@ namespace Madara.Service.Handlers
                                                i.name || ' batch ' || b.batch_no || ': ' || s.reason || ', ' || printf('%+d', s.qty_change) || ' units'
                                                || CASE WHEN s.damaged_change<>0 THEN ', damaged ' || printf('%+d', s.damaged_change) ELSE '' END
                                                || COALESCE(' - ' || NULLIF(s.note,''), ''),
-                                               s.qty_change * b.cost_cents
+                                               -- a write-off of units set aside as damaged changes only the damaged figure
+                                               CASE WHEN s.qty_change<>0 THEN s.qty_change ELSE s.damaged_change END * b.cost_cents
                                         FROM stock_adjustments s JOIN batches b ON b.id=s.batch_id JOIN items i ON i.id=s.item_id
                                         WHERE " + In("s.adjusted_at"));
             Query("return_without_bill", @"SELECT issued_at, issued_by, cn_no, reason, total_cents FROM credit_notes
@@ -132,9 +156,14 @@ namespace Madara.Service.Handlers
                                         (SELECT SUM(line_total_cents) FROM slip_lines WHERE slip_id=s.id)
                                  FROM audit_log a JOIN slips s ON s.id=a.entity_id
                                  WHERE a.action IN ('slip_cancel','hold_discard') AND " + In("a.logged_at"));
-            // nothing records a reprint today; an action named that way shows here once something does
-            Query("reprint", @"SELECT logged_at, user_id, entity_type || ' ' || COALESCE(entity_id,''), action, NULL FROM audit_log
-                               WHERE action LIKE '%reprint%' AND " + In("logged_at"));
+            // the first print of a claim is not a reprint; every later one is marked as a copy
+            Query("reprint", @"SELECT a.logged_at, a.user_id, b.bill_no, 'Bill receipt printed again', NULL
+                               FROM audit_log a JOIN bills b ON b.id=a.entity_id
+                               WHERE a.action='bill_reprint' AND " + In("a.logged_at") + @"
+                               UNION ALL
+                               SELECT a.logged_at, a.user_id, c.claim_no, 'Claim bill printed again (copy)', NULL
+                               FROM audit_log a JOIN insurance_claims c ON c.id=a.entity_id
+                               WHERE a.action='claim_print' AND a.new_json LIKE '%""copy"":true%' AND " + In("a.logged_at"));
             Query("denied", @"SELECT logged_at, user_id, ip_or_station, new_json, NULL FROM audit_log
                               WHERE action='auth_denied' AND " + In("logged_at"),
                 r =>

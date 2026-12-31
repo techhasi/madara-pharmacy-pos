@@ -109,6 +109,7 @@ namespace Madara.Service
             r.Add("GET", @"/api/v1/bills/(?<id>\d+)", BillHandler.Get);
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/dispense", BillHandler.Dispense);
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/cancel", BillHandler.Cancel);
+            r.Add("POST", @"/api/v1/bills/(?<id>\d+)/reprint", BillHandler.Reprinted);
             r.Add("POST", "/api/v1/credit-notes", CreditNoteHandler.Create, 201);
             r.Add("GET", "/api/v1/credit-notes", CreditNoteHandler.Find);
             r.Add("POST", @"/api/v1/credit-notes/(?<id>\d+)/refunds", CreditNoteHandler.Refund, 201);

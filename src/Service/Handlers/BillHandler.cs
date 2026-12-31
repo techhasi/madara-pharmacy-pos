@@ -246,6 +246,24 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── POST /api/v1/bills/{id}/reprint ──────────────────────────────────
+        /// <summary>Called once a copy of the receipt has gone to the printer, for the exception report (US-31).</summary>
+        public static object Reprinted(RequestContext rc)
+        {
+            var info = rc.Auth("cashier", "owner");
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var billNo = conn.Text("SELECT bill_no FROM bills WHERE id=@id", ("@id", id))
+                                 ?? throw new HttpException(404, "bill not found");
+                    Audit.Write(conn, info.UserId, "bill_reprint", "bill", id, after: new { bill_no = billNo });
+                });
+                return new { id };
+            }
+        }
+
         // ── GET /api/v1/bills/{id} and ?bill_no= ─────────────────────────────
         public static object Get(RequestContext rc)
         {

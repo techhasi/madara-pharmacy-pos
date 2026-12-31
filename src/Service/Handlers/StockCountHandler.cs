@@ -47,7 +47,11 @@ namespace Madara.Service.Handlers
         };
 
         private const string InScope = @"(c.scope='all' OR (c.scope='rack' AND i.rack_location=c.rack COLLATE NOCASE)
-                                          OR (c.scope='supplier' AND b.supplier_id=c.supplier_id))";
+                                          OR (c.scope='supplier' AND (b.supplier_id=c.supplier_id
+                                              -- a batch that two suppliers delivered names only the first
+                                              OR EXISTS(SELECT 1 FROM grn_lines dl JOIN grns dg ON dg.id=dl.grn_id
+                                                        WHERE dg.supplier_id=c.supplier_id AND dg.status='confirmed' AND dl.item_id=b.item_id
+                                                          AND dl.batch_no=b.batch_no AND dl.expiry_date=b.expiry_date))))";
 
         private const string Held = "COALESCE((SELECT SUM(qty) FROM stock_reservations WHERE batch_id=b.id AND released_at IS NULL),0)";
         private const string LastAdjustment = "COALESCE((SELECT MAX(id) FROM stock_adjustments WHERE batch_id=b.id),0)";
