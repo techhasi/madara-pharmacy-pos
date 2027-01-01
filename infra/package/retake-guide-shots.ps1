@@ -2,14 +2,15 @@
 Retakes the pictures in docs\owner-guide\shots from fresh sample data, then builds the demo package with them.
 Run on a developer PC. The sample data goes in a new temporary folder that is removed afterwards.
 
-  powershell -ExecutionPolicy RemoteSigned -File infra\package\retake-guide-shots.ps1 [-OutDir C:\some\folder] [-NoPackage]
+  powershell -ExecutionPolicy RemoteSigned .\infra\package\retake-guide-shots.ps1 [-OutDir C:\some\folder] [-NoPackage]
 #>
 param(
     [string]$OutDir = (Join-Path $env:USERPROFILE 'Downloads'),
     [switch]$NoPackage
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$here = Split-Path -Parent $MyInvocation.MyCommand.Definition   # the script folder, worked out so it also runs on PowerShell 2 (Windows 7)
+$root = Split-Path (Split-Path $here -Parent) -Parent
 $shots = Join-Path $root 'docs\owner-guide\shots'
 
 & dotnet build (Join-Path $root 'src\Madara.sln') -c Release -nologo -v quiet
@@ -34,4 +35,4 @@ finally {
 }
 
 Get-ChildItem $shots -Filter *.png | ForEach-Object { '{0,6:N0} KB  {1}' -f ($_.Length / 1KB), $_.Name }
-if (-not $NoPackage) { & (Join-Path $PSScriptRoot 'make-demo-package.ps1') -OutDir $OutDir }
+if (-not $NoPackage) { & (Join-Path $here 'make-demo-package.ps1') -OutDir $OutDir }

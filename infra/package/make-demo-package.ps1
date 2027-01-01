@@ -4,14 +4,15 @@ Holds program files, the .bat launchers, START HERE.txt and the owner guides. Ne
 only the file types listed in $allowed can go in, and the zip is checked again after it is written.
 The guides' pictures (docs\owner-guide\shots) go inside the HTML files, so the package has no loose images.
 
-  powershell -ExecutionPolicy RemoteSigned -File infra\package\make-demo-package.ps1 [-OutDir C:\some\folder]
+  powershell -ExecutionPolicy RemoteSigned .\infra\package\make-demo-package.ps1 [-OutDir C:\some\folder]
 #>
 param(
     [string]$OutDir = (Join-Path $env:USERPROFILE 'Downloads')
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$files = Join-Path $PSScriptRoot 'files'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Definition   # the script folder, worked out so it also runs on PowerShell 2 (Windows 7)
+$root = Split-Path (Split-Path $here -Parent) -Parent
+$files = Join-Path $here 'files'
 $zip = Join-Path $OutDir ('Madara-POS-demo-{0}.zip' -f (Get-Date -Format 'yyyy-MM-dd'))
 
 & dotnet build (Join-Path $root 'src\Madara.sln') -c Release -nologo -v minimal
@@ -22,7 +23,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 
 function Copy-Program([string]$from, [string]$to) {
     $from = (Resolve-Path $from).Path
-    Get-ChildItem $from -Recurse -File | Where-Object { '.exe', '.dll', '.config' -contains $_.Extension } | ForEach-Object {
+    Get-ChildItem $from -Recurse | Where-Object { -not $_.PSIsContainer -and '.exe', '.dll', '.config' -contains $_.Extension } | ForEach-Object {
         $target = Join-Path $to $_.FullName.Substring($from.Length + 1)
         New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
         Copy-Item -LiteralPath $_.FullName -Destination $target
@@ -74,7 +75,7 @@ try {
     if (Test-Path $zip) { Remove-Item -LiteralPath $zip }
     $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
     try {
-        Get-ChildItem $stage -Recurse -File | ForEach-Object {
+        Get-ChildItem $stage -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
             $entry = $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $entry, 'Optimal') | Out-Null
         }
