@@ -11,7 +11,7 @@ namespace Madara.Tests
 {
     /// <summary>
     /// QP-9: the medicine report now adds up undiscounted bills in the database. Its figures must equal those of
-    /// reading every line, which is the oracle here (<see cref="Profit.Sold"/> and <see cref="Profit.Returned"/>).
+    /// reading every line, which is the oracle here (<see cref="OldProfit.Sold"/> and <see cref="Profit.Returned"/>).
     /// </summary>
     public sealed class MedicineReportEqualityTests : IDisposable
     {
@@ -98,8 +98,7 @@ namespace Madara.Tests
             var p = new (string, object)[] { ("@from", Iso(from)), ("@to", Iso(to)), ("@user", Q("user_id") == "" ? 0 : int.Parse(Q("user_id"))),
                                              ("@method", Q("method")), ("@type", Q("sale_type")) };
             var (sold, back, items, last) = _t.Sql(c => (
-                Profit.Sold(c, "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id " +
-                               "WHERE b.status<>'cancelled' AND " + SalesReportHandler.Filtered, p),
+                OldProfit.Sold(c, p),
                 Profit.Returned(c, p),
                 c.Rows("SELECT id, name, manufacturer, active FROM items", r => (Id: r.Int(0), Name: r.Str(1), Maker: r.Str(2), Active: r.Int(3) == 1)),
                 c.Rows(@"SELECT l.item_id, date(MAX(datetime(b.paid_at)),'localtime') FROM bill_lines l JOIN bills b ON b.id=l.bill_id

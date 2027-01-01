@@ -75,9 +75,12 @@ namespace Madara.Service.Handlers
             {
                 // the net of each line after its share of the bill discount, as the profit figures have it
                 var args = new (string, object)[] { ("@from", from), ("@to", to), ("@user", 0), ("@method", ""), ("@type", "") };
-                var loss = Profit.Sold(conn, "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id WHERE " +
-                                             SalesReportHandler.Filtered + " AND b.status<>'cancelled'", args)
-                    .Where(l => l.Net < l.Cost).ToList();
+                conn.Exec("DROP TABLE IF EXISTS temp.checked");        // pooled connections keep temporary tables
+                conn.Exec($@"CREATE TEMP TABLE checked AS
+                             SELECT b.id, date(b.paid_at,'localtime') AS day, b.cashier_id, b.gross_cents, b.net_cents
+                             FROM bills b WHERE {SalesReportHandler.Filtered} AND b.status<>'cancelled' ORDER BY b.id", args);
+                var loss = Profit.Sold(conn, "temp.checked", args, "1").Where(l => l.Net < l.Cost).ToList();
+                conn.Exec("DROP TABLE temp.checked");
                 foreach (var bill in loss.GroupBy(l => l.Bill))
                 {
                     var head = conn.Rows("SELECT paid_at, bill_no, cashier_id FROM bills WHERE id=@id",

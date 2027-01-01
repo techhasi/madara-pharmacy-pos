@@ -543,9 +543,13 @@ Owner only; every other role gets 403. Money is integer cents. Database version 
 - Supplier returns credit paid units only: return note lines have `free_qty`, and `GET /suppliers/{id}/batches` rows have
   `free` and `damaged_free`.
 - `GET /reorder-suggestions` and `GET /reports/non-moving` take returns of sales made in the period off the units sold.
-- `GET /cheques?direction=given|received&status&due_days`: `{ cheques: [{ id, direction, source_type, party, cheque_no,
-  bank, due_date, amount_cents, status, status_date, status_by, details }], received_cents, given_cents }`. The totals
-  are of the pending and deposited cheques listed. Reading adds the cheques of supplier payments, bill payments and pay
+- `GET /cheques?direction=given|received&status&due_days&limit&offset&show`: `{ cheques: [{ id, direction, source_type, party, cheque_no,
+  bank, due_date, amount_cents, status, status_date, status_by, details, bill_cancelled }], received_cents, given_cents,
+  total, offset, open }`. Order: pending and deposited first, then the rest; each group by due date (none last), then id.
+  `show={id}` (with a limit) gives the page holding that cheque, if the filters include it. `open` counts the pending and
+  deposited cheques that pass the filters. `limit` (1 to 2000) gives one page from `offset` (0 or more, only with a limit); without it every
+  cheque is sent. `total` counts all that pass the filters, and the money totals are of the pending and deposited cheques
+  among all of them (not only the page), leaving out those of cancelled bills. Reading adds the cheques of supplier payments, bill payments and pay
   later settlements once each. `due_days` keeps pending or deposited cheques dated up to that many days ahead, overdue
   ones and those with no date.
 - `POST /cheques { party, cheque_no, bank, due_date, amount_cents, note }` -> 201 `{ id }`: a received cheque entered

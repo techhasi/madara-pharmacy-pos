@@ -22,6 +22,17 @@ namespace Madara.Client.Views
         internal readonly NumericUpDown DueDays;
         internal readonly ListView Cheques, Accounts, Deposits;
         internal readonly Label Summary;
+        /// <summary>
+        /// Cheques shown at a time, more when more are still open: a deposit takes cheques of one page only, so the
+        /// page grows to hold every open one, up to the most the service sends. The totals are over all of them.
+        /// </summary>
+        internal const int PageSize = 500, MaxPage = 2000;
+        private int _size = PageSize;
+        private int _show;          // the cheque just recorded: its page is wanted
+        internal readonly Button Earlier, Later;
+        internal readonly Label PageText;
+        private int _offset;
+        private string _filters;        // those of the page shown: other filters start again at the first page
         private readonly Dictionary<string, Control> _pages = new Dictionary<string, Control>();
         private bool _stale;        // the tab or a filter moved while something was running
         private readonly bool _owner;       // a preparer only looks and marks a cheque not paid (OQ-151)
@@ -50,6 +61,10 @@ namespace Madara.Client.Views
             Status.SelectedIndex = 0;
             DueOnly = new CheckBox { Text = "Only due in the next", AutoSize = true, Margin = new Padding(8, 12, 2, 4) };
             DueDays = new NumericUpDown { Minimum = 0, Maximum = 365, Value = 7, Width = 60, Margin = new Padding(2, 9, 2, 4), Font = Theme.Px("Segoe UI", 11f) };
+            Earlier = Make.Button("Previous page", () => Turn(-_size));
+            Later = Make.Button("Next page", () => Turn(_size));
+            PageText = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(8, 12, 8, 4) };
+            Earlier.Visible = Later.Visible = PageText.Visible = false;
             Direction.SelectionChangeCommitted += (s, e) => Reload();
             Status.SelectionChangeCommitted += (s, e) => Reload();
             DueOnly.CheckedChanged += (s, e) => Reload();
@@ -67,7 +82,8 @@ namespace Madara.Client.Views
             Button Key(string text, string key, Func<Task> action, Color? back = null)
                 => Theme.KeyHint(Make.Button(text, () => Do(action), back), key);
 
-            var filters = Make.Row(DockStyle.Top, Make.Label("Type"), Direction, Make.Label("Status"), Status, DueOnly, DueDays, Make.Label("days"));
+            var filters = Make.Row(DockStyle.Top, Make.Label("Type"), Direction, Make.Label("Status"), Status, DueOnly, DueDays, Make.Label("days"),
+                                   Earlier, PageText, Later);
             var notPaid = Key("Not paid", "F8", () => Mark("bounced"), Color.Firebrick);
             var actions = !_owner ? Make.Row(DockStyle.Top, notPaid) : Make.Row(DockStyle.Top,
                 Key("Received cheque", "F2", NewCheque, Theme.Accent),
@@ -141,6 +157,12 @@ namespace Madara.Client.Views
             return true;
         }
 
+        private void Turn(int by) => Do(async () =>
+        {
+            _offset = Math.Max(0, _offset + by);
+            await LoadData();
+        });
+
         private void ShowPage()
         {
             foreach (var page in _pages) page.Value.Visible = page.Key == Tabs.Current;
@@ -184,9 +206,31 @@ namespace Madara.Client.Views
             }
             else
             {
-                string path = $"cheques?direction={((ReportView.Choice)Direction.SelectedItem).Value}&status={((ReportView.Choice)Status.SelectedItem).Value}" +
-                              (DueOnly.Checked ? "&due_days=" + (int)DueDays.Value : "");
-                var list = await Api.Get<ChequeListDto>(path);
+                string filters = $"cheques?direction={((ReportView.Choice)Direction.SelectedItem).Value}&status={((ReportView.Choice)Status.SelectedItem).Value}" +
+                                 (DueOnly.Checked ? "&due_days=" + (int)DueDays.Value : "");
+                if (filters != _filters) { _filters = filters; _offset = 0; }
+                Task<ChequeListDto> Ask() => Api.Get<ChequeListDto>($"{filters}&limit={_size}&offset={_offset}" + (_show > 0 ? "&show=" + _show : ""));
+                var list = await Ask();
+                int size = Math.Max(PageSize, Math.Min(list.Open, MaxPage));
+                if (size != _size)
+                {
+                    _size = size;
+                    _offset = list.Offset / size * size;
+                    list = await Ask();
+                }
+                _offset = list.Offset;
+                // the last page may have emptied, for instance after a status change
+                if (list.Cheques.Count == 0 && _offset > 0 && list.Total > 0)
+                {
+                    _offset = (list.Total - 1) / _size * _size;
+                    list = await Ask();
+                }
+                _show = 0;
+                bool paged = list.Total > _size;
+                Earlier.Visible = Later.Visible = PageText.Visible = paged;
+                Earlier.Enabled = _offset > 0;
+                Later.Enabled = _offset + _size < list.Total;
+                PageText.Text = $"{_offset + 1:#,##0} to {_offset + list.Cheques.Count:#,##0} of {list.Total:#,##0}";
                 Fill(Cheques, () =>
                 {
                     foreach (var c in list.Cheques)
@@ -199,6 +243,8 @@ namespace Madara.Client.Views
                 });
                 Summary.Text = list.Cheques.Count == 0 ? "No cheques to show. Cheques from supplier payments and bills appear here by themselves."
                     : $"Not yet cleared: received Rs {Money.Format(list.ReceivedCents)}, given Rs {Money.Format(list.GivenCents)}.";
+                if (list.Open > MaxPage)
+                    Summary.Text += $" {list.Open:#,##0} are open, more than one page: a deposit takes this page's cheques only.";
             }
         }
 
@@ -254,10 +300,19 @@ namespace Madara.Client.Views
             });
             if (v == null) return;
             if (!Money.TryParse(v["amount"], out long cents) || cents <= 0) { Ui.Error("Enter the amount in rupees, for example 2500.00"); return; }
-            await Api.Post<JObject>("cheques", new ChequeRequest
+            var made = await Api.Post<JObject>("cheques", new ChequeRequest
             { Party = v["party"], ChequeNo = v["number"], Bank = v["bank"], DueDate = v["due"].Trim(), AmountCents = cents, Note = v["note"] });
+            int id = (int)made["id"];
+            _show = id;
             await LoadData();
-            Say("Cheque recorded");
+            var row = Cheques.Items.Cast<ListViewItem>().FirstOrDefault(r => ((ChequeDto)r.Tag).Id == id);
+            if (row != null)
+            {
+                Cheques.SelectedItems.Clear();
+                row.Selected = true;
+                row.EnsureVisible();
+            }
+            Say(row != null ? "Cheque recorded" : "Cheque recorded. The filters above hide it.");
         }
 
         internal async Task ReverseCheque()

@@ -40,11 +40,43 @@ date bounds in `DashboardHandler`, `ReportHandler`, `BillHandler`; `SlipHandler.
 
 | ID | Finding | Why open |
 |----|---------|----------|
-| QP-11 | Reorder screen 5 to 6 s (8,862 rows) | reorder (do not edit) |
-| QP-12 | Cheques screen 1.5 s; 7,334 rows and 1.3 MB sent with no paging | cheques (do not edit) |
-| QP-13 | Sales report over a year 2.9 s on the large database (4.1 s before) | profit figures |
 | QP-15 | Customer and account lists run several queries per row shown (about 200 rows): 140 to 300 ms here. Expiry and exception reports are not paged (360 to 830 KB) | within the stated limits |
 | QP-10 | `Medicine_report_is_under_1s` still times the first request after start (JIT included) and failed at 1.4 to 2.7 s while other QA runs loaded the PC. The sales report test does the same. Limits not changed | first-request cost is not in the query |
+
+## Round 4: the slow screens (QP-11 to QP-13)
+
+Same generator as above (352 MB, 219,000 bills each with a discount, 9,027 reorder rows, 7,334 cheques), same 12-core
+Windows 11 development PC, real service exe over HTTP and the real screens in a 1000x590 window. Warm medians, before
+and after on the same database. **Not measured on the shop's Windows 8.1 or 7 PCs**, which will be slower.
+
+| Screen | Before | After | Longest time the screen did not answer |
+|--------|--------|-------|-----------------------------------------|
+| Reorder | 4.3 s | 0.6 to 0.7 s | 4.1 s, now about 0.4 s |
+| Cheques | 1.0 s | 0.1 s (500 a page) | 0.8 s, now under 0.1 s |
+| Sales report, a year | 2.0 s | 0.6 to 0.9 s | under 0.05 s |
+| Medicine sales, a year | 1.7 s | 0.7 to 1.2 s | about 0.2 s |
+
+| Request (service only) | Before | After |
+|------------------------|--------|-------|
+| Sales report, 365 days by month / 400 days by day | 1.6 / 1.8 s | 0.8 / 0.85 s |
+| Profit and loss, 365 / 400 days | 1.0 / 1.0 s | 0.3 / 0.3 s |
+| Medicine sales, a year (list / not selling / pivot) | 1.1 / 1.0 / 0.8 s | 0.8 / 0.7 / 0.7 s |
+| Cheques, all rows / one page of 500 | 0.27 s / not offered | 0.18 s / 0.04 s |
+| Reorder | 0.2 s | 0.2 s (not changed) |
+
+- QP-11 was in the screen, not the query: rows added one by one, about 90,000 cells measured for the column widths,
+  and a tooltip set on every row. Lists over 500 rows now set a row's tooltip when the pointer reaches it.
+- QP-12: `GET /cheques` takes `limit` and `offset`; totals are over all matching cheques. The screen sorts and selects
+  (for a deposit) within the page shown; open cheques come first and the screen
+  asks for a page that holds them all, up to 2,000, and says so when there are more.
+- QP-13: the local day of a bill is worked out once, not for each of its lines; profit and loss adds up in the database;
+  the sales report no longer reads every line a second time for item names. Replies were byte for byte the same as the
+  previous build's on the large database. Tests: `ReportSpeedOracleTests`, `MedicineReportEqualityTests`.
+- Replies over 100 KB are read off the screen's thread (`Api.Send`).
+- "Last sold" in Medicine sales is not slow: it is asked for the 500 medicines shown only (the report for today,
+  which includes it, takes 0.15 s).
+- **Still close to the limit:** Medicine sales over a year is 0.7 to 1.2 s on this PC and was 1.2 to 2 s in runs where the
+  PC was busy. Nearly half of it is reading the 219,000 bill lines; going further means keeping per-day totals.
 
 ## Measurements with no defect
 
@@ -58,7 +90,7 @@ date bounds in `DashboardHandler`, `ReportHandler`, `BillHandler`; `SlipHandler.
 | 1,000 sales, service | memory 31 to 36 MB, handles 377 to 374, 34 ms CPU a sale, no leak |
 | All screens opened 12 times, client | GDI 502, USER about 1,162, memory 124 MB, all flat after the first round |
 | Stock count batches | 146 ms (764 ms before) |
-| Other screens after the fix | under 1 s, except Accounts (0.7 to 2.3 s), Medicine sales (1.6 to 2.8 s) and those above |
+| Other screens after the fix (round 3) | under 1 s, except Accounts (0.7 to 2.3 s), Medicine sales (1.6 to 2.8 s) and those listed then |
 
 Not measured: the client's memory over 1,000 sales typed at the Sale and Cashier screens (only the service's over
 1,000 sales and the client's over repeated screen opening), printing, and anything on Windows 8.1 or 7.

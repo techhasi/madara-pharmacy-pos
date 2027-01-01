@@ -15,7 +15,7 @@ namespace Madara.Service.Handlers
     {
         internal class Line
         {
-            public long Bill, Qty, Gross, Net, Cost;
+            public long Id, Bill, Qty, Gross, Net, Cost;
             public string Day;
             public int User, Item;
         }
@@ -31,23 +31,48 @@ namespace Madara.Service.Handlers
             public long Qty, Refund, Cost;
         }
 
-        /// <param name="from">The FROM and WHERE that pick bills as "b" and their lines as "l".</param>
-        internal static List<Line> Sold(SQLiteConnection conn, string from, (string, object)[] p)
+        /// <summary>
+        /// The lines of the bills in a temporary table of id, day, cashier_id, gross_cents and net_cents, made by the
+        /// caller, so that the local day of a bill is worked out once and not for every line (QP-13).
+        /// </summary>
+        /// <param name="bills">The table; in <paramref name="where"/> it is "s" and the bill lines are "l".</param>
+        internal static List<Line> Sold(SQLiteConnection conn, string bills, (string, object)[] p, string where)
         {
-            var discounts = new Dictionary<long, long>();
-            var lines = conn.Rows($@"SELECT b.id, date(b.paid_at,'localtime'), b.cashier_id, b.gross_cents-b.net_cents,
-                                            l.item_id, l.qty, l.line_total_cents, COALESCE(l.cost_cents, l.qty*t.cost_cents)
-                                     {from} ORDER BY b.id, l.id",
-                r =>
-                {
-                    discounts[r.GetInt64(0)] = r.Num(3);
-                    return new Line { Bill = r.Num(0), Day = r.Str(1), User = r.Int(2), Item = r.Int(4), Qty = r.Num(5), Gross = r.Num(6), Cost = r.Num(7) };
-                }, p);
-            for (int first = 0, next; first < lines.Count; first = next)
+            var lines = new List<Line>();
+            long bill = 0, discount = 0;
+            string day = null;
+            int user = 0, first = 0;
+            using (var cmd = conn.CreateCommand())
             {
-                for (next = first + 1; next < lines.Count && lines[next].Bill == lines[first].Bill; next++) { }
-                Share(lines, first, next, discounts[lines[first].Bill]);
+                // CROSS JOIN fixes the order of the loops, so the lines of a bill come together without sorting them all
+                // the batch is looked up only for a line with no cost of its own, not for each of a year's lines
+                cmd.CommandText = $@"SELECT s.id, l.id, l.item_id, l.qty, l.line_total_cents,
+                                            COALESCE(l.cost_cents, l.qty*(SELECT cost_cents FROM batches WHERE id=l.batch_id)),
+                                            s.day, s.cashier_id, s.gross_cents-s.net_cents
+                                     FROM {bills} s CROSS JOIN bill_lines l ON l.bill_id=s.id
+                                     WHERE {where}";
+                foreach (var (name, value) in p) cmd.Parameters.AddWithValue(name, value);
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                    {
+                        long id = r.GetInt64(0);
+                        if (id != bill || lines.Count == 0)
+                        {
+                            if (lines.Count > first) Share(lines, first, lines.Count, discount);
+                            first = lines.Count;
+                            bill = id;
+                            day = r.GetString(6);
+                            user = (int)r.GetInt64(7);
+                            discount = r.GetInt64(8);
+                        }
+                        lines.Add(new Line
+                        {
+                            Id = r.GetInt64(1), Bill = id, Day = day, User = user, Item = (int)r.GetInt64(2),
+                            Qty = r.GetInt64(3), Gross = r.GetInt64(4), Cost = r.GetInt64(5)
+                        });
+                    }
             }
+            if (lines.Count > first) Share(lines, first, lines.Count, discount);
             return lines;
         }
 
@@ -62,7 +87,7 @@ namespace Madara.Service.Handlers
             for (int i = first; i < next; i++)
             {
                 total += lines[i].Gross;
-                if (lines[i].Gross > lines[largest].Gross) largest = i;
+                if (lines[i].Gross > lines[largest].Gross || (lines[i].Gross == lines[largest].Gross && lines[i].Id < lines[largest].Id)) largest = i;
             }
             for (int i = first; i < next; i++)
             {

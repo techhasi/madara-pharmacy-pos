@@ -74,15 +74,17 @@ namespace Madara.Client.Views
         private void Fill()
         {
             var supplier = Supplier.SelectedItem as NamedId;
+            List.BeginUpdate();         // thousands of rows, one repaint (QP-11)
             List.Items.Clear();
-            foreach (var i in _data.Items.Where(i => supplier == null || i.SupplierId == supplier.Id))
+            List.Items.AddRange(_data.Items.Where(i => supplier == null || i.SupplierId == supplier.Id).Select(i =>
             {
                 var cells = new List<object> { i.Code, i.Name, i.Supplier ?? "-", i.SoldQty, i.OnHand, i.OnOrder, i.MinStock == 0 ? "" : i.MinStock.ToString(), i.OrderQty, i.Packs };
                 if (_buys) cells.Add(i.AmountCents == null ? "" : Money.Format(i.AmountCents.Value));
-                List.Add(i, cells.ToArray());
-            }
+                return Make.Item(i, cells.ToArray());
+            }).ToArray());
             Theme.ApplySort(List);
-            ColumnFit.Fit(List);
+            List.EndUpdate();
+            ColumnFit.Fit(List);        // after the rows are in: inside the update the scroll bar is not yet known
             Empty.Visible = List.Items.Count == 0;
             Empty.Text = "Nothing needs ordering now. Set minimum levels in Products to be warned before an item runs out.";
         }

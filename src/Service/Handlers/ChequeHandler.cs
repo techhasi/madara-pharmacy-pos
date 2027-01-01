@@ -14,9 +14,12 @@ namespace Madara.Service.Handlers
     internal static class ChequeHandler
     {
         private const long MaxCents = 1_000_000_000_000;
+        private const int MaxPage = 2000;
+        // the cheques still to be dealt with come first, so the first page holds the work to do however old the register
+        private const string Order = "CASE WHEN c.status IN ('pending','deposited') THEN 0 ELSE 1 END, c.due_date IS NULL, c.due_date, c.id";
         private static readonly string[] Statuses = { "pending", "deposited", "cleared", "bounced", "cancelled" };
 
-        // ── GET /api/v1/cheques?direction=&status=&due_days= ─────────────────
+        // ── GET /api/v1/cheques?direction=&status=&due_days=&limit=&offset=&show= ──
         public static object List(RequestContext rc)
         {
             var info = rc.Auth("owner", "preparer");
@@ -26,21 +29,48 @@ namespace Madara.Service.Handlers
             int days = -1;
             if (rc.Q("due_days") != "" && (!int.TryParse(rc.Q("due_days"), out days) || days < 0 || days > 3650))
                 throw new HttpException(400, "due_days must be 0 to 3650");
+            // without a limit every cheque is sent, as before paging
+            int limit = 0, offset = 0;
+            if (rc.Q("limit") != "" && (!int.TryParse(rc.Q("limit"), out limit) || limit < 1 || limit > MaxPage))
+                throw new HttpException(400, "limit must be 1 to " + MaxPage);
+            if (rc.Q("offset") != "" && (!int.TryParse(rc.Q("offset"), out offset) || offset < 0)) throw new HttpException(400, "invalid offset");
+            if (limit == 0 && offset > 0) throw new HttpException(400, "offset needs a limit");
+            // the page holding this cheque, whatever the offset; one the filters leave out changes nothing
+            long show = 0;
+            if (rc.Q("show") != "" && (!long.TryParse(rc.Q("show"), out show) || show < 1 || limit == 0))
+                throw new HttpException(400, "show needs a cheque id and a limit");
 
             using (var conn = Db.Open())
             {
                 Sync(conn, info.UserId);
                 // still to be dealt with and due by then; a cheque with no date recorded may be banked any day
                 string until = days < 0 ? null : SalesReportHandler.Iso(DateTime.Today.AddDays(days));
-                var result = new ChequeListDto
+                const string Where = @"WHERE (@d='' OR c.direction=@d) AND (@s='' OR c.status=@s)
+                                         AND (@u IS NULL OR (c.status IN ('pending','deposited') AND (c.due_date IS NULL OR c.due_date<=@u)))";
+                var p = new (string, object)[] { ("@d", direction), ("@s", status), ("@u", until), ("@limit", limit), ("@offset", offset), ("@show", show) };
+                var result = new ChequeListDto();
+                // one read transaction, so the page, the count and the totals are of the same moment
+                using (conn.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
                 {
-                    Cheques = Load(conn, @"WHERE (@d='' OR c.direction=@d) AND (@s='' OR c.status=@s)
-                                             AND (@u IS NULL OR (c.status IN ('pending','deposited') AND (c.due_date IS NULL OR c.due_date<=@u)))",
-                        ("@d", direction), ("@s", status), ("@u", until))
-                };
-                var open = result.Cheques.Where(c => (c.Status == "pending" || c.Status == "deposited") && !c.BillCancelled).ToList();
-                result.ReceivedCents = open.Where(c => c.Direction == "received").Sum(c => c.AmountCents);
-                result.GivenCents = open.Where(c => c.Direction == "given").Sum(c => c.AmountCents);
+                    if (show > 0)
+                    {
+                        long place = conn.Long("SELECT COALESCE((SELECT n FROM (SELECT c.id AS id, ROW_NUMBER() OVER (ORDER BY " + Order +
+                                               ") AS n FROM cheques c " + Where + ") WHERE id=@show), 0)", p);
+                        if (place > 0) p[4] = ("@offset", offset = checked((int)((place - 1) / limit * limit)));
+                    }
+                    result.Offset = offset;
+                    result.Open = checked((int)conn.Long("SELECT COUNT(*) FROM cheques c " + Where + " AND c.status IN ('pending','deposited')", p));
+                    result.Cheques = Load(conn, Where, limit == 0 ? "" : " LIMIT @limit OFFSET @offset", p);
+                    result.Total = limit == 0 ? result.Cheques.Count : checked((int)conn.Long("SELECT COUNT(*) FROM cheques c " + Where, p));
+                    // the money still open, over every cheque that passes the filters; one of a cancelled bill is not open
+                    foreach (var sum in conn.Rows(@"SELECT c.direction, SUM(c.amount_cents) FROM cheques c " + Where + @"
+                                 AND c.status IN ('pending','deposited') AND NOT (c.source_type='bill_payment' AND EXISTS(
+                                     SELECT 1 FROM bill_payments x JOIN bills b ON b.id=x.bill_id JOIN slips s ON s.id=b.slip_id
+                                     WHERE x.id=c.source_id AND b.status='cancelled'))
+                             GROUP BY c.direction", r => new { Direction = r.Str(0), Cents = r.Num(1) }, p))
+                        if (sum.Direction == "received") result.ReceivedCents = sum.Cents;
+                        else result.GivenCents = sum.Cents;
+                }
                 return result;
             }
         }
@@ -79,7 +109,7 @@ namespace Madara.Service.Handlers
             return columns.All(c => there.Contains(c, StringComparer.OrdinalIgnoreCase));
         }
 
-        private static List<ChequeDto> Load(SQLiteConnection conn, string where, params (string, object)[] args)
+        private static List<ChequeDto> Load(SQLiteConnection conn, string where, string page, params (string, object)[] args)
         {
             // customer names are encrypted and their tables belong to another package
             bool customers = Has(conn, "customers", "id", "name_enc");
@@ -92,7 +122,7 @@ namespace Madara.Service.Handlers
                                           (SELECT reason FROM reversals v WHERE v.kind=CASE c.source_type WHEN 'manual' THEN 'cheque' ELSE c.source_type END
                                              AND v.source_id=CASE c.source_type WHEN 'manual' THEN c.id ELSE c.source_id END)
                                    FROM cheques c LEFT JOIN users u ON u.id=COALESCE(c.closed_by, c.deposited_by) " + where +
-                                 " ORDER BY c.due_date IS NULL, c.due_date, c.id",
+                                 " ORDER BY " + Order + page,
                 r => new
                 {
                     Source = r.IsDBNull(3) ? 0 : r.Int(3), Party = r.IsDBNull(12) ? null : (byte[])r.GetValue(12), Reversed = r.Str(13),

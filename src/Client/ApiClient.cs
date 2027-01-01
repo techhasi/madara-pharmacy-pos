@@ -129,7 +129,10 @@ namespace Madara.Client
             }
             if (method != HttpMethod.Get && (path == "bills" || path.StartsWith("bills/") || path.StartsWith("shifts/")))
                 ShiftChanged?.Invoke();
-            return string.IsNullOrEmpty(text) ? default : JsonConvert.DeserializeObject<T>(text, settings);
+            if (string.IsNullOrEmpty(text)) return default;
+            // a reply of thousands of rows is read on another thread, so the screen keeps answering meanwhile
+            return text.Length < 100_000 ? JsonConvert.DeserializeObject<T>(text, settings)
+                : await Task.Run(() => JsonConvert.DeserializeObject<T>(text, settings));
         }
 
         public async Task<bool> Ping()

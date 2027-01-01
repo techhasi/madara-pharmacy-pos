@@ -21,13 +21,20 @@ namespace Madara.Service.Handlers
             // one read transaction, so sales, returns and expenses are of the same moment
             using (conn.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
             {
-                var sold = Profit.Sold(conn, "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id WHERE " +
-                                             SalesReportHandler.Filtered + " AND b.status<>'cancelled'", p);
+                // Only totals are shown, so no line has to be read here (QP-13): the shares of a bill's discount add up
+                // to the discount, whichever lines they fall on. Grouped in paid_at order, as the index gives the bills.
+                var sold = conn.Rows($@"SELECT COALESCE(SUM(gross - discount),0), COALESCE(SUM(cost),0) FROM (
+                                            SELECT SUM(l.line_total_cents) AS gross, b.gross_cents-b.net_cents AS discount,
+                                                   SUM(COALESCE(l.cost_cents, l.qty*t.cost_cents)) AS cost
+                                            FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id CROSS JOIN batches t ON t.id=l.batch_id
+                                            WHERE {SalesReportHandler.Filtered} AND b.status<>'cancelled'
+                                            GROUP BY b.paid_at, b.id)",
+                    r => new { Net = r.Num(0), Cost = r.Num(1) }, p)[0];
                 var back = Profit.Returned(conn, p);
-                report.TotalSalesCents = sold.Sum(l => l.Net);
+                report.TotalSalesCents = sold.Net;
                 report.ReturnsCents = back.Sum(r => r.Refund);
                 report.NetSalesCents = report.TotalSalesCents - report.ReturnsCents;
-                report.CostCents = sold.Sum(l => l.Cost);
+                report.CostCents = sold.Cost;
                 report.ReturnedCostCents = back.Sum(r => r.Cost);
                 report.GrossProfitCents = report.NetSalesCents - (report.CostCents - report.ReturnedCostCents);
                 // cash refunds are paid_out rows, so they are not counted a second time here

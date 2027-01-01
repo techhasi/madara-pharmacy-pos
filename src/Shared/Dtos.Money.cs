@@ -65,9 +65,14 @@ namespace Madara.Shared
     public class ChequeListDto
     {
         [JsonProperty("cheques")] public List<ChequeDto> Cheques = new List<ChequeDto>();
-        // open cheques (pending or deposited) among those listed
+        // open cheques (pending or deposited) among all those that pass the filters, not only this page
         [JsonProperty("received_cents")] public long ReceivedCents;
         [JsonProperty("given_cents")] public long GivenCents;
+        /// <summary>How many pass the filters; <see cref="Cheques"/> holds one page of them when a limit was asked for.</summary>
+        [JsonProperty("total")] public int Total;
+        [JsonProperty("offset")] public int Offset;
+        /// <summary>Pending or deposited among all that pass the filters; they come first in the list.</summary>
+        [JsonProperty("open")] public int Open;
     }
 
     /// <summary>A received cheque entered by hand.</summary>

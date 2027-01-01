@@ -20,6 +20,7 @@ namespace Madara.Service.Handlers
         {
             public long Qty, Net, Cost, Returned;
             public int Bills;
+            public long LastBill;
             public readonly Dictionary<string, (long Qty, long Net)> Buckets = new Dictionary<string, (long, long)>();
         }
 
@@ -78,7 +79,7 @@ namespace Madara.Service.Handlers
                 // listed sales figures are those of the medicines the filters pick; none sold when asking for the unsold
                 // by id, as found above: a text filter asked again for every line took seconds. "+" leaves the lines read by bill.
                 string picked = where.Count == 1 ? "" : " AND +l.item_id IN (" + string.Join(",", ids) + ")";
-                var (bills, plainBills) = Sales(conn, p, group, ids, sold, format == "pivot", moving == "not_selling" ? null : picked, daily);
+                var (lines, plainBills) = Sales(conn, p, group, ids, sold, format == "pivot", moving == "not_selling" ? null : picked, daily);
 
                 var rows = new List<MedicineRow>();
                 foreach (var f in found)
@@ -151,7 +152,11 @@ namespace Madara.Service.Handlers
                 t.CostCents = rows.Sum(r => r.CostCents);
                 t.ProfitCents = t.NetCents - t.CostCents;
                 t.MarginBps = Profit.Margin(t.NetCents, t.ProfitCents);
-                t.Bills = bills.Where(b => listed.Contains(b.Item)).Select(b => b.Bill).Distinct().Count() + plainBills;
+                // the lines of a bill come together, so its bill is counted when it differs from the one before
+                long last = 0;
+                foreach (var line in lines)
+                    if (line.Bill != last && listed.Contains(line.Item)) { t.Bills++; last = line.Bill; }
+                t.Bills += plainBills;
                 var series = starts.ToDictionary(s => s, s => new MedicineBucket { Start = s });
                 foreach (var pair in sold.Where(x => listed.Contains(x.Key)))
                     foreach (var bucket in pair.Value.Buckets)
@@ -173,10 +178,10 @@ namespace Madara.Service.Handlers
         /// <summary>
         /// Adds up sales and returns per medicine. Bills without a discount are added up by the database (QP-9): their
         /// net is the line total. Discounted ones are read line by line, as the discount is shared in whole cents.
-        /// Gives back which discounted bills held which medicine, and the number of other bills among the picked
+        /// Gives back the lines of the discounted bills, and the number of other bills among the picked
         /// medicines, whose daily figures go into <paramref name="daily"/> (not for the pivot, which has them per medicine).
         /// </summary>
-        private static (HashSet<(long Bill, int Item)>, int) Sales(SQLiteConnection conn, (string, object)[] p, string group,
+        private static (List<Profit.Line>, int) Sales(SQLiteConnection conn, (string, object)[] p, string group,
                                                             HashSet<int> ids, Dictionary<int, Sold> sold,
                                                                   bool perDay, string picked, List<(string Day, long Qty, long Net)> daily)
         {
@@ -186,7 +191,6 @@ namespace Madara.Service.Handlers
                 return s;
             }
 
-            var bills = new HashSet<(long, int)>();
             var bucketOf = new Dictionary<string, string>();
             string Bucket(string day)
             {
@@ -201,10 +205,13 @@ namespace Madara.Service.Handlers
                 s.Buckets[start] = (b.Qty + qty, b.Net + net);
             }
 
-            // CROSS JOIN keeps the date range on the outside, so only the lines of those bills are read. Every line of
-            // a bill is read, listed or not, because the bill discount is shared over all of them.
-            var lines = Profit.Sold(conn, "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id " +
-                                          "WHERE b.status<>'cancelled' AND " + SalesReportHandler.Filtered + " AND b.gross_cents<>b.net_cents", p);
+            // The bills of the range are picked once, for all the queries below (QP-9). Every line of a bill is read,
+            // listed or not, because the bill discount is shared over all of them.
+            conn.Exec("DROP TABLE IF EXISTS temp.med_bills");        // pooled connections keep temporary tables
+            conn.Exec($@"CREATE TEMP TABLE med_bills AS
+                         SELECT b.id, date(b.paid_at,'localtime') AS day, b.cashier_id, b.gross_cents, b.net_cents
+                         FROM bills b WHERE b.status<>'cancelled' AND {SalesReportHandler.Filtered}", p);
+            var lines = Profit.Sold(conn, "temp.med_bills", p, "s.gross_cents<>s.net_cents");
             foreach (var line in lines)
             {
                 if (!ids.Contains(line.Item)) continue;
@@ -212,14 +219,14 @@ namespace Madara.Service.Handlers
                 s.Qty += line.Qty;
                 s.Net += line.Net;
                 s.Cost += line.Cost;
-                if (bills.Add((line.Bill, line.Item))) s.Bills++;
+                if (s.LastBill != line.Bill) { s.Bills++; s.LastBill = line.Bill; }
                 Count(s, line.Day, line.Qty, line.Net);
             }
 
-            const string Plain = "FROM bills b CROSS JOIN bill_lines l ON l.bill_id=b.id JOIN batches t ON t.id=l.batch_id " +
-                                 "WHERE b.status<>'cancelled' AND b.gross_cents=b.net_cents AND " + SalesReportHandler.Filtered;
-            const string Sums = "SUM(l.qty), SUM(l.line_total_cents), SUM(COALESCE(l.cost_cents, l.qty*t.cost_cents)), COUNT(DISTINCT b.id) ";
-            var totals = conn.Rows("SELECT l.item_id, " + (perDay ? "date(b.paid_at,'localtime'), " : "NULL, ") + Sums + Plain +
+            const string Plain = "FROM temp.med_bills s CROSS JOIN bill_lines l ON l.bill_id=s.id CROSS JOIN batches t ON t.id=l.batch_id " +
+                                 "WHERE s.gross_cents=s.net_cents";
+            const string Sums = "SUM(l.qty), SUM(l.line_total_cents), SUM(COALESCE(l.cost_cents, l.qty*t.cost_cents)), COUNT(DISTINCT s.id) ";
+            var totals = conn.Rows("SELECT l.item_id, " + (perDay ? "s.day, " : "NULL, ") + Sums + Plain +
                                    (perDay ? " GROUP BY 1, 2" : " GROUP BY 1"),
                 r => (Item: r.Int(0), Day: r.Str(1), Qty: r.Num(2), Net: r.Num(3), Cost: r.Num(4), Bills: r.Int(5)), p);
             foreach (var x in totals)
@@ -235,7 +242,7 @@ namespace Madara.Service.Handlers
             int plainBills = 0;
             if (picked != null)
             {
-                var days = conn.Rows("SELECT date(b.paid_at,'localtime'), SUM(l.qty), SUM(l.line_total_cents), COUNT(DISTINCT b.id) " +
+                var days = conn.Rows("SELECT s.day, SUM(l.qty), SUM(l.line_total_cents), COUNT(DISTINCT s.id) " +
                                      Plain + picked + " GROUP BY 1",
                     r => (Day: r.Str(0), Qty: r.Num(1), Net: r.Num(2), Bills: r.Int(3)), p);
                 plainBills = days.Sum(d => d.Bills);
@@ -251,7 +258,8 @@ namespace Madara.Service.Handlers
                 s.Cost -= back.Cost;
                 Count(s, back.Day, 0, -back.Refund);
             }
-            return (bills, plainBills);
+            conn.Exec("DROP TABLE temp.med_bills");
+            return (lines, plainBills);
         }
 
         // ── GET /api/v1/reports/medicines/filters ────────────────────────────

@@ -66,8 +66,7 @@ namespace Madara.Service.Handlers
                 t.ReturnsCents = returns.Values.Sum();
                 t.AverageCents = Average(t.NetCents, t.Bills);
 
-                var sold = Profit.Sold(conn, "FROM temp.sold s CROSS JOIN bills b ON b.id=s.id CROSS JOIN bill_lines l ON l.bill_id=b.id " +
-                                             "JOIN batches t ON t.id=l.batch_id WHERE s.status<>'cancelled'", p);
+                var sold = Profit.Sold(conn, "temp.sold", p, "s.status<>'cancelled'");
                 var back = Profit.Returned(conn, p);
                 t.Profit = Profit.Figures(sold, back);
 
@@ -87,7 +86,13 @@ namespace Madara.Service.Handlers
                     bucket.NetCents += s.Net;
                     bucket.Bills += s.Bills;
                 }
-                string BucketOf(string day) => BucketStart(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), group);
+                var bucketOf = new Dictionary<string, string>();     // a year has few days and very many lines
+                string BucketOf(string day)
+                {
+                    if (!bucketOf.TryGetValue(day, out var start))
+                        bucketOf.Add(day, start = BucketStart(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture), group));
+                    return start;
+                }
                 var soldIn = sold.ToLookup(l => BucketOf(l.Day));
                 var backIn = back.ToLookup(r => BucketOf(r.Day));
                 foreach (var bucket in report.Series) bucket.Profit = Profit.Figures(soldIn[bucket.Start], backIn[bucket.Start]);
@@ -120,16 +125,16 @@ namespace Madara.Service.Handlers
                     report.Cards = ShiftHandler.CardTotals(conn, "temp.sold s CROSS JOIN bill_payments p ON p.bill_id=s.id WHERE 1", p);
 
                 // cancelled bills are left out, as in the dashboard's top sellers (OQ-31)
-                var itemNames = conn.Rows("SELECT DISTINCT i.id, i.name FROM temp.sold s CROSS JOIN bill_lines l ON l.bill_id=s.id JOIN items i ON i.id=l.item_id",
-                    r => (Id: r.Int(0), Name: r.Str(1))).ToDictionary(x => x.Id, x => x.Name);
+                // every item's name: picking out those sold meant reading every line of the range again (QP-13)
+                var itemNames = conn.Rows("SELECT id, name FROM items", r => (Id: r.Int(0), Name: r.Str(1))).ToDictionary(x => x.Id, x => x.Name);
                 var returnedItems = back.ToLookup(r => r.Item);
                 var items = sold.GroupBy(l => l.Item).Select(g => new ReportItem
                 {
                     ItemId = g.Key, Name = itemNames[g.Key], Qty = g.Sum(l => l.Qty), SalesCents = g.Sum(l => l.Gross),
                     Profit = Profit.Figures(g, returnedItems[g.Key])
                 }).ToList();
-                report.TopItems = items.OrderByDescending(i => i.Profit.SalesCents).ThenByDescending(i => i.Qty).ThenBy(i => i.Name, StringComparer.Ordinal).Take(TopCount).ToList();
-                report.TopProfitItems = items.OrderByDescending(i => i.Profit.ProfitCents).ThenByDescending(i => i.Profit.SalesCents).ThenBy(i => i.Name, StringComparer.Ordinal).Take(TopCount).ToList();
+                report.TopItems = items.OrderByDescending(i => i.Profit.SalesCents).ThenByDescending(i => i.Qty).ThenBy(i => i.Name, StringComparer.Ordinal).ThenBy(i => i.ItemId).Take(TopCount).ToList();
+                report.TopProfitItems = items.OrderByDescending(i => i.Profit.ProfitCents).ThenByDescending(i => i.Profit.SalesCents).ThenBy(i => i.Name, StringComparer.Ordinal).ThenBy(i => i.ItemId).Take(TopCount).ToList();
                 conn.Exec("DROP TABLE temp.sold");
             }
             return report;

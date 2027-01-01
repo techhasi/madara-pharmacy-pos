@@ -247,10 +247,14 @@ namespace Madara.Client
 
         public static ListViewItem Add(this ListView list, object tag, params object[] cells)
         {
-            var row = new ListViewItem(cells.Select(c => Convert.ToString(c, CultureInfo.InvariantCulture)).ToArray()) { Tag = tag };
+            var row = Item(tag, cells);
             list.Items.Add(row);
             return row;
         }
+
+        /// <summary>A row not yet in a list: thousands go in far faster together (AddRange) than one by one.</summary>
+        public static ListViewItem Item(object tag, params object[] cells)
+            => new ListViewItem(cells.Select(c => Convert.ToString(c, CultureInfo.InvariantCulture)).ToArray()) { Tag = tag };
 
         public static T Selected<T>(this ListView list) where T : class
             => list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag as T;

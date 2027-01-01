@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Forms;
@@ -15,6 +17,7 @@ namespace Madara.Client.Views
         {
             public int Name, Minimum;
             public string[] HideFirst;
+            public Func<ListViewItem, string> Tip;      // of a long list: asked for the row under the pointer only
         }
 
         private static readonly ConditionalWeakTable<ListView, Rule> Rules = new ConditionalWeakTable<ListView, Rule>();
@@ -27,6 +30,7 @@ namespace Madara.Client.Views
         {
             Rules.Remove(list);
             Rules.Add(list, new Rule { Name = name, Minimum = minimum, HideFirst = hideFirst });
+            list.MouseMove += ShowTip;
             list.ShowItemToolTips = true;      // set once: changing it later makes Windows rebuild the list
             Theme.OnResize(list, () => Fit(list));
         }
@@ -39,8 +43,7 @@ namespace Madara.Client.Views
             var columns = list.Columns.Cast<ColumnHeader>().ToArray();
             var rows = list.Items.Cast<ListViewItem>().ToArray();
             int sort = list.HeaderStyle == ColumnHeaderStyle.Clickable ? 10 : 0;
-            var need = columns.Select((c, i) => rows
-                .Select(r => i < r.SubItems.Count ? TextRenderer.MeasureText(r.SubItems[i].Text, Theme.Body).Width : 0)
+            var need = columns.Select((c, i) => new[] { Widest(rows.Select(r => i < r.SubItems.Count ? r.SubItems[i].Text : "")) }
                 .Concat(new[] { TextRenderer.MeasureText(c.Text.ToUpperInvariant(), Theme.Small).Width + sort })
                 .Max() + 18).ToArray();
             int wanted = Math.Max(rule.Minimum, need[rule.Name]);
@@ -66,9 +69,56 @@ namespace Madara.Client.Views
 
             // whatever is hidden or cut can still be read by resting the pointer on the row
             bool hidden = shown.Contains(false), cut = need[rule.Name] > widths[rule.Name];
-            foreach (var row in rows)
-                row.ToolTipText = !hidden && !cut ? "" : string.Join("\n", columns.Where((c, i) => i < row.SubItems.Count && row.SubItems[i].Text != "")
-                    .Select(c => c.Text + ": " + row.SubItems[c.Index].Text));
+            string Tip(ListViewItem row) => !hidden && !cut ? "" : string.Join("\n", columns.Where((c, i) => i < row.SubItems.Count && row.SubItems[i].Text != "")
+                .Select(c => c.Text + ": " + row.SubItems[c.Index].Text));
+            // setting thousands of tooltips took a third of a second, so in a long list each is set as the pointer reaches it
+            rule.Tip = rows.Length > LongList ? Tip : (Func<ListViewItem, string>)null;
+            if (rule.Tip == null)
+                foreach (var row in rows) Set(row, Tip(row));
+        }
+
+        private const int LongList = 500;
+
+        private static void Set(ListViewItem row, string tip)
+        {
+            if (row.ToolTipText != tip) row.ToolTipText = tip;
+        }
+
+        private static void ShowTip(object sender, MouseEventArgs e)
+        {
+            var list = (ListView)sender;
+            if (!Rules.TryGetValue(list, out var rule) || rule.Tip == null) return;
+            var row = list.HitTest(e.Location).Item;
+            if (row != null) Set(row, rule.Tip(row));
+        }
+
+        private static readonly Dictionary<char, int> CharWidths = new Dictionary<char, int>();
+
+        /// <summary>
+        /// The width of the widest of these cells. Measuring each of some 90,000 took seconds (QP-11), so in a long
+        /// list only the hundred whose characters add up to the widest sums are measured.
+        /// </summary>
+        private static int Widest(IEnumerable<string> cells)
+        {
+            var texts = new HashSet<string>(cells);
+            IEnumerable<string> measured = texts;
+            if (texts.Count > LongList)
+            {
+                int Sum(string text)
+                {
+                    int sum = 0;
+                    foreach (var ch in text)
+                    {
+                        if (!CharWidths.TryGetValue(ch, out var w))
+                            CharWidths[ch] = w = TextRenderer.MeasureText(new string(ch, 10), Theme.Body, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+                        sum += w;
+                    }
+                    return sum;
+                }
+                var sums = texts.Select(t => (Text: t, Sum: Sum(t))).ToList();
+                measured = sums.OrderByDescending(x => x.Sum).Take(100).Select(x => x.Text);
+            }
+            return measured.Select(t => TextRenderer.MeasureText(t, Theme.Body).Width).DefaultIfEmpty(0).Max();
         }
     }
 }
