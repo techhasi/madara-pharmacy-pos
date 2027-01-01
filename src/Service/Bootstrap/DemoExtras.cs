@@ -283,7 +283,7 @@ namespace Madara.Service
                 long Received(string party, string number, int dueDays, long cents)
                     => (long)Post("cheques", new { party, cheque_no = number, bank = "Commercial Bank", due_date = Date(dueDays), amount_cents = cents })["id"];
                 void Status(long cheque, string status, long? account = null)
-                    => Post($"cheques/{cheque}/status", new { status, date = Date(0), account_id = account });
+                    => Post($"cheques/{cheque}/status", new { status, date = Date(0), account_id = account, note = status == "bounced" ? "no funds" : null });
                 Received("Wasana Stores (demo)", "700201", 5, 1_875_000);                    // pending
                 Status(Received("Perera Clinic (demo)", "700202", 0, 2_450_000), "deposited", boc);
                 long bounced = Received("Lucky Traders (demo)", "700203", -3, 960_000);

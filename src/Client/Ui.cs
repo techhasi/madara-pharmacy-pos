@@ -26,8 +26,61 @@ namespace Madara.Client
     {
         public static Action<string> Info = m => MessageBox.Show(m, "Madara POS", MessageBoxButtons.OK, MessageBoxIcon.Information);
         public static Action<string> Error = m => MessageBox.Show(m, "Madara POS", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        public static Func<string, bool> Confirm = m =>
-            MessageBox.Show(m, "Madara POS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        public static Func<string, bool> Confirm = ShowConfirm;
+
+        /// <summary>True while the question or pop-up being shown does something that cannot simply be undone.</summary>
+        internal static bool Destructive { get; private set; }
+
+        /// <summary>
+        /// A Yes/No question before something that cannot simply be undone. No has the focus and is what Enter and Esc
+        /// choose, so neither a stray Enter nor a barcode scanner can confirm it.
+        /// </summary>
+        public static bool ConfirmDestructive(string message) => Marked(() => Confirm(message));
+
+        /// <summary>
+        /// <see cref="Ask"/> for a pop-up whose OK records something that cannot simply be undone. Enter does nothing in it:
+        /// OK has to be clicked, or reached with Tab.
+        /// </summary>
+        public static Dictionary<string, string> AskDestructive(string title, params Field[] fields) => Marked(() => Ask(title, fields));
+
+        private static T Marked<T>(Func<T> show)
+        {
+            bool was = Destructive;
+            Destructive = true;
+            try { return show(); }
+            finally { Destructive = was; }
+        }
+
+        internal static bool ShowConfirm(string message)
+            => Destructive ? ShowCautious(message)
+                : MessageBox.Show(message, "Madara POS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+        /// <summary>Not a MessageBox: that one takes a typed "y" for Yes, and a scanned code can hold one.</summary>
+        private static bool ShowCautious(string message)
+        {
+            using (var form = new Form
+            {
+                Text = "Madara POS", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false, MinimizeBox = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Theme.Card, ForeColor = Theme.Ink, Font = Theme.Body
+            })
+            {
+                var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(20) };
+                table.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(420, 0), UseMnemonic = false, Margin = new Padding(3, 3, 3, 14) });
+                var yes = new FlatButton { Text = "Yes", DialogResult = DialogResult.Yes, Width = 120 };
+                var no = new FlatButton { Text = "No", DialogResult = DialogResult.No, Kind = ButtonKind.Primary, Width = 120, Key = "Enter" };
+                var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
+                buttons.Controls.Add(no);
+                buttons.Controls.Add(yes);
+                table.Controls.Add(buttons);
+                form.Controls.Add(table);
+                form.AcceptButton = no;
+                form.CancelButton = no;
+                form.Shown += (s, e) => no.Focus();
+                form.ActiveControl = no;
+                return form.ShowDialog() == DialogResult.Yes;
+            }
+        }
 
         /// <summary>One record laid out to be read. True when its Print button was chosen.</summary>
         public static Func<Views.DetailSheet, bool> Details = Views.DetailsDialog.ShowSheet;
@@ -83,6 +136,8 @@ namespace Madara.Client
                         var combo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
                         combo.Items.AddRange(f.Options);
                         combo.SelectedItem = f.Value;
+                        // long medicine or supplier names are read whole in the open list
+                        combo.DropDownWidth = Math.Min(700, f.Options.Select(o => TextRenderer.MeasureText(o, Theme.Body).Width + 24).Concat(new[] { 280 }).Max());
                         input = combo;
                     }
                     else input = new TextBox { Text = f.Value, Width = 280, UseSystemPasswordChar = f.Secret };
@@ -91,7 +146,7 @@ namespace Madara.Client
                     inputs[f.Name] = input;
                 }
 
-                var ok = new FlatButton { Text = "OK", DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 120, Key = "Enter" };
+                var ok = new FlatButton { Text = "OK", DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 120, Key = Destructive ? null : "Enter" };
                 var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 120, Key = "Esc" };
                 var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
                 buttons.Controls.Add(cancel);
@@ -99,7 +154,7 @@ namespace Madara.Client
                 table.Controls.Add(buttons);
                 table.SetColumnSpan(buttons, 2);
                 form.Controls.Add(table);
-                form.AcceptButton = ok;
+                form.AcceptButton = Destructive ? null : ok;
                 form.CancelButton = cancel;
 
                 if (form.ShowDialog() != DialogResult.OK) return null;
@@ -199,6 +254,42 @@ namespace Madara.Client
 
         public static T Selected<T>(this ListView list) where T : class
             => list.SelectedItems.Count == 0 ? null : list.SelectedItems[0].Tag as T;
+    }
+
+    public static class Tabbing
+    {
+        private static bool Holds(Control c)
+        {
+            if (c is ButtonBase || c is TextBoxBase || c is ComboBox || c is ListControl || c is ListView || c is DateTimePicker
+                || c is NumericUpDown || c is DataGridView || c is LinkLabel) return true;
+            if (c.Controls.Count > 0) return c.Controls.Cast<Control>().Any(Holds);
+            return !(c is Label || c is PictureBox || c is Panel);
+        }
+
+        /// <summary>
+        /// Tab goes across each row and then down, as the screen is read. Without this it follows the order the
+        /// controls were added in, which docked layouts need to be bottom first.
+        /// </summary>
+        public static void ByPosition(Control root)
+        {
+            // captions and pictures take no part: a caption over one box must not set where its row begins, or a button
+            // standing two rows high beside it would be reached before the boxes to its left
+            var left = root.Controls.Cast<Control>().Where(Holds).OrderBy(c => c.Top).ThenBy(c => c.Left).ToList();
+            int index = 0;
+            while (left.Count > 0)
+            {
+                var first = left[0];
+                // a row is what stands beside the highest control: more than half of the lower one's height alongside it
+                var row = left.Where(c => c.Top < first.Bottom - Math.Min(c.Height, first.Height) / 2).OrderBy(c => c.Left).ToList();
+                if (!row.Contains(first)) row.Insert(0, first);
+                foreach (var c in row)
+                {
+                    c.TabIndex = index++;
+                    left.Remove(c);
+                    if (!(c is ComboBox || c is ListView || c is NumericUpDown || c is DataGridView)) ByPosition(c);
+                }
+            }
+        }
     }
 
     public static class Fmt

@@ -102,7 +102,7 @@ namespace Madara.Tests
         {
             var x = T.Stock(qty: 5);
             Receive(x.Item, "BON", TestService.Date(200), 10, 3);
-            T.Sql("DROP TRIGGER trg_batches_free_qty");
+            DropFreeTriggers();
             T.Sql("ALTER TABLE batches DROP COLUMN free_qty");
             T.Sql("DROP TABLE free_receipts");
             T.Sql("PRAGMA user_version = 15");
@@ -133,7 +133,7 @@ namespace Madara.Tests
 
             Assert.Equal((14, 4, 2000L), ((int)Batch(batch, x.Item)["remaining_qty"], (int)Batch(batch, x.Item)["free_qty"],
                                           (long)Batch(batch, x.Item)["cost_cents"]));
-            Assert.Equal(2000 + 14 * 2000L, (long)Owner().Get("reports/stock").Body["cost_cents"]);
+            Assert.Equal(2000 + 10 * 2000L, (long)Owner().Get("reports/stock").Body["cost_cents"]);
             Sell(T.Till("C1"), (x.Item, (int)batch), 2);
             var profit = Owner().Get("reports/sales").Body["totals"]["profit"];
             Assert.Equal((5000L, 4000L), ((long)profit["sales_cents"], (long)profit["cost_cents"]));
@@ -153,7 +153,7 @@ namespace Madara.Tests
         }
 
         [Fact]
-        public void Sold_free_units_do_not_come_back_with_a_return_or_a_count()
+        public void A_returned_free_unit_is_free_again_and_a_count_restores_only_what_a_count_took()
         {
             var x = T.Stock(qty: 1);
             Receive(x.Item, "BON", TestService.Date(200), 3, 2);
@@ -164,12 +164,12 @@ namespace Madara.Tests
             var bill = Sell(till, (x.Item, batch), 5);
             Assert.Equal(0, Free());
             Return(till, bill, (x.Item, batch));
-            Assert.Equal(0, Free());
+            Assert.Equal(1, Free());
 
             var owner = Owner();
             void Adjust(object line) => owner.Ok("stock-adjustments", new { lines = new[] { line } });
             Receive(x.Item, "BON", TestService.Date(200), 0, 2, cost: 0);
-            Assert.Equal(2, Free());                                  // 1 returned and 2 new
+            Assert.Equal(3, Free());                                  // 1 returned and 2 new
             Adjust(new { batch_id = batch, qty_change = -2, reason = "expired" });
             Assert.Equal(1, Free());
             Adjust(new { batch_id = batch, counted_qty = 6, reason = "counted" });
@@ -185,13 +185,20 @@ namespace Madara.Tests
             owner.Ok($"stock-counts/{count}/post", new { revision = (string)owner.Get($"stock-counts/{count}?review=true").Body["revision"] });
             Assert.Equal(0, Free());
             Adjust(new { batch_id = batch, counted_qty = 4, reason = "counted" });
-            Assert.Equal(0, Free());
+            Assert.Equal(1, Free());                                  // the one the count of 0 took off
+        }
+
+        /// <summary>Every trigger that reads free_qty, so the column can be dropped; the upgrade puts them back.</summary>
+        private void DropFreeTriggers()
+        {
+            foreach (var name in new[] { "batches_free_qty", "bill_lines_cost", "credit_note_lines_cost" })
+                T.Sql("DROP TRIGGER trg_" + name);
         }
 
         /// <summary>Takes the database back to before free units were recorded, and upgrades it again.</summary>
         private void UpgradeAgain()
         {
-            T.Sql("DROP TRIGGER trg_batches_free_qty");
+            DropFreeTriggers();
             T.Sql("ALTER TABLE batches DROP COLUMN free_qty");
             T.Sql("PRAGMA user_version = 15");
             T.Restart();
@@ -226,6 +233,144 @@ namespace Madara.Tests
             T.Sql("UPDATE batches SET remaining_qty=20 WHERE batch_no='ODD'");       // changed with no record
             UpgradeAgain();
             Assert.Equal(0, T.Count("SELECT free_qty FROM batches WHERE batch_no='ODD'"));
+        }
+
+        private long StockCost() => (long)Owner().Get("reports/stock").Body["cost_cents"];
+
+        private (long Sales, long Cost, long Profit) Figures()
+        {
+            var p = Owner().Get("reports/sales").Body["totals"]["profit"];
+            return ((long)p["sales_cents"], (long)p["cost_cents"], (long)p["profit_cents"]);
+        }
+
+        [Fact]
+        public void Free_units_of_a_mixed_batch_are_worth_nothing_at_every_step()
+        {
+            var x = T.Stock(qty: 1);                                    // 1 unit at its own cost
+            long other = StockCost();
+            Receive(x.Item, "MIX", TestService.Date(200), 10, 2);       // 10 paid at 2000 and 2 bonus
+            int batch = (int)T.Count("SELECT id FROM batches WHERE batch_no='MIX'");
+            Assert.Equal(other + 20000, StockCost());
+
+            var till = T.Till("C1");
+            Sell(till, (x.Item, batch), 9);
+            Assert.Equal((22500L, 18000L, 4500L), Figures());
+            Assert.Equal(other + 2000, StockCost());
+
+            var bill = Sell(till, (x.Item, batch), 3);                  // the last paid unit and both free ones
+            Assert.Equal((30000L, 20000L, 10000L), Figures());
+            Assert.Equal(other, StockCost());
+            Assert.Equal(2, T.Count($"SELECT SUM(free_qty) FROM bill_lines WHERE batch_id={batch}"));
+            // the medicines report agrees with the profit figures while free units are out (OQ-221)
+            Assert.Equal(20000L, (long)Owner().Get("reports/medicines").Body["totals"]["cost_cents"]);
+
+            Return(till, bill, (x.Item, batch));                        // a free unit comes back first, at no cost
+            Assert.Equal((27500L, 20000L, 7500L), Figures());
+            Assert.Equal(other, StockCost());
+            Assert.Equal(1, T.Count($"SELECT free_qty FROM batches WHERE id={batch}"));
+            Return(till, bill, (x.Item, batch));
+            Return(till, bill, (x.Item, batch));                        // then the paid one, with its cost
+            Assert.Equal((22500L, 18000L, 4500L), Figures());
+            Assert.Equal(other + 2000, StockCost());
+            var medicine = Owner().Get("reports/medicines").Body["totals"];
+            Assert.Equal(18000L, (long)medicine["cost_cents"]);
+        }
+
+        [Fact]
+        public void A_replacement_only_batch_is_all_profit_and_worth_nothing_damaged_or_written_off()
+        {
+            var x = T.Stock(qty: 1);
+            long other = StockCost();
+            long batch = (long)Owner().Ok("free-stock", Replacement(x.Item, null))["batch_id"];
+            Assert.Equal(other, StockCost());
+            Sell(T.Till("C1"), (x.Item, (int)batch), 1);
+            Assert.Equal((2500L, 0L, 2500L), Figures());
+
+            // paid units arrive: the free ones are still worth nothing, and the earlier sale keeps its cost of nothing
+            Receive(x.Item, "REP1", TestService.Date(300), 2, 0);
+            Assert.Equal((2500L, 0L, 2500L), Figures());
+            Assert.Equal(other + 4000, StockCost());
+
+            // 3 set aside: the 2 paid ones first, then 1 free
+            Owner().Ok("stock-adjustments", new { lines = new[] { new { batch_id = batch, qty_change = -3, reason = "damaged" } } });
+            var report = Owner().Get("reports/stock").Body;
+            Assert.Equal((other, 4000L), ((long)report["cost_cents"], (long)report["damaged_cost_cents"]));
+            Assert.Equal(-4000, T.Count("SELECT value_cents FROM stock_adjustments"));
+            Owner().Ok("stock-adjustments", new { lines = new[] { new { batch_id = batch, qty_change = -2, reason = "expired" } } });
+            Assert.Equal(0, T.Count("SELECT value_cents FROM stock_adjustments ORDER BY id DESC LIMIT 1"));
+        }
+
+        [Fact]
+        public void A_supplier_return_credits_only_the_paid_units()
+        {
+            var x = T.Stock(qty: 1);
+            Receive(x.Item, "BON", TestService.Date(200), 3, 2);
+            int batch = (int)T.Count("SELECT id FROM batches WHERE batch_no='BON'");
+            var note = Owner().Ok("supplier-returns", new { supplier_id = Supplier(), reason = "damaged", lines = new[] { new { batch_id = batch, qty = 4 } } });
+            Assert.Equal((6000L, 1), ((long)note["total_cents"], (int)note["lines"][0]["free_qty"]));
+            var rest = Owner().Ok("supplier-returns", new { supplier_id = Supplier(), reason = "damaged", lines = new[] { new { batch_id = batch, qty = 1 } } });
+            Assert.Equal(0L, (long)rest["total_cents"]);
+        }
+
+        [Fact]
+        public void The_upgrade_keeps_the_cost_of_lines_already_saved()
+        {
+            var x = T.Stock(qty: 1);
+            Receive(x.Item, "BON", TestService.Date(200), 3, 2);
+            int batch = (int)T.Count("SELECT id FROM batches WHERE batch_no='BON'");
+            Sell(T.Till("C1"), (x.Item, batch), 5);
+            foreach (var name in new[] { "bill_lines_cost", "credit_note_lines_cost" }) T.Sql("DROP TRIGGER trg_" + name);
+            T.Sql("ALTER TABLE bill_lines DROP COLUMN cost_cents");
+            T.Restart();
+            Assert.Equal(10000, T.Count("SELECT cost_cents FROM bill_lines"));      // as the reports showed it before
+            Assert.Equal(2, T.Count("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('trg_bill_lines_cost','trg_credit_note_lines_cost')"));
+        }
+
+        [Fact]
+        public void A_count_down_and_back_up_keeps_free_units_free()
+        {
+            var x = T.Stock(qty: 1);
+            long batch = (long)Owner().Ok("free-stock", Replacement(x.Item, null))["batch_id"];
+            Receive(x.Item, "REP1", TestService.Date(300), 1, 0);                  // 4 free and 1 paid
+            void Count(int qty) => Owner().Ok("stock-adjustments", new { lines = new[] { new { batch_id = batch, counted_qty = qty, reason = "counted" } } });
+            (long, long) State() => (T.Count($"SELECT remaining_qty FROM batches WHERE id={batch}"), T.Count($"SELECT free_qty FROM batches WHERE id={batch}"));
+
+            Count(4);                                   // the paid one goes first
+            Count(5);
+            Assert.Equal((5L, 4L), State());            // and comes back as paid
+            Count(3);                                   // 1 paid and 1 free
+            Count(5);
+            Assert.Equal((5L, 4L), State());
+            Sell(T.Till("C1"), (x.Item, (int)batch), 1);                            // leaves free units only
+            Count(3);
+            Count(4);
+            Assert.Equal((4L, 4L), State());
+            Assert.Equal(0, T.Count("SELECT value_cents FROM stock_adjustments ORDER BY id DESC LIMIT 1"));
+        }
+
+        [Theory]
+        [InlineData(true, 2, 5)] [InlineData(false, 0, 0)]
+        public void A_cancelled_bill_with_free_units_gives_them_back_only_to_stock(bool toStock, int free, int remaining)
+        {
+            var x = T.Stock(qty: 1);
+            Receive(x.Item, "BON", TestService.Date(200), 3, 2);
+            int batch = (int)T.Count("SELECT id FROM batches WHERE batch_no='BON'");
+            var bill = Sell(T.Till("C1"), (x.Item, batch), 5);
+            Owner().Ok($"bills/{bill["id"]}/cancel", new { reason = "mistake", return_to_stock = toStock });
+
+            Assert.Equal(remaining, T.Count($"SELECT remaining_qty FROM batches WHERE id={batch}"));
+            Assert.Equal(free, T.Count($"SELECT free_qty FROM batches WHERE id={batch}"));
+            Assert.Equal((0L, 0L, 0L), Figures());
+            Assert.Equal((2L, 6000L), (T.Count("SELECT SUM(free_qty) FROM credit_note_lines"), T.Count("SELECT SUM(cost_cents) FROM credit_note_lines")));
+        }
+
+        [Fact]
+        public void An_upgraded_database_refuses_a_negative_damaged_free_figure()
+        {
+            T.Stock(qty: 1);
+            T.Sql("ALTER TABLE batches DROP COLUMN damaged_free_qty");
+            T.Restart();
+            Assert.ThrowsAny<Exception>(() => T.Sql("UPDATE batches SET damaged_free_qty=-1"));
         }
 
         [Fact]

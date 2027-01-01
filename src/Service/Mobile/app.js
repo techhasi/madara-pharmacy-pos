@@ -31,7 +31,8 @@
       if (x.status >= 200 && x.status < 300) { say(''); done(data); return; }
       if (x.status === 401 && token) { signOut(); say('Your session has ended. Log in again.'); return; }
       if (x.status === 0) say(method === 'GET' ? 'Cannot reach the shop computer.' : 'No answer. Check whether it was saved before trying again.');
-      else say(data && data.error ? data.error : 'Something went wrong (' + x.status + ').');
+      else say(data && data.error === 'bad credentials' ? 'Wrong username or PIN.'
+        : data && data.error ? data.error : 'Something went wrong (' + x.status + ').');
       if (failed) failed(data || {});
     }
     x.onload = x.onerror = x.ontimeout = finished;

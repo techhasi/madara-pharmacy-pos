@@ -32,6 +32,45 @@ namespace Madara.Tests
         }
 
         [Fact]
+        public void Every_print_again_is_listed_with_who_and_what()
+        {
+            var x = _t.Stock(qty: 20);
+            var owner = _t.Login("owner");
+            var till = _t.Till("C1");
+            var slip = till.Ok("slips", new { lines = new[] { TestService.Line(x, 1) } });
+            var bill = till.Ok("bills", new { slip_id = (int)slip["id"], payments = TestService.Cash(2500) });
+            int line = (int)owner.Get($"bills/{bill["id"]}").Body["lines"][0]["id"];
+            string quote = (string)owner.Ok("quotations", new { lines = new[] { new { item_id = x.Item, qty = 1 } } })["quote_no"];
+            string po = (string)owner.Ok("purchase-orders", new { supplier_id = 1, lines = new[] { new { item_id = x.Item, qty = 2 } } })["po_no"];
+            string sr = (string)owner.Ok("supplier-returns", new { supplier_id = 1, reason = "damaged", lines = new[] { new { batch_id = x.Batch, qty = 1 } } })["sr_no"];
+            bool Again(object body) => (bool)owner.Ok("print-log", body)["again"];
+
+            Assert.False(Again(new { kind = "label", bill_line_id = line }));
+            Assert.True(Again(new { kind = "label", bill_line_id = line, medicine = "other words" }));
+            Assert.False(Again(new { kind = "label", item_id = x.Item }));
+            Assert.False(Again(new { kind = "label", medicine = "Typed by hand" }));
+            Assert.False(Again(new { kind = "purchase_order", reference = po }));
+            Assert.False(Again(new { kind = "day_summary", reference = "2026-12-31" }));
+            Assert.True(Again(new { kind = "quotation", reference = quote }));
+            Assert.True(Again(new { kind = "supplier_return", reference = sr }));
+
+            Assert.Equal(400, owner.Post("print-log", new { kind = "nothing", reference = "1" }).Status);
+            foreach (var unknown in new object[] { new { kind = "quotation", reference = "QT999999" }, new { kind = "purchase_order", reference = "PO999999" },
+                         new { kind = "supplier_return", reference = "SR999999" }, new { kind = "grn", reference = "999999" },
+                         new { kind = "label", item_id = 999999 }, new { kind = "label", bill_line_id = 999999 } })
+                Assert.Equal(404, owner.Post("print-log", unknown).Status);
+            var cashier = _t.Login("cashier", "C2");
+            foreach (var refused in new object[] { new { kind = "label", item_id = x.Item }, new { kind = "day_summary", reference = "2026-12-31" },
+                         new { kind = "supplier_return", reference = sr }, new { kind = "purchase_order", reference = po } })
+                Assert.Equal(403, cashier.Post("print-log", refused).Status);
+
+            var rows = owner.Get("reports/exceptions?type=reprint").Body["rows"];
+            Assert.Equal(3, rows.Count());
+            Assert.Contains(rows, r => (string)r["reference"] == (string)bill["bill_no"] && ((string)r["details"]).StartsWith("Dosage label for ")
+                                       && ((string)r["details"]).EndsWith(" printed again") && (string)r["user"] != null);
+        }
+
+        [Fact]
         public void Every_kind_is_listed_and_can_be_filtered_by_type_and_user()
         {
             var good = _t.Stock(qty: 30);

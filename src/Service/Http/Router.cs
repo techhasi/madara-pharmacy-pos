@@ -28,7 +28,7 @@ namespace Madara.Service
                 var m = route.Pattern.Match(path);
                 if (route.Method != method || !m.Success) continue;
 
-                var rc = new RequestContext(ctx, m);
+                var rc = new RequestContext(ctx, m) { Logins = _logins };
                 MobileHandler.DemandPhoneAccess(rc.Station, path);
                 bool login = path == "/api/v1/auth/login";
                 var from = ctx.Request.RemoteEndPoint?.Address.ToString() ?? "";
@@ -58,10 +58,17 @@ namespace Madara.Service
         {
             try
             {
+                // anyone can send these, so only so many get a row; what a signed-in user was refused is always written
+                bool write = (status == 403 && rc.Token != null) || RefusalLog.Next(rc.From);
+                if (path.Length > 200) path = path.Substring(0, 200);
                 using (var conn = Db.Open())
-                    Audit.Write(conn, rc.Token?.UserId, "auth_denied", "auth",
-                        after: new { method, path, status },
-                        station: rc.Station ?? rc.Request.RemoteEndPoint?.Address.ToString());
+                {
+                    RefusalLog.Flush(conn);
+                    // the station is what the sender says it is; the address is where the request came from
+                    if (write)
+                        Audit.Write(conn, rc.Token?.UserId, "auth_denied", "auth",
+                            after: new { method, path, status, from = rc.From }, station: rc.Station ?? rc.From);
+                }
             }
             catch (Exception ex) { Logger.Error("audit: " + ex.Message); }
         }
@@ -127,6 +134,7 @@ namespace Madara.Service
         public HttpListenerContext Http;
         public Match               RouteMatch;
         public TokenInfo           Token;    // set after auth check
+        internal LoginLimiter      Logins;   // a PIN given to approve something counts as a sign-in does
 
         public RequestContext(HttpListenerContext http, Match match)
         {
@@ -137,6 +145,8 @@ namespace Madara.Service
         public HttpListenerRequest  Request  => Http.Request;
         public HttpListenerResponse Response => Http.Response;
         public string Station => Request.Headers["X-Station"];
+        /// <summary>The sender's network address.</summary>
+        public string From => Request.RemoteEndPoint?.Address.ToString() ?? "";
 
         /// <summary>
         /// Read from the raw address as UTF-8. Request.QueryString decodes a GET with the PC's ANSI code page,
@@ -178,6 +188,7 @@ namespace Madara.Service
             if (!string.Equals(info.Station, Station, StringComparison.Ordinal))
                 throw new HttpException(401, "token was issued to another station");
             Token = info;
+            if (info.Stale) Response.AddHeader("X-Permissions-Changed", "1");
             if (roles.Length > 0 && !info.HasRole(roles))
                 throw new HttpException(403, "forbidden");
             return info;

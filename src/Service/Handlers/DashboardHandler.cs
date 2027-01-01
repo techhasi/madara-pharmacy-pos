@@ -23,7 +23,7 @@ namespace Madara.Service.Handlers
 
                 // same figures as the daily report: every bill paid that day, returns shown separately
                 var sales = conn.Rows(@"SELECT date(paid_at,'localtime'), COUNT(*), SUM(net_cents) FROM bills
-                                        WHERE date(paid_at,'localtime') >= @from GROUP BY 1",
+                                        WHERE paid_at >= date(@from,'-1 day') AND date(paid_at,'localtime') >= @from GROUP BY 1",
                     r => new { Date = r.Str(0), Count = r.Int(1), Net = r.Num(2) }, ("@from", Day(-6))).ToDictionary(x => x.Date);
                 for (int back = -6; back <= 0; back++)
                 {
@@ -39,14 +39,15 @@ namespace Madara.Service.Handlers
                 d.Methods = conn.Rows(@"
                     SELECT p.method, SUM(p.amount_cents)
                          - CASE WHEN p.method='cash' THEN
-                             COALESCE((SELECT SUM(change_cents) FROM bills WHERE date(paid_at,'localtime')=@d),0) ELSE 0 END
+                             COALESCE((SELECT SUM(change_cents) FROM bills WHERE paid_at >= date(@d,'-1 day') AND paid_at < date(@d,'+2 day')
+                                       AND date(paid_at,'localtime')=@d),0) ELSE 0 END
                     FROM bill_payments p JOIN bills b ON b.id=p.bill_id
-                    WHERE date(b.paid_at,'localtime')=@d GROUP BY p.method ORDER BY 2 DESC",
+                    WHERE b.paid_at >= date(@d,'-1 day') AND b.paid_at < date(@d,'+2 day') AND date(b.paid_at,'localtime')=@d GROUP BY p.method ORDER BY 2 DESC",
                     r => new NamedAmount { Name = r.Str(0), Value = r.Num(1) }, ("@d", today));
 
                 d.TopItems = conn.Rows(@"
                     SELECT i.name, SUM(l.qty) FROM bill_lines l JOIN bills b ON b.id=l.bill_id JOIN items i ON i.id=l.item_id
-                    WHERE b.status<>'cancelled' AND date(b.paid_at,'localtime') >= @from
+                    WHERE b.status<>'cancelled' AND b.paid_at >= date(@from,'-1 day') AND date(b.paid_at,'localtime') >= @from
                     GROUP BY l.item_id ORDER BY 2 DESC, i.name LIMIT 5",
                     r => new NamedAmount { Name = r.Str(0), Value = r.Num(1) }, ("@from", Day(1 - TopDays)));
 
@@ -64,7 +65,7 @@ namespace Madara.Service.Handlers
                     WHERE i.active=1 AND b.remaining_qty>0 AND b.expiry_date <= @soon ORDER BY b.expiry_date, i.name LIMIT {ListSize}",
                     r => new ExpiryAlert { Name = r.Str(0), BatchNo = r.Str(1), ExpiryDate = r.Str(2), Qty = r.Int(3) }, ("@soon", soon));
 
-                d.ToDispense = (int)conn.Long("SELECT COUNT(*) FROM bills WHERE status='paid'");
+                d.ToDispense = (int)conn.Long("SELECT COUNT(*) FROM bills b WHERE b.status='paid' AND NOT " + BillHandler.ReturnedInFull);
                 d.OpenSlips = (int)conn.Long("SELECT COUNT(*) FROM slips WHERE status='open' AND held_name IS NULL AND expires_at > datetime('now')");
                 d.BackupState = Backup.Current?.ReadStatus() is object status
                     ? Newtonsoft.Json.Linq.JObject.FromObject(status).Value<string>("state") : null;

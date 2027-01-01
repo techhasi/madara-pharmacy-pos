@@ -66,7 +66,7 @@ namespace Madara.Client
             if (Is("preparer", "owner")) yield return new SuppliersView(api);
             if (Is("preparer", "pharmacist", "owner")) yield return new ExpiryView(api);
             if (Is("pharmacist", "owner")) yield return new PrescriptionView(api);
-            if (Is("owner")) yield return new ChequesView(api);
+            if (Is("preparer", "owner")) yield return new ChequesView(api);     // a preparer only marks not paid (OQ-151)
             yield return new AttendanceView(api);
             if (Is("owner")) yield return new TargetsView(api);
             if (Is("owner"))
@@ -123,7 +123,7 @@ namespace Madara.Client
             Font = Theme.Body;
             BackColor = Theme.Page;
             AutoScaleMode = AutoScaleMode.None;       // laid out in pixels, with pixel fonts (Theme.Px)
-            ClientSize = new Size(1180, 660);
+            ClientSize = new Size(1180, 680);     // room under the bar and heading for a whole screen (540) without scroll bars
             MinimumSize = new Size(1000, 560);        // fits 1366x768 even where Windows scales it by 125%
             StartPosition = FormStartPosition.CenterScreen;
 
@@ -176,6 +176,7 @@ namespace Madara.Client
             // a window too low or narrow for a screen scrolls it; only then, so that nothing else is hidden by it
             _content.Controls.Add(_sheet);
             _content.ClientSizeChanged += (s, e) => SizeSheet();
+            SizeSheet();      // the docking above has already given it its size: at the default size no change event follows
             Application.AddMessageFilter(this);
 
             _tick.Tick += async (s, e) =>
@@ -209,7 +210,7 @@ namespace Madara.Client
         {
             var strip = new StatusStrip { BackColor = Theme.Card, SizingGrip = false, Font = Theme.Small, ShowItemToolTips = true };
             _status.TextAlign = ContentAlignment.MiddleLeft;
-            Who.Text = $"{_api.DisplayName} ({string.Join(", ", _api.Roles)})";
+            Trim(Who, $"{_api.DisplayName} ({string.Join(", ", _api.Roles)})", WhoWidth);
             var version = typeof(MainForm).Assembly.GetName().Version;
             Version.Text = "v" + version.ToString(3);
             ShowClock(DateTime.Now);
@@ -221,6 +222,10 @@ namespace Madara.Client
                 if (item != Online) item.ForeColor = Theme.Muted;
                 strip.Items.Add(item);
             }
+            strip.SizeChanged += (s, e) => FitStatusBar();
+            // "Reconnecting..." and an open shift are longer than what they replace
+            Online.TextChanged += (s, e) => FitStatusBar();
+            ShiftState.TextChanged += (s, e) => FitStatusBar();
             return strip;
         }
 
@@ -228,6 +233,37 @@ namespace Madara.Client
         {
             _status.Text = _status.ToolTipText = message;
             _messageLeft = message == "Ready" ? 0 : MessageSeconds;
+            FitStatusBar();
+        }
+
+        private const int ShopWidth = 200, WhoWidth = 190;
+
+        /// <summary>A long name is cut short in the status bar; resting the pointer on it shows the whole.</summary>
+        private static void Trim(ToolStripStatusLabel item, string text, int width)
+        {
+            string shown = text;
+            for (int keep = text.Length - 1; keep > 0 && TextRenderer.MeasureText(shown, Theme.Small).Width > width; keep--)
+                shown = text.Substring(0, keep).TrimEnd() + "...";
+            item.ToolTipText = text.Replace("&&", "&");
+            item.Text = shown;
+        }
+
+        /// <summary>
+        /// The message (an invoice number, the change to give) comes first: where it would be cut off, the signed-in
+        /// name and the shop name, both also shown at the top of the window, make way for it.
+        /// </summary>
+        private void FitStatusBar()
+        {
+            var strip = _status.Owner;
+            if (strip == null) return;
+            ShopName.Available = Who.Available = true;
+            int need = TextRenderer.MeasureText(_status.Text, strip.Font).Width + 8;
+            foreach (var item in new[] { Who, ShopName })
+            {
+                int taken = strip.Items.Cast<ToolStripItem>().Where(i => i != _status && i.Available)
+                    .Sum(i => i.GetPreferredSize(Size.Empty).Width + i.Margin.Horizontal);
+                if (need > strip.DisplayRectangle.Width - taken) item.Available = false;
+            }
         }
 
         internal string StatusText => _status.Text;
@@ -249,7 +285,7 @@ namespace Madara.Client
             try
             {
                 var shop = await _api.Get<ShopDto>("shop");
-                if (!IsDisposed) ShopName.Text = (shop?.Name ?? "").Replace("&", "&&");
+                if (!IsDisposed) { Trim(ShopName, (shop?.Name ?? "").Replace("&", "&&"), ShopWidth); FitStatusBar(); }
             }
             catch (ApiException) { }        // shown by the connection indicator
         }
@@ -335,12 +371,15 @@ namespace Madara.Client
 
         private void SizeSheet()
         {
-            const int width = 760, height = 540;
+            // about 524 is left of a maximised window on a 1280x720 screen, 508 at 125% scaling with its taller title bar and taskbar
+            const int width = 760, height = 500;
             // decided from the whole area, so that the scrollbars this brings cannot change the decision
-            _content.AutoScroll = _content.Width < width || _content.Height < height;
-            var room = _content.ClientSize;
-            _sheet.Bounds = new Rectangle(_content.AutoScrollPosition, _content.AutoScroll
-                ? new Size(Math.Max(width, room.Width), Math.Max(height, room.Height)) : room);
+            bool low = _content.Height < height, narrow = _content.Width < width;
+            _content.AutoScroll = low || narrow;
+            // a scrollbar one way takes room the other way, which must not bring the second one
+            int wide = Math.Max(width, _content.Width - (low ? SystemInformation.VerticalScrollBarWidth : 0));
+            int high = Math.Max(height, _content.Height - (narrow ? SystemInformation.HorizontalScrollBarHeight : 0));
+            _sheet.Bounds = new Rectangle(_content.AutoScrollPosition, _content.AutoScroll ? new Size(wide, high) : _content.Size);
         }
 
         private void ToggleMenu()
@@ -380,7 +419,16 @@ namespace Madara.Client
             var entry = _pages.First(p => p.View == view).Button;
             if (_menu.Contains(ActiveControl)) ActiveControl = entry;
             Reveal(entry);
-            _ = RefreshShift();
+            _ = CheckSession();
+        }
+
+        /// <summary>Asked on each change of screen, between two pieces of work, so nothing being saved is cut off.</summary>
+        private async Task CheckSession()
+        {
+            await RefreshShift();
+            if (IsDisposed || LoggedOut || !_api.PermissionsChanged) return;
+            Ui.Error("The owner changed what you can do. Please log in again.");
+            LogOut();
         }
 
         private void LogOut()
@@ -435,8 +483,18 @@ namespace Madara.Client
             return false;
         }
 
+        /// <summary>
+        /// Puts the open screen's Tab order into reading order. Done as Tab is pressed, because lists and rows of
+        /// buttons move when a screen's records arrive or the window is resized.
+        /// </summary>
+        internal void OrderTabs()
+        {
+            if (_current != null) Tabbing.ByPosition(_current);
+        }
+
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if ((keyData & Keys.KeyCode) == Keys.Tab) OrderTabs();
             if (_current != null && _current.HandleKey(keyData)) return true;
             if (_current != null && keyData >= Keys.F1 && keyData <= Keys.F12 && Press(_current, keyData.ToString())) return true;
             return base.ProcessCmdKey(ref msg, keyData);

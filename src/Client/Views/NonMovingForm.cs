@@ -22,6 +22,7 @@ namespace Madara.Client.Views
             ClientSize = new Size(760, 480);
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
+            Icon = Brand.AppIcon;
             ShowInTaskbar = false;
             KeyPreview = true;
             Padding = new Padding(12);

@@ -56,10 +56,13 @@ namespace Madara.Client.Views
             var top = Make.Row(DockStyle.Top, Make.Field("Supplier", Supplier), Make.Button("New supplier", () => Run(NewSupplier)),
                 Make.Button("Edit supplier", () => Run(EditSupplier)));
             if (api.Role == "owner") top.Controls.Add(Make.Button("Record payment", () => Run(RecordPayment), Theme.Accent));
+            if (api.Is("owner")) top.Controls.Add(Make.Button("Remove supplier", () => Run(RemoveSupplier), Color.Firebrick));
 
             var export = ReportExport.Button("Export statement", type => Run(() => Export(type)), null);
             Page("", Accounts, null);
-            Page("statement", Entries, Make.Row(DockStyle.Top, export, Make.Button("Print return note", () => Run(PrintNote))));
+            var statementActions = Make.Row(DockStyle.Top, export, Make.Button("Print return note", () => Run(PrintNote)));
+            if (api.Is("owner")) statementActions.Controls.Add(Make.Button("Reverse payment", () => Run(ReversePayment), Color.Firebrick));
+            Page("statement", Entries, statementActions);
             Page("invoices", Invoices, null);
             Page("return", Stock, Make.Row(DockStyle.Top, Make.Button("Set quantity", () => Run(SetQuantity)), Make.Field("Reason", Reason),
                 Make.Field("Note", Note), Make.Button("Issue return", () => Run(IssueReturn), Color.DarkGreen)));
@@ -232,45 +235,65 @@ namespace Madara.Client.Views
             Say("Supplier saved.");
         }
 
+        internal async Task RemoveSupplier()
+        {
+            var chosen = Chosen;
+            if (chosen == null) { Ui.Error("Choose a supplier first."); return; }
+            if (!Ui.ConfirmDestructive($"Remove {chosen.Name} from the supplier lists? Past invoices and payments are kept. Adding the same name again brings it back.")) return;
+            await Api.Post<JObject>($"suppliers/{chosen.Id}/deactivate", new { });
+            _toReturn.Clear();
+            await LoadData();
+            Say(chosen.Name + " removed.");
+        }
+
         internal async Task RecordPayment()
         {
             var chosen = Chosen;
             if (chosen == null) { Ui.Error("Choose a supplier first."); return; }
-            var picked = Tabs.Current == "invoices"
+            List<SupplierInvoice> Selected() => Tabs.Current == "invoices"
                 ? Invoices.SelectedItems.Cast<ListViewItem>().Select(r => (SupplierInvoice)r.Tag)
                     .OrderBy(i => _statement.Invoices.IndexOf(i)).ToList()       // earliest due first, however the list is sorted
                 : new List<SupplierInvoice>();
+            var picked = Selected();
             long suggested = picked.Count > 0 ? picked.Sum(i => i.OpenCents) : Math.Max(0, chosen.OutstandingCents);
 
-            var v = Ui.Ask("Payment to " + chosen.Name, new[]
+            var made = await SendEntry("payment|" + chosen.Id, "Payment to " + chosen.Name, new[]
             {
                 Field.Text("amount", "Amount (Rs)", suggested > 0 ? Money.Format(suggested) : ""),
                 Field.Choice("method", "Paid by", new[] { "cash", "cheque", "transfer" }),
                 Field.Text("cheque_no", "Cheque no"), Field.Text("cheque_date", "Cheque date (yyyy-mm-dd)"),
                 Field.Text("payee", "Cheque payable to", chosen.ChequePayee),
                 Field.Text("reference", "Reference"), Field.Text("note", "Note")
+            }, (v, last) =>
+            {
+                if (!Money.TryParse(v["amount"], out long amount) || amount == 0) { Ui.Error("Enter the amount paid."); return null; }
+                var invoices = Selected();
+                // a screen built again after a new sign-in has nothing selected: that is not a change
+                if (invoices.Count == 0 && last != null) invoices = (List<SupplierInvoice>)last.Chosen;
+                var request = new SupplierPaymentRequest
+                {
+                    SupplierId = chosen.Id, AmountCents = amount, Method = v["method"], ChequeNo = v["cheque_no"].Trim(),
+                    ChequeDate = v["cheque_date"].Trim(), Payee = v["payee"].Trim(), Reference = v["reference"].Trim(),
+                    Note = v["note"].Trim(), RequestId = Guid.NewGuid().ToString()
+                };
+                string what = string.Join("|", amount, request.Method, request.ChequeNo, request.ChequeDate, request.Payee,
+                    request.Reference, request.Note, string.Join(",", invoices.Select(i => i.GrnId)));
+                if (what != last?.What && amount > chosen.OutstandingCents &&
+                    !Ui.ConfirmDestructive($"This is more than the Rs {Money.Format(chosen.OutstandingCents)} owed. Record it anyway?")) return null;
+                long left = amount;
+                foreach (var i in invoices)       // in the order shown: the earliest due first
+                {
+                    long part = Math.Min(left, i.OpenCents);
+                    if (part <= 0) break;
+                    request.Allocations.Add(new PaymentAllocation { GrnId = i.GrnId, AmountCents = part });
+                    left -= part;
+                }
+                return new Unanswered { What = what, Path = "supplier-payments", Body = request, Chosen = invoices };
             });
-            if (v == null) return;
-            if (!Money.TryParse(v["amount"], out long amount) || amount == 0) { Ui.Error("Enter the amount paid."); return; }
-            if (amount > chosen.OutstandingCents &&
-                !Ui.Confirm($"This is more than the Rs {Money.Format(chosen.OutstandingCents)} owed. Record it anyway?")) return;
-
-            var request = new SupplierPaymentRequest
-            {
-                SupplierId = chosen.Id, AmountCents = amount, Method = v["method"], ChequeNo = v["cheque_no"].Trim(),
-                ChequeDate = v["cheque_date"].Trim(), Payee = v["payee"].Trim(), Reference = v["reference"].Trim(), Note = v["note"].Trim()
-            };
-            long left = amount;
-            foreach (var i in picked)       // in the order shown: the earliest due first
-            {
-                long part = Math.Min(left, i.OpenCents);
-                if (part <= 0) break;
-                request.Allocations.Add(new PaymentAllocation { GrnId = i.GrnId, AmountCents = part });
-                left -= part;
-            }
-            var made = await Api.Post<JObject>("supplier-payments", request);
+            if (made == null) return;
             await LoadData();
-            Say($"Payment saved. Rs {Money.Format((long)made["outstanding_cents"])} is now owed to {chosen.Name}.");
+            if (!AlreadySaved(made, "payment"))
+                Say($"Payment saved. Rs {Money.Format((long)made["outstanding_cents"])} is now owed to {chosen.Name}.");
         }
 
         internal Task SetQuantity()
@@ -303,7 +326,7 @@ namespace Madara.Client.Views
         private void ShowReturnTotal()
         {
             long total = Stock.Items.Cast<ListViewItem>().Select(r => (ReturnableBatch)r.Tag)
-                .Sum(b => _toReturn.TryGetValue(b.BatchId, out var q) ? (q.Sellable + q.Damaged) * (b.CostCents ?? 0) : 0);
+                .Sum(b => _toReturn.TryGetValue(b.BatchId, out var q) ? (Math.Min(q.Sellable, b.Remaining - b.Free) + Math.Min(q.Damaged, b.Damaged - b.DamagedFree)) * (b.CostCents ?? 0) : 0);
             Summary.Text = "Set the units on each batch to send back." + (Api.CanManageStock ? $" To be credited: Rs {Money.Format(total)}" : "");
         }
 
@@ -312,7 +335,7 @@ namespace Madara.Client.Views
             var chosen = Chosen;
             if (chosen == null || _toReturn.Count == 0) { Ui.Error("Choose a supplier and set how many units to return."); return; }
             if (Reason.SelectedIndex < 0) { Ui.Error("Choose the reason for the return."); return; }
-            if (!Ui.Confirm($"Send this stock back to {chosen.Name}? It is taken out of stock now.")) return;
+            if (!Ui.ConfirmDestructive($"Send this stock back to {chosen.Name}? It is taken out of stock now.")) return;
 
             var shop = await Api.Get<ShopDto>("shop");      // before saving, so the note can always be printed
             var note = await Api.Post<SupplierReturnDto>("supplier-returns", new SupplierReturnRequest
@@ -332,13 +355,24 @@ namespace Madara.Client.Views
             Say(note.TotalCents == null ? $"{note.SrNo} saved." : $"{note.SrNo} saved: Rs {Money.Format(note.TotalCents.Value)} credited.");
         }
 
+        internal async Task ReversePayment()
+        {
+            var entry = Entries.Selected<StatementEntry>();
+            if (entry == null || entry.Type != "payment") { Ui.Error("Choose a payment in the statement first."); return; }
+            if (!await OwnerRemove.Ask(Api, $"Reverse payment {entry.Number}", "The money is owed again. The payment stays on the statement, marked reversed.",
+                                       $"supplier-payments/{entry.Id}/reverse")) return;
+            await LoadData();
+            Say($"Payment {entry.Number} reversed.");
+        }
+
         internal async Task PrintNote()
         {
             var entry = Entries.Selected<StatementEntry>();
             if (entry == null || entry.Type != "return") { Ui.Error("Choose a return in the statement first."); return; }
             var shop = await Api.Get<ShopDto>("shop");
             var note = await Api.Get<SupplierReturnDto>("supplier-returns/" + entry.Id);
-            Printing.Print("Copy of " + note.SrNo, Printing.ReturnNote(note, shop));
+            if (!Printing.TryPrint("Copy of " + note.SrNo, Printing.ReturnNote(note, shop))) return;
+            await PrintLog.Add(Api, "supplier_return", note.SrNo);
         }
 
         private static object Shown(long? cents) => cents == null ? null : (object)new Cents(cents.Value);

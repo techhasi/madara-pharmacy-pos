@@ -147,6 +147,100 @@ namespace Madara.Service
         public static byte[] EncryptBytes(byte[] plain) => Seal(plain, _encKey, _macKey);
         public static byte[] DecryptBytes(byte[] blob) => Open(blob, _encKey, _macKey);
 
+        // ── the same layout as EncryptBytes, for a file too big to hold in memory ──
+        /// <summary>
+        /// Writes IV || ciphertext || tag at the output's position, encrypting what <paramref name="write"/> sends.
+        /// The output is read back for the tag, so it must be readable and seekable.
+        /// </summary>
+        public static void EncryptTo(Stream output, Action<Stream> write)
+        {
+            long start = output.Position;
+            byte[] iv = Random(16);
+            output.Write(iv, 0, iv.Length);
+            using (var aes = new AesCryptoServiceProvider { Key = _encKey, IV = iv })
+            using (var t = aes.CreateEncryptor())
+            using (var cipher = new CryptoStream(output, t, CryptoStreamMode.Write, true))
+            {
+                write(cipher);
+                cipher.FlushFinalBlock();
+            }
+            long end = output.Position;
+            output.Position = start;
+            byte[] tag = Tag(output, end - start, _macKey);
+            output.Position = end;
+            output.Write(tag, 0, tag.Length);
+        }
+
+        /// <summary>True if everything from <paramref name="start"/> to the end carries the right tag for this key.</summary>
+        public static bool Authentic(Stream sealedData, long start)
+        {
+            long length = sealedData.Length - start;
+            if (length < 16 + 16 + 32) return false;
+            sealedData.Position = start;
+            byte[] tag = Tag(sealedData, length - 32, _macKey), stored = new byte[32];
+            Fill(sealedData, stored);
+            int diff = 0;
+            for (int i = 0; i < 32; i++) diff |= tag[i] ^ stored[i];   // constant time
+            return diff == 0;
+        }
+
+        /// <summary>The plain bytes of what <see cref="Authentic"/> has accepted; check that first.</summary>
+        public static Stream DecryptFrom(Stream sealedData, long start)
+        {
+            sealedData.Position = start;
+            var iv = new byte[16];
+            Fill(sealedData, iv);
+            var body = new Part(sealedData, sealedData.Length - start - 16 - 32);
+            using (var aes = new AesCryptoServiceProvider { Key = _encKey, IV = iv })
+                return new CryptoStream(body, aes.CreateDecryptor(), CryptoStreamMode.Read);
+        }
+
+        private static byte[] Tag(Stream data, long length, byte[] macKey)
+        {
+            var buffer = new byte[81920];
+            using (var h = new HMACSHA256(macKey))
+            {
+                while (length > 0)
+                {
+                    int n = data.Read(buffer, 0, (int)Math.Min(buffer.Length, length));
+                    if (n == 0) throw new EndOfStreamException();
+                    h.TransformBlock(buffer, 0, n, null, 0);
+                    length -= n;
+                }
+                h.TransformFinalBlock(buffer, 0, 0);
+                return h.Hash;
+            }
+        }
+
+        private static void Fill(Stream data, byte[] into)
+        {
+            for (int done = 0, n; done < into.Length; done += n)
+                if ((n = data.Read(into, done, into.Length - done)) == 0) throw new EndOfStreamException();
+        }
+
+        /// <summary>The next <c>length</c> bytes of a stream, so the decryptor stops before the tag.</summary>
+        private sealed class Part : Stream
+        {
+            private readonly Stream _inner;
+            private long _left;
+            public Part(Stream inner, long length) { _inner = inner; _left = length; }
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                int n = _inner.Read(buffer, offset, (int)Math.Min(count, _left));
+                _left -= n;
+                return n;
+            }
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
         // ── key backup: the DPAPI file is useless on a reinstalled PC, so export under a passphrase ──
         public static void ExportKey(string file, string passphrase)
         {

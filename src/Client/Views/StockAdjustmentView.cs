@@ -183,7 +183,7 @@ namespace Madara.Client.Views
                 return;
             }
             string date = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (!Ui.Confirm($"Add {qty} free unit(s) of batch {v["batch"].Trim()}, expiry {date}, to stock at no cost?")) return;
+            if (!Ui.ConfirmDestructive($"Add {qty} free unit(s) of batch {v["batch"].Trim()}, expiry {date}, to stock at no cost?")) return;
             await Api.Post<object>("free-stock", new FreeStockRequest
             {
                 ItemId = item.Id, BatchNo = v["batch"], ExpiryDate = date, Qty = qty, SupplierId = supplier.Id, RepName = v["rep"],
@@ -209,7 +209,7 @@ namespace Madara.Client.Views
             if (!count && (counted == 0 || counted > held)) { Ui.Error($"Enter 1 to {held}."); return; }
             string reason = Reasons[Reason.SelectedIndex].Value;
             if (reason == "other" && Note.Text.Trim() == "") { Ui.Error("Write a note to say why."); return; }
-            if (!Ui.Confirm(count
+            if (!Ui.ConfirmDestructive(count
                     ? $"Change batch quantity from {batch.Qty} to {counted}?" +
                       (reason == "damaged" && counted < batch.Qty ? $"\nThe {batch.Qty - counted} unit(s) go into damaged stock." : "")
                     : writeOff ? $"Write off {counted} damaged unit(s)? They leave stock for good."

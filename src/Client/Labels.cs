@@ -28,6 +28,16 @@ namespace Madara.Client
             new LabelSize { Key = "roll80", Name = "80 mm receipt roll", Width = Printing.Width, Height = 0 }
         };
 
+        public const int MinWidthMm = 30, MaxWidthMm = 110, MinHeightMm = 20, MaxHeightMm = 150;
+        public const string CustomKey = "custom";
+
+        /// <summary>A stock of the owner's own size.</summary>
+        public static LabelSize Custom(int widthMm, int heightMm) => new LabelSize
+        {
+            Key = CustomKey, Name = $"Custom {widthMm} x {heightMm} mm", Width = Hundredths(widthMm), Height = Hundredths(heightMm)
+        };
+        private static int Hundredths(int mm) => (int)Math.Round(mm * 100 / 25.4);
+
         public static LabelSize Default => All[1];
         public static LabelSize Find(string key) => All.FirstOrDefault(s => s.Key == key) ?? Default;
         public override string ToString() => Name;
@@ -71,6 +81,7 @@ namespace Madara.Client
         public string ShopName = "", Phone = "";
         public string[] Frequencies = new string[0], Sides = new string[0], Meals = new string[0],
                         Instructions = new string[0], Syrup = new string[0], Drops = new string[0];
+        internal Api Api;                   // for the print log
 
         public static async Task<LabelSettings> Load(Api api)
         {
@@ -80,7 +91,7 @@ namespace Madara.Client
             string[] Lines(string key) => Value(key).Split('\r', '\n').Select(l => l.Trim()).Where(l => l != "").ToArray();
             return new LabelSettings
             {
-                ShopName = shop.Name ?? "", Phone = shop.Phone ?? "",
+                Api = api, ShopName = shop.Name ?? "", Phone = shop.Phone ?? "",
                 Frequencies = Lines("label_frequencies"), Sides = Lines("label_sides"), Meals = Lines("label_meals"),
                 Instructions = Lines("label_instructions"), Syrup = Lines("label_syrup_instructions"), Drops = Lines("label_drops_instructions")
             };
@@ -96,6 +107,14 @@ namespace Madara.Client
 
         public string Printer = "";          // "" is the Windows default
         public string Size = LabelSize.Default.Key;
+        public int WidthMm = 50, HeightMm = 30;     // used when Size is custom
+
+        /// <summary>The stock in this PC's printer. A custom size out of range counts as not set.</summary>
+        [JsonIgnore]
+        public LabelSize Stock
+            => Size == LabelSize.CustomKey && WidthMm >= LabelSize.MinWidthMm && WidthMm <= LabelSize.MaxWidthMm
+               && HeightMm >= LabelSize.MinHeightMm && HeightMm <= LabelSize.MaxHeightMm
+                ? LabelSize.Custom(WidthMm, HeightMm) : LabelSize.Find(Size);
 
         public static LabelChoice Load()
         {
@@ -133,7 +152,18 @@ namespace Madara.Client
         private const float Margin = 5, Floor = 4.5f;       // floor: the smallest type in points that still reads
 
         /// <summary>Replaced in tests.</summary>
-        public static Action<LabelData, LabelSize, int> Print = ToPrinter;
+        public static Func<LabelData, LabelSize, int, bool> Print = ToPrinter;
+
+        /// <summary>Set when the printer refused the last label.</summary>
+        internal static bool Failed;
+
+        /// <summary>False, with the reason already shown, when the label did not go to the printer.</summary>
+        internal static bool TryPrint(LabelData data, LabelSize size, int copies)
+        {
+            Failed = false;
+            bool sent = Print(data, size, copies);   // false when cancelled, as when the PDF Save box is closed
+            return sent && !Failed;
+        }
 
         /// <summary>Sinhala needs a Sinhala font: Iskoola Pota (Windows 8.1), else Nirmala UI. Everything else is Segoe UI.</summary>
         internal static string FontFor(string text)
@@ -288,41 +318,51 @@ namespace Madara.Client
             Date = DateTime.Today.ToString("yyyy-MM-dd")
         };
 
-        private static void ToPrinter(LabelData data, LabelSize size, int copies)
+        /// <summary>The print job for this counter's label printer, ready to send.</summary>
+        internal static PrintDocument Document(LabelData data, LabelSize size, int copies)
+        {
+            var pd = new PrintDocument { DocumentName = "Label " + data.Medicine };
+            string chosen = LabelChoice.Load().Printer;
+            if (chosen != "" && new PrinterSettings { PrinterName = chosen }.IsValid) pd.PrinterSettings.PrinterName = chosen;
+
+            int height = size.Height;
+            if (height == 0)        // the roll is cut to the length of the label
+            {
+                using (var probe = new Bitmap(1, 1))
+                using (var g = Graphics.FromImage(probe)) height = (int)Draw(g, data, size).Height;
+            }
+            int paperWidth = size.Height == 0 ? 315 : size.Width;       // 80 mm paper, 280 printable
+            pd.DefaultPageSettings.PaperSize = new PaperSize("Label " + size.Key, paperWidth, height);
+            pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
+
+            int left = copies;
+            pd.PrintPage += (s, e) =>
+            {
+                // shrink rather than cut off where the printer cannot reach the edges of the stock
+                var area = e.PageSettings.PrintableArea;
+                float shrink = Math.Min(1f, Math.Min(area.Width / size.Width, area.Height / height));
+                if (shrink > 0) e.Graphics.ScaleTransform(shrink, shrink);
+                Draw(e.Graphics, data, size);
+                e.HasMorePages = --left > 0;
+            };
+            return pd;
+        }
+
+        /// <summary>False when nothing went to the printer: the Save box of a PDF printer was closed, or printing failed.</summary>
+        private static bool ToPrinter(LabelData data, LabelSize size, int copies)
         {
             try
             {
-                using (var pd = new PrintDocument { DocumentName = "Label " + data.Medicine, PrintController = new StandardPrintController() })
+                using (var pd = Document(data, size, copies))
                 {
-                    string chosen = LabelChoice.Load().Printer;
-                    if (chosen != "" && new PrinterSettings { PrinterName = chosen }.IsValid) pd.PrinterSettings.PrinterName = chosen;
-
-                    int height = size.Height;
-                    if (height == 0)        // the roll is cut to the length of the label
-                    {
-                        using (var probe = new Bitmap(1, 1))
-                        using (var g = Graphics.FromImage(probe)) height = (int)Draw(g, data, size).Height;
-                    }
-                    int paperWidth = size.Height == 0 ? 315 : size.Width;       // 80 mm paper, 280 printable
-                    pd.DefaultPageSettings.PaperSize = new PaperSize("Label " + size.Key, paperWidth, height);
-                    pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
-
-                    int left = copies;
-                    pd.PrintPage += (s, e) =>
-                    {
-                        // shrink rather than cut off where the printer cannot reach the edges of the stock
-                        var area = e.PageSettings.PrintableArea;
-                        float shrink = Math.Min(1f, Math.Min(area.Width / size.Width, area.Height / height));
-                        if (shrink > 0) e.Graphics.ScaleTransform(shrink, shrink);
-                        Draw(e.Graphics, data, size);
-                        e.HasMorePages = --left > 0;
-                    };
-                    pd.Print();
+                    return Printing.Send(pd);
                 }
             }
-            catch (Exception ex) when (ex is InvalidPrinterException || ex is System.ComponentModel.Win32Exception)
+            catch (Exception ex)     // whatever went wrong, it must not pass for a printed label
             {
+                Failed = true;
                 Ui.Error("Could not print the label: " + ex.Message);
+                return false;
             }
         }
     }

@@ -14,6 +14,7 @@ MadaraService --bootstrap <username> <pin>        create the first owner
 MadaraService --seed-demo [--days 90]             sample data, empty database only
 MadaraService --import [--suppliers f.csv] [--items f.csv] [--batches f.csv]
 MadaraService --backup                            back up the database now
+MadaraService --unlock <username>                 end a user's sign-in lock (at the main PC; docs/runbooks/owner-locked-out.md)
 MadaraService --restore <backupfile>              replace the database from a backup (service stopped);
                                                   asks an owner's PIN if this PC's data key cannot open it
 MadaraService --migrate                           upgrade the database to this build (service stopped)
@@ -33,6 +34,17 @@ MadaraService --import-key <file>                 restore it on a new PC";
                     var status = new Backup(ServiceHost.DefaultDataDir).Run();
                     Console.WriteLine(JsonConvert.SerializeObject(status, Formatting.Indented));
                     return status.State == "ok" ? 0 : 1;
+                case "--unlock" when args.Length == 2:
+                    return Offline(() =>
+                    {
+                        // never make an empty database because MADARA_DATA points at the wrong folder
+                        if (!File.Exists(Path.Combine(ServiceHost.DefaultDataDir, "madara.db")))
+                            throw new InvalidOperationException("No database in " + ServiceHost.DefaultDataDir);
+                        ServiceHost.OpenData(ServiceHost.DefaultDataDir);
+                        using (var conn = Db.Open())
+                            if (!Credentials.Unlock(conn, args[1])) throw new InvalidOperationException("No user named " + args[1]);
+                        Console.WriteLine(args[1] + " is unlocked. Sign in now.");
+                    });
                 case "--restore" when args.Length == 2:
                     return Offline(() =>
                     {

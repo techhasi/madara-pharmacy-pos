@@ -92,6 +92,21 @@ namespace Madara.Tests
             Assert.Equal(2500, (long)Seen(till, ReturnOne(till, cash, x))["refundable_cents"]);
         }
 
+        [Fact] public void A_bill_cheque_marked_not_paid_gives_no_cash_back()
+        {
+            var x = _t.Stock();
+            var till = _t.Till("C1");
+            var bill = till.Ok("bills", new { slip_id = Slip(x), payments = new[] { new { method = "cheque", amount_cents = 2500, reference = "BNC1" } } });
+            var owner = _t.Login("owner");
+            int cheque = (int)owner.Get("cheques").Body["cheques"].Single(c => (string)c["cheque_no"] == "BNC1")["id"];
+            var note = ReturnOne(till, bill, x);
+            Assert.Equal(2500, (long)Seen(till, note)["refundable_cents"]);          // a cheque not yet bounced counts
+
+            owner.Ok($"cheques/{cheque}/status", new { status = "bounced", note = "no funds" });   // "Not paid", OQ-151
+            Assert.Equal(0, (long)Seen(till, note)["refundable_cents"]);
+            Assert.Equal("refund_exceeds_received", Refund(till, note, 1).Code);
+        }
+
         [Fact] public void A_split_bill_gives_back_only_its_cash_part()
         {
             var x = _t.Stock();

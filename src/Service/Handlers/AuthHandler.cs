@@ -13,10 +13,12 @@ namespace Madara.Service.Handlers
                 throw new HttpException(400, "username and pin required");
             if (string.IsNullOrWhiteSpace(req.Station))
                 throw new HttpException(400, "station required");
+            // written to the audit log before the PIN is checked
+            if (req.Station.Length > Audit.MaxStation) throw new HttpException(400, "station name is too long");
 
             using (var conn = Db.Open())
             {
-                var user = Credentials.Verify(conn, req.Username.Trim(), req.Pin, req.Station);
+                var user = Credentials.Verify(conn, req.Username.Trim(), req.Pin, req.Station, rc.From);
                 var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", user.Id));
                 int? shiftId = shift == null ? (int?)null : Convert.ToInt32(shift);
                 string token = TokenStore.Issue(user.Id, user.Username, user.DisplayName, user.Role, user.Roles.ToArray(), req.Station, shiftId);

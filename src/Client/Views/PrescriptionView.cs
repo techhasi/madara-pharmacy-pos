@@ -33,6 +33,7 @@ namespace Madara.Client.Views
                     Make.Field("SLMC", Slmc), Make.Field("From (yyyy-mm-dd)", From, 130), Make.Field("To", To),
                     Make.Button("Search", () => Run(Search)), Make.Button("Open", () => Run(Open))
                 });
+                if (api.Is("owner")) top.Controls.Add(Make.Button("Delete", () => Run(Delete), Color.Firebrick));
                 Entries.ItemActivate += (s, e) => Run(Open);
                 Controls.Add(Make.Fill(Entries));
             }
@@ -95,6 +96,16 @@ namespace Madara.Client.Views
             foreach (var p in r["prescriptions"])
                 Entries.Add(p, p["id"], p["doctor_name"], p["slmc_no"], Fmt.Time((string)p["created_at"]));
             Theme.ApplySort(Entries);
+        }
+
+        internal async Task Delete()
+        {
+            var entry = Entries.Selected<JToken>();
+            if (entry == null) { Ui.Error("Choose a prescription in the list first."); return; }
+            if (!await OwnerRemove.Ask(Api, $"Delete prescription {entry["id"]}", "The patient, doctor and medicines are erased. Sales are not changed.",
+                                       $"prescriptions/{entry["id"]}/delete")) return;
+            await Search();
+            Say($"Prescription {entry["id"]} deleted.");
         }
 
         internal async Task Open()

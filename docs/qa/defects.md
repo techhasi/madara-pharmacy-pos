@@ -161,3 +161,177 @@ No blockers found.
 - Do units returned by a customer count as "sold" for purchase suggestions and non-moving items? Both count them today.
 - A claim bill can be made for a bill whose goods were all returned; the page shows the full net with a "Returned" line.
 - Outside Release 2/3: a bill discounted to exactly zero cannot be saved (`payments required`).
+
+# Hunt 3 - data (2027-01-01, database and data integrity, on 6bffdc1)
+
+Tests are in `src/Tests/QaHunt3*.cs`; old schemas of earlier builds are in `src/Tests/Fixtures`. No blockers found.
+
+## Major
+
+### QD-2 A supplier payment or cash in/out sent again after a lost answer is recorded twice (FIXED)
+- Breaks: money must not be double counted (as customer settlements and refunds, which carry a request id).
+- Severity: major.
+- Steps: `POST /supplier-payments` (or `/shifts/{id}/cash-movements`); lose the answer; send the same again. Expected:
+  one record. Actual: two, and the supplier's balance or the drawer's expected cash is wrong.
+- Root cause: neither request carried anything to tell a retry from a second payment.
+- Fix: optional `request_id`, kept in the indexed column `audit_log.request_id` and looked up under the write lock; a
+  repeat by the same person answers `already_saved_at`. The screens bring the entry back as typed until a definite
+  answer: OK unchanged sends it again, a change makes a new one, Cancel drops it. A request without an id behaves as
+  before. The cheque register code is unchanged; it reads the one payment row.
+- Tests: `QaHunt3Defects.QD2_*` and `UiTests.QD2_*` (a proxy drops the answer).
+
+## Minor
+
+### QD-1 Two users whose names differ only in capitals are both accepted (FIXED)
+- Breaks: duplicate prevention (as QH-14 for item codes); US-12 (the audit and reports must tell staff apart).
+- Severity: minor.
+- Steps: `POST /users {"username":"Nimal",...}`, then `{"username":"nimal",...}`. Expected 409. Actual 201.
+- Root cause: `Service/Handlers/UserHandler.cs` compared `username=@u`, which is case-sensitive, as is the UNIQUE index.
+- Fix: the check at creation uses `COLLATE NOCASE` (English letters only). Sign-in is unchanged, and pairs that
+  already exist keep working.
+- Test: `QaHunt3Defects.QD1_usernames_differing_only_in_capitals_are_refused` (seen to fail without the fix).
+
+## Probed and holding
+- Many counters at once (last units, pay twice, cancel against return, refunds against pay later account, settlements,
+  credit limit, supplier allocation, goods received confirm, count post against sales, holds, shift open and close).
+- Every write of the counter, stock, supplier and office requests made to fail in turn: nothing half-written.
+- 2,200 random operations: stock, bill, drawer, account, points and supplier figures agree with every report.
+- Upgrades from versions 1, 6, 7, 8, 10, 15 and 16: data kept, second run changes nothing, same schema as a new install.
+- Service killed during sales (6 times); write-ahead log cut short or garbled (80 times); backup and restore on a new
+  PC with a wrong and a right PIN; Sinhala text end to end.
+
+## Notes (not counted)
+- The database has no foreign key on `stock_reservations.slip_id` and no unique index on `bills.slip_id`; the code
+  keeps both right today.
+- Delete dependencies: every delete of a referenced row is refused by the database. No screen deletes items or
+  suppliers on this base.
+- A return on a bill with an ordinary discount can be worth more than the bill (OQ-98, already open). The cash given
+  back stays within the net.
+
+## Hunt 3 - security
+
+API, backend and security hunt on 6bffdc1. Tests in `src/Tests/QaHunt3Security.cs`; QS-1 to QS-8 were seen to
+fail on 6bffdc1 (the tests added after review were not run against the code before their fix). Paths are under `src/`.
+
+### QS-1 A chunked request body had no size limit (major, fixed)
+- Breaks: the 1 MB request limit (413).
+- Steps: with no sign-in, `POST /auth/login` with `Transfer-Encoding: chunked` and a body over 1 MB. Expected: 413. Actual: 200 (read into memory whole).
+- Root cause: `Service/Http/HttpServer.cs` checked only `Content-Length`, which a chunked request does not send.
+- Fix: the body is counted as it is read. Test: `QS1_a_chunked_body_is_held_to_the_same_size_limit`.
+
+### QS-2 PINs sent side by side got past the lockout (major, fixed)
+- Breaks: US-12.3 (5 failed attempts in 10 minutes lock the account).
+- Steps: send 15 wrong sign-ins for one user at the same moment. Expected: 5 tried, then `locked`. Actual: 14 of 15 PINs were checked.
+  A right PIN among them would sign in and clear the lock. The owner's PIN on a discount approval goes the same way.
+- Root cause: `Service/Security/Credentials.cs` checked the lock before the slow bcrypt check and counted the failure after it.
+- Fix: one PIN check at a time for each user. Test: `QS2_wrong_pins_sent_together_still_lock_after_five`.
+
+### QS-3 A device with no sign-in could write large rows to the audit log (minor, fixed)
+- Breaks: the audit log is append-only, so what a stranger writes there stays.
+- Steps: `POST /auth/login` with a 1 MB `station`, or any 401 with a long `X-Station`. Expected: refused or cut. Actual: stored whole.
+- Root cause: no length limit on the station name (`AuthHandler.cs`, `Router.AuditDenied`, `Audit.Write`).
+- Fix: sign-in refuses a station over 64 characters (400); the audit cuts the station at 64 and a denied path at 200.
+  Test: `QS3_a_very_long_station_name_is_not_written_to_the_audit_log`.
+
+### QS-4 Settings saved values the service then could not read (minor, fixed)
+- Breaks: `PUT /settings/{key}` answers 400 for an invalid value.
+- Steps: as owner save `phone_access_enabled` = `"1\n"`, or `max_discount_pct_bps` in non-ASCII digits. Expected: 400. Actual: 200; the pages stay off, the discount limit falls back to the default.
+- Root cause: `Service/Handlers/SettingsHandler.cs` rules used `\d` (any script's digits) and `$` (allows a final line break).
+- Fix: `[0-9]` and a whole-value match. Test: `QS4_a_setting_the_service_could_not_read_is_refused`.
+
+### QS-6 Sign-in told a stranger which usernames exist (minor, fixed)
+- Breaks: a sign-in answer must not say whether the name exists.
+- Steps: `POST /auth/login` for a made-up name and for a real one with a wrong PIN. Expected: the same answer in about the same time.
+  Actual: the made-up name answered at once and never locked; an inactive name answered 403 without its PIN.
+- Root cause: `Service/Security/Credentials.cs` skipped the PIN check for an unknown name and checked active before the PIN.
+- Fix: an unknown name is checked against a stand-in hash and locks after 5 failures as a real one does (held in memory);
+  inactive is said only after the right PIN. Tests: `QS6_*`.
+
+### QS-7 Refused requests could fill the disk with audit rows (major, fixed)
+- Breaks: the audit log is append-only, so a stranger must not be able to grow it without limit.
+- Steps: repeat `GET /users` with no token. Expected: a bounded number of rows that still show the attempts. Actual: one row each.
+- Root cause: `Router.AuditDenied` and `Credentials.Verify` wrote a row for every refusal.
+- Fix: `Service/Security/RefusalLog.cs`: per address and minute the first 10 one by one, 100 from all addresses; the rest are
+  counted and written as one `auth_suppressed` row for each address. What is left out does not use up the 100, so one
+  noisy address does not hide another. A 403 to a signed-in user is always written. Refusal rows hold the sender's
+  address beside the station it claims. At most 1,000 unknown-name locks are held. An owner PIN given for a discount
+  counts against the address as a sign-in does. Tests: `QS7_*`.
+
+### QS-8 The supplier statement sent internal fields (minor, fixed)
+- Breaks: docs/api-contract.md, the shape of `GET /suppliers/{id}/statement`.
+- Steps: confirm a GRN, `GET /suppliers/1/statement`. Expected: the listed invoice fields. Actual: also `supplierId`, `vatCents`, `cashBill`.
+- Root cause: a private subclass in `Service/Handlers/SupplierHandler.cs` had public fields, which are serialized.
+- Fix: `JsonIgnore`. Test: `QS8_the_statement_answer_has_only_the_documented_field_names`.
+
+### QS-9 Wrong PINs sent from the network could keep a sole owner locked out (major, recovery added)
+- Steps: every 15 minutes send 5 wrong PINs for the owner. Actual: the owner never gets in, and nothing ends the lock.
+- Fix: `MadaraService --unlock <username>` at the main PC (`docs/runbooks/owner-locked-out.md`), written to the audit log.
+  The owner keeps the rule itself (OQ-324) and asked for a warning: after the 3rd wrong PIN 2 tries are left, after the
+  4th 1, the 5th says locked for 15 minutes, the same for an unknown name. Shown at the counter, the discount approval
+  and the phone page. Tests: `QS9_*`, `OQ324_*`.
+- Left: the exceptions report (`ExceptionReport.cs`, another developer's) counts from the last sign-in, not the last
+  unlock, so a wrong PIN within 10 minutes after an unlock can be listed as a lockout.
+
+### Found in areas other developers are changing (not fixed)
+- QS-5 (minor, customer removal) `POST /customers/{id}/anonymise` leaves the person's telephone number and message text
+  (encrypted) in `outbox_messages`. Steps: queue a message to a customer, anonymise, `GET /messages` as owner: the number
+  is still shown. Breaks: US-20 owner anonymise (phone cleared), `docs/specs/release2-3.md:29`.
+  Where: `Service/Handlers/CustomerHandler.cs`, `Anonymise`.
+
+### Checked and found right
+Token needed on every route except health, sign-in, the phone files and the loopback expiry call; forged, signed-out and
+changed-PIN tokens refused; token bound to its station; shift and cashier summary of another user refused; no SQL built
+from request text; phone pages render stored markup as text (headless Chrome), their policy blocks inline script, no
+cookie so no CSRF; write bodies with each nested value, array and line replaced by wrong types and extremes (owner and the
+roles that reach the route) gave no 500, stack trace or SQL text, and refusals are `{ error, code }`; `dotnet list package --vulnerable --include-transitive` lists nothing.
+
+# Hunt 3 - flows (on 6bffdc1)
+
+## Major
+
+### QF-1 Any edit of a user signs that person out, the owner included (FIXED)
+- Breaks: `docs/api-contract.md`, users: "Changing roles, PIN or deactivating signs the person out." A rename, or an
+  edit that changes no permission, is none of these.
+- Steps: sign in as an assistant at a counter; the owner opens Users, edits that person, changes only the display name and
+  saves. Expected: the assistant carries on. Actual: the next action is refused (401) and the counter must sign in again,
+  losing what was on screen. The owner renaming their own account is signed out.
+- Root cause: `UserView.Edit` always sends the ticked roles, and `UserHandler.Patch` treated any `roles` field as a role change.
+- Fix: an unchanged role list is no change. A changed chosen-staff flag is applied at once by the service and the counter
+  signs the person out at the next change of screen (`UserHandler`, `TokenStore.MarkStale`, `MainForm.CheckSession`).
+- Test: `QaHunt3FlowTests.Renaming_a_person_does_not_sign_them_out`; `A_changed_role_still_signs_the_person_out`;
+  `Changing_chosen_staff_makes_the_counter_sign_the_person_in_afresh`.
+
+### QF-2 A bill returned in full is still shown as waiting to be dispensed (FIXED)
+- Breaks: OQ-180, "a bill returned in full can no longer be dispensed"; the screens and counts did not follow it.
+- Steps: return every unit of a paid bill; open the dashboard, Bills > To dispense, and Dispense with that invoice.
+- Expected: not counted, not listed, no Dispense button. Actual: counted in "to dispense", listed, and offered a
+  Dispense button that the service refused.
+- Root cause: only the dispense route applied the rule; the dashboard, bill list and bill detail went by status alone.
+- Fix: one rule in `BillHandler.ReturnedInFull`, used by all four; bill detail gives `returned_in_full`. The stored
+  status stays `paid` (OQ-300).
+- Test: `QaHunt3FlowTests.A_bill_returned_in_full_leaves_the_dispensing_queue_and_counts`;
+  `UiTests.A_day_typed_into_the_screens_reads_back_right_everywhere`.
+
+### QF-3 The main window opens with its screen squeezed into a 200 x 100 corner (FIXED)
+- Severity: blocker. Every role, every sign-in, until the window is maximised or resized.
+- Breaks: US-01 (each role signs in to its screens).
+- Steps: sign in and leave the window at its opening size. Actual: only a corner of the first screen shows, and the
+  same for every menu page.
+- Root cause: `MainForm` sized the page area only from `ClientSizeChanged`, subscribed after docking had already given
+  the area its size, so at the default size it was never called. The default height was also 6 px short of the 540 a
+  screen needs, which brought scroll bars once it was sized.
+- Fix: size it once in the constructor; default client size 1180 x 680.
+- Test: `UiTests.The_main_window_opens_with_its_first_screen_filling_it`.
+
+## Questions for the owner (not counted, no failing test)
+- OQ-300: what status a bill returned in full should read (the queue and counts are QF-2).
+
+## Checked with no defect
+- Data typed into the screens for the main flows, read back in grids, record pop-up, dashboard and reports
+  (`UiTests.Entry.cs`).
+- Every button and F1-F12 on every menu page for owner, assistant, preparer, cashier, pharmacist, chosen staff and a
+  multi-role user (`UiTests.Flows.cs`), pop-ups cancelled and then accepted, with and without a row selected.
+- A day of mixed trading: daily summary, sales report, dashboard, cashier summary, closing message, commission, medicine
+  report and shift close agree with the bills to the cent (`QaHunt3Flows.cs`).
+- No sign-in is refused on every listed route; a power cut while a settlement or refund is saved; a held sale whose batch
+  expires; two counters on the last held unit (`QaHunt3Flows.cs`).

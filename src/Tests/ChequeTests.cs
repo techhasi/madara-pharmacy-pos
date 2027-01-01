@@ -78,12 +78,12 @@ namespace Madara.Tests
         }
 
         [Fact]
-        public void Statuses_move_forward_only_and_a_bounce_changes_no_balance()
+        public void Statuses_move_forward_only_and_only_a_bounce_changes_a_balance()
         {
             var (supplier, bill) = ThreeCheques();
             var owner = _t.Login("owner");
             int Id(string number) => (int)Numbered(List(), number)["id"];
-            Reply Mark(string number, string status, string date = null) => owner.Post($"cheques/{Id(number)}/status", new { status, date });
+            Reply Mark(string number, string status, string date = null) => owner.Post($"cheques/{Id(number)}/status", new { status, date, note = "test" });
             long Owed() => (long)owner.Get("supplier-accounts").Body["suppliers"].Single(s => (int)s["id"] == supplier)["outstanding_cents"];
 
             Assert.Equal(409, Mark("GIVEN1", "cleared").Status);       // not deposited yet
@@ -91,7 +91,7 @@ namespace Madara.Tests
             Assert.Equal(409, Mark("GIVEN1", "cancelled").Status);
             long owed = Owed();
             Assert.Equal(200, Mark("GIVEN1", "bounced").Status);
-            Assert.Equal(owed, Owed());
+            Assert.Equal(owed + 12000, Owed());       // not paid, so owed again (OQ-151)
             Assert.Equal(409, Mark("GIVEN1", "cleared").Status);       // final
             Assert.Equal(200, Mark("BILL1", "bounced").Status);
             Assert.Equal("paid", (string)owner.Get("bills/" + bill["id"]).Body["status"]);
@@ -156,9 +156,9 @@ namespace Madara.Tests
             long Total() => (long)owner.Get("bank-accounts").Body["accounts"][0]["deposited_cents"];
             Assert.Equal(("cheque:12500,cash:1000", 13500L), (Deposits(), Total()));
 
-            owner.Ok($"cheques/{IdOf("HAND1")}/status", new { status = "bounced" });
+            owner.Ok($"cheques/{IdOf("HAND1")}/status", new { status = "bounced", note = "no funds" });
             Assert.Equal(("cheque:5000,cash:1000", 6000L), (Deposits(), Total()));
-            owner.Ok($"cheques/{IdOf("BILL1")}/status", new { status = "bounced" });
+            owner.Ok($"cheques/{IdOf("BILL1")}/status", new { status = "bounced", note = "no funds" });
             Assert.Equal(("cheque:0,cash:1000", 1000L), (Deposits(), Total()));
         }
 
@@ -184,7 +184,7 @@ namespace Madara.Tests
 
             // neither cleared nor bounced before it reached the bank
             Assert.Equal(400, owner.Post(path, new { status = "cleared", date = Date(-2) }).Status);
-            Assert.Equal(400, owner.Post(path, new { status = "bounced", date = Date(-2) }).Status);
+            Assert.Equal(400, owner.Post(path, new { status = "bounced", note = "no funds", date = Date(-2) }).Status);
             owner.Ok(path, new { status = "cleared", date = Date(-1) });
             // a given cheque needs no account of ours
             owner.Ok($"cheques/{IdOf("GIVEN1")}/status", new { status = "deposited" });
@@ -250,7 +250,8 @@ namespace Madara.Tests
                 var s = _t.Login(role, "X1");
                 foreach (var path in new[] { "cheques", "bank-accounts", "bank-deposits" })
                 {
-                    Assert.Equal(403, s.Get(path).Status);
+                    // a preparer may list the cheques, to mark one not paid (OQ-151)
+                    Assert.Equal(role == "preparer" && path == "cheques" ? 200 : 403, s.Get(path).Status);
                     Assert.Equal(403, s.Post(path).Status);
                 }
                 Assert.Equal(403, s.Post("cheques/1/status", new { status = "cleared" }).Status);

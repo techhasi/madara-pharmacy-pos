@@ -252,6 +252,8 @@ namespace Madara.Client.Views
                 int height = room * 57 / 100;
                 if (Tabs.Current == "items")
                     height = Math.Max(height, Math.Min(room - 56, 10 * Theme.Small.Height + 44 + chartCard.Padding.Vertical + chartCard.Margin.Vertical));
+                // else the table under it keeps its header and three rows on a low screen
+                else height = Math.Min(height, Math.Max(100, room - 136));
                 report.RowStyles[1].Height = height;
             };
             report.SizeChanged += (s, e) => _sizeChart();
@@ -708,10 +710,13 @@ namespace Madara.Client.Views
         {
             var figures = new[] { NetSales, BillCount, AverageBill, Discounts, Returns, GrossProfit, Margin };
             if (figures.Any(f => f == null || f.Width <= 0)) return;       // still being built
-            var font = FigureFonts.FirstOrDefault(f => figures.All(x => TextRenderer.MeasureText(x.Text, f).Width <= x.Width))
+            var font = FigureFonts.FirstOrDefault(f => figures.All(x => Fits(TextRenderer.MeasureText(x.Text, f), x.ClientSize)))
                        ?? FigureFonts[FigureFonts.Length - 1];
             foreach (var figure in figures) figure.Font = font;
         }
+
+        // a figure must fit its tile both ways: a short tile on a small screen cuts the bottom of the digits off
+        private static bool Fits(Size needed, Size room) => needed.Width <= room.Width && needed.Height <= room.Height;
 
         // ── export ───────────────────────────────────────────────────────────
         /// <summary>The tab on the screen, with the filters its figures were loaded for.</summary>
@@ -897,7 +902,7 @@ namespace Madara.Client.Views
         private static string ShortMonth(string month) => Month(month).ToString("MMM \\'yy", CultureInfo.InvariantCulture);
 
         internal static string MethodName(string method)
-            => method == "lankaQR" ? "LankaQR" : char.ToUpperInvariant(method[0]) + method.Substring(1);
+            => method == "lankaQR" ? "LankaQR" : method == "credit" ? "Pay later" : char.ToUpperInvariant(method[0]) + method.Substring(1);
 
         internal static readonly Font[] FigureFonts = new[] { 18f, 16f, 15f, 14f, 13f, 12f, 11f, 10f }.Select(s => Theme.Px("Segoe UI Semibold", s)).ToArray();
     }

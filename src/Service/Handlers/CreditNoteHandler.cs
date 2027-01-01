@@ -239,7 +239,9 @@ namespace Madara.Service.Handlers
         private static void CapToReceived(SQLiteConnection conn, CreditNoteDetail note, long billId)
         {
             long received = conn.Long(@"SELECT COALESCE((SELECT SUM(amount_cents) FROM bill_payments
-                                                          WHERE bill_id=b.id AND method NOT IN ('credit','card')),0) - b.change_cents
+                                                          WHERE bill_id=b.id AND method NOT IN ('credit','card')
+                                                            AND NOT EXISTS (SELECT 1 FROM cheques q WHERE q.source_type='bill_payment'
+                                                                            AND q.source_id=bill_payments.id AND q.status='bounced')),0) - b.change_cents
                                         FROM bills b WHERE b.id=@b", ("@b", billId));
             long refunded = conn.Long(@"SELECT COALESCE(SUM(m.amount_cents),0) FROM credit_notes c
                                         JOIN cash_movements m ON m.credit_note_id=c.id

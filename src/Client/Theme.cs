@@ -71,6 +71,16 @@ namespace Madara.Client
                 var font = fonts.FirstOrDefault(f =>
                 {
                     var size = TextRenderer.MeasureText(label.Text, f, room, TextFormatFlags.WordBreak);
+                    // an amount of money stays on one line with its "Rs"
+                    foreach (var line in label.Text.Split('\n'))
+                    {
+                        int money = line.IndexOf("Rs ", StringComparison.Ordinal);
+                        if (money < 0) continue;
+                        if (TextRenderer.MeasureText(line.Substring(money), f).Width > room.Width) return false;
+                        // words before it: a line that wraps must not wrap between the "Rs" and the figure
+                        if (money > 0 && TextRenderer.MeasureText(line, f).Width > room.Width
+                            && TextRenderer.MeasureText(line.Substring(0, money + 2), f).Width <= room.Width) return false;
+                    }
                     return size.Width <= room.Width && size.Height <= height;
                 }) ?? fonts[fonts.Length - 1];
                 if (ReferenceEquals(label.Font, font)) return;

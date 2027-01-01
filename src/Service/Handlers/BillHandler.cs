@@ -25,7 +25,10 @@ namespace Madara.Service.Handlers
                 UserRecord approver = null;
                 if (!string.IsNullOrEmpty(req.OverridePin))
                 {
-                    approver = Credentials.Verify(conn, req.OverrideUsername?.Trim(), req.OverridePin, rc.Station);
+                    // a wrong one stays counted against the address, as a wrong sign-in does
+                    var attempt = rc.Logins.Begin(rc.From);
+                    approver = Credentials.Verify(conn, req.OverrideUsername?.Trim(), req.OverridePin, rc.Station, rc.From);
+                    rc.Logins.Forget(rc.From, attempt);
                     if (!approver.Roles.Contains("owner")) throw new HttpException(403, "only the owner can approve a discount");
                 }
 
@@ -70,6 +73,9 @@ namespace Madara.Service.Handlers
                                   : req.DiscountType == "loyalty" ? Loyalty.Redeem(conn, customer, slip.Wholesale, req.DiscountValue, gross) : 0;
                     if (discount > gross) throw new HttpException(422, "discount is larger than the bill");
                     long net = gross - discount;
+                    // owner, OQ-212: there is no Rs 0 bill; said before asking for payments or an approval
+                    if (net == 0) throw new HttpException(409, "This bill comes to Rs 0 and cannot be saved", "zero_bill");
+                    if (req.Payments.Count == 0) throw new HttpException(400, "payments required");
 
                     string reason = req.DiscountReason?.Trim();
                     if (discount > 0)
@@ -156,7 +162,7 @@ namespace Madara.Service.Handlers
 
         private static void Validate(CreateBillRequest req)
         {
-            if (req.Payments == null || req.Payments.Count == 0) throw new HttpException(400, "payments required");
+            if (req.Payments == null) throw new HttpException(400, "payments required");
             if (!string.IsNullOrEmpty(req.Type) && req.Type != "normal" && req.Type != "retail" && req.Type != "wholesale")
                 throw new HttpException(422, "only retail and wholesale bills are supported");
             if (string.IsNullOrEmpty(req.DiscountType) || req.DiscountType == "none") req.DiscountType = null;
@@ -175,6 +181,14 @@ namespace Madara.Service.Handlers
             }
         }
 
+        /// <summary>SQL, true when every unit on the bill (alias b) has come back: nothing is left to dispense (OQ-180).</summary>
+        internal const string ReturnedInFull = @"((SELECT COALESCE(SUM(l.qty),0) FROM credit_note_lines l JOIN credit_notes c ON c.id=l.credit_note_id
+                                                  WHERE c.original_bill_id=b.id AND c.status<>'cancelled')
+                                                 >= (SELECT COALESCE(SUM(qty),0) FROM bill_lines WHERE bill_id=b.id))";
+
+        private static bool IsReturnedInFull(SQLiteConnection conn, int id)
+            => conn.Long("SELECT " + ReturnedInFull + " FROM bills b WHERE b.id=@id", ("@id", id)) == 1;
+
         // ── POST /api/v1/bills/{id}/dispense ─────────────────────────────────
         public static object Dispense(RequestContext rc)
         {
@@ -189,9 +203,7 @@ namespace Madara.Service.Handlers
                                     ?? throw new HttpException(404, "bill not found");
                     if (status != "paid") throw new HttpException(409, "bill not in paid state");
                     // everything returned: there is nothing left to hand out (a part return: OQ-180)
-                    if (conn.Long(@"SELECT COALESCE(SUM(l.qty),0) FROM credit_note_lines l JOIN credit_notes c ON c.id=l.credit_note_id
-                                    WHERE c.original_bill_id=@id AND c.status<>'cancelled'", ("@id", id))
-                        >= conn.Long("SELECT COALESCE(SUM(qty),0) FROM bill_lines WHERE bill_id=@id", ("@id", id)))
+                    if (IsReturnedInFull(conn, id))
                         throw new HttpException(409, "everything on this bill was returned", "fully_returned");
                     conn.Exec("UPDATE bills SET status='dispensed',dispensed_at=datetime('now'),pharmacist_id=@p WHERE id=@id",
                         ("@p", info.UserId), ("@id", id));
@@ -310,18 +322,22 @@ namespace Madara.Service.Handlers
             if (status != "" && status != "paid" && status != "dispensed" && status != "cancelled")
                 throw new HttpException(400, "unknown status");
 
-            const string where = @" WHERE date(b.paid_at,'localtime') BETWEEN @from AND @to
+            // the paid_at bounds only let the index be used. Past the year 9999 date() gives NULL; '~' sorts after any date
+            const string where = @" WHERE b.paid_at >= date(@from,'-1 day') AND b.paid_at < COALESCE(date(@to,'+2 day'),'~')
+                                    AND date(b.paid_at,'localtime') BETWEEN @from AND @to
                                     AND (@q='' OR b.bill_no LIKE '%' || @q || '%') ";
             var p = new (string, object)[] { ("@from", from), ("@to", to), ("@q", q), ("@status", status) };
 
-            var counts = conn.Rows("SELECT b.status, COUNT(*) FROM bills b" + where + "GROUP BY b.status",
+            // a paid bill that came back in full is not waiting to be dispensed: counted apart, so "all" still holds it
+            const string queue = "CASE WHEN b.status='paid' AND " + ReturnedInFull + " THEN 'returned' ELSE b.status END";
+            var counts = conn.Rows("SELECT " + queue + ", COUNT(*) FROM bills b" + where + "GROUP BY 1",
                 r => new { Status = r.Str(0), Count = r.Int(1) }, p).ToDictionary(x => x.Status, x => x.Count);
             var rows = conn.Rows(@"SELECT b.id, b.bill_no, b.status, b.paid_at, b.net_cents, u.display_name,
                                           (SELECT SUM(qty) FROM bill_lines WHERE bill_id=b.id),
                                           (SELECT GROUP_CONCAT(DISTINCT method) FROM bill_payments WHERE bill_id=b.id),
                                           b.order_no, b.type
                                    FROM bills b JOIN users u ON u.id=b.cashier_id" + where +
-                                 "AND (@status='' OR b.status=@status) ORDER BY b.id DESC LIMIT 200",
+                                 "AND (@status='' OR " + queue + "=@status) ORDER BY b.id DESC LIMIT 200",
                 r => new BillRow
                 {
                     Id = r.Int(0), BillNo = r.Str(1), Status = r.Str(2), PaidAt = r.Str(3), NetCents = r.Num(4),
@@ -341,6 +357,10 @@ namespace Madara.Service.Handlers
                     PaidAt = r.Str(5), ChangeCents = r.Num(6), DiscountReason = r.Str(7), Cashier = r.Str(8), DispensedAt = r.Str(9), Type = r.Str(10), BuyerName = r.Str(11)
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "bill not found");
             bill.DiscountCents = bill.GrossCents - bill.NetCents;
+            bill.ReturnedInFull = IsReturnedInFull(conn, id);
+            bill.FullyReturned = ClaimHandler.FullyReturned(conn, id);
+            bill.PrescriptionDeleted = conn.Long(@"SELECT COUNT(*) FROM bills b JOIN slips s ON s.id=b.slip_id JOIN prescriptions p ON p.id=s.prescription_id
+                                                       WHERE b.id=@id AND p.deleted_at IS NOT NULL", ("@id", id)) > 0;
             bill.OrderNo = OrderNo(conn, id);
             bill.Shop = SettingsHandler.ShopDetails(conn);
             bill.ReceiptHeader = Db.GetSetting(conn, "receipt_header");     // cashiers cannot read settings directly
@@ -351,13 +371,13 @@ namespace Madara.Service.Handlers
                 if (Db.GetSetting(conn, "receipt_show_customer") == "1") bill.CustomerName = CustomerHandler.Name(conn, bill.CustomerId.Value);
             }
             bill.Lines = conn.Rows(@"
-                SELECT l.item_id,l.batch_id,i.name,b.batch_no,b.expiry_date,l.qty,l.unit_price_cents,l.line_total_cents
+                SELECT l.item_id,l.batch_id,i.name,b.batch_no,b.expiry_date,l.qty,l.unit_price_cents,l.line_total_cents,l.id
                 FROM bill_lines l JOIN items i ON i.id=l.item_id JOIN batches b ON b.id=l.batch_id
                 WHERE l.bill_id=@id ORDER BY l.id",
                 r => new BillLineDto
                 {
                     ItemId = r.Int(0), BatchId = r.Int(1), Name = r.Str(2), BatchNo = r.Str(3), ExpiryDate = r.Str(4),
-                    Qty = r.Int(5), UnitPriceCents = r.Num(6), LineTotalCents = r.Num(7)
+                    Qty = r.Int(5), UnitPriceCents = r.Num(6), LineTotalCents = r.Num(7), Id = r.Int(8)
                 }, ("@id", id));
             foreach (var l in bill.Lines) l.MrpCents = PrintedRetail.Unit(conn, l.BatchId, bill.PaidAt);
             bill.Payments = conn.Rows("SELECT method,amount_cents,card_company FROM bill_payments WHERE bill_id=@id ORDER BY id",

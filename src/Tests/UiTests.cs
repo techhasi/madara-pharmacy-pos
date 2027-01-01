@@ -44,7 +44,7 @@ namespace Madara.Tests
                 var given = _answers.Dequeue();
                 return fields.ToDictionary(f => f.Name, f => given.TryGetValue(f.Name, out var v) ? v : f.Value);
             };
-            Printing.Print = (title, doc) => _printed.Add((title, doc));
+            Printing.Print = (title, doc) => { _printed.Add((title, doc)); return true; };
         }
 
         public void Dispose() => _t.Dispose();
@@ -73,7 +73,7 @@ namespace Madara.Tests
         private void Answer(params (string, string)[] values) => _answers.Enqueue(values.ToDictionary(v => v.Item1, v => v.Item2));
 
         /// <summary>Runs on an STA thread with a message loop, as the screens do in the shop.</summary>
-        private static void Sta(Func<Task> body)
+        private static void Sta(Func<Task> body, int seconds = 60)
         {
             Exception failure = null;
             var thread = new Thread(() =>
@@ -91,8 +91,9 @@ namespace Madara.Tests
                 catch (Exception ex) { failure = ex; }
             });
             thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
             thread.Start();
-            Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "screen test hung");
+            Assert.True(thread.Join(TimeSpan.FromSeconds(seconds)), "screen test hung");
             if (failure != null) throw new Xunit.Sdk.XunitException(failure.ToString());
         }
 
@@ -895,7 +896,7 @@ namespace Madara.Tests
         [Theory]
         [InlineData("assistant", "Slip,Returns,Labels,Customers,Attendance")]
         // owner's rule: only the owner and chosen staff add products and receive goods
-        [InlineData("preparer", "Slip,Labels,Items,Stock count,Reorder,Suppliers,Expiring,Attendance")]
+        [InlineData("preparer", "Slip,Labels,Items,Stock count,Reorder,Suppliers,Expiring,Cheques and banking,Attendance")]
         [InlineData("cashier", "Slip,Cashier,Returns,Bills,Claim bills,Customers,Accounts,Attendance")]
         [InlineData("pharmacist", "Dispense,Bills,Claim bills,Labels,Customers,Accounts,Items,Stock count,Expiring,Prescriptions,Attendance")]
         [InlineData("owner", "Dashboard,Slip,Cashier,Dispense,Returns,Bills,Claim bills,Labels,Customers,Accounts,Items,Stock adjustment,Stock count,Goods received,Purchase orders,Reorder,Price update,Suppliers,Expiring,Prescriptions,Cheques and banking,Attendance,Targets,Reports,Medicine sales,Users,Settings,Messages")]

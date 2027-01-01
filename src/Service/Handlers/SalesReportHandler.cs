@@ -189,14 +189,14 @@ namespace Madara.Service.Handlers
                 string today = Db.Today;
                 var p = new (string, object)[] { ("@today", today), ("@soon", StockQueries.SoonDate(conn)) };
                 var report = conn.Rows(@"
-                    SELECT COALESCE(SUM(CASE WHEN b.expiry_date >= @today THEN b.remaining_qty*b.cost_cents END),0),
+                    SELECT COALESCE(SUM(CASE WHEN b.expiry_date >= @today THEN (b.remaining_qty - MIN(b.free_qty, b.remaining_qty))*b.cost_cents END),0),
                            COALESCE(SUM(CASE WHEN b.expiry_date >= @today THEN b.remaining_qty*
                                (SELECT selling_price_cents FROM item_prices WHERE item_id=b.item_id ORDER BY id DESC LIMIT 1) END),0),
-                           COALESCE(SUM(CASE WHEN b.expiry_date < @today THEN b.remaining_qty*b.cost_cents END),0)
+                           COALESCE(SUM(CASE WHEN b.expiry_date < @today THEN (b.remaining_qty - MIN(b.free_qty, b.remaining_qty))*b.cost_cents END),0)
                     FROM batches b WHERE b.remaining_qty>0",
                     r => new StockReportDto { CostCents = r.Num(0), RetailCents = r.Num(1), ExpiredCostCents = r.Num(2) }, ("@today", today))[0];
                 // damaged units are valued apart, whatever their date; none of the figures above holds them
-                var damaged = conn.Rows("SELECT COALESCE(SUM(damaged_qty),0), COALESCE(SUM(damaged_qty*cost_cents),0) FROM batches WHERE damaged_qty>0",
+                var damaged = conn.Rows("SELECT COALESCE(SUM(damaged_qty),0), COALESCE(SUM((damaged_qty - damaged_free_qty)*cost_cents),0) FROM batches WHERE damaged_qty>0",
                     r => new { Qty = r.Num(0), Cost = r.Num(1) })[0];
                 report.DamagedQty = damaged.Qty;
                 report.DamagedCostCents = damaged.Cost;
@@ -219,7 +219,7 @@ namespace Madara.Service.Handlers
                 // '' is the bucket for stock already past its date
                 var months = conn.Rows(@"
                     SELECT CASE WHEN expiry_date < @today THEN '' ELSE substr(expiry_date,1,7) END,
-                           COUNT(*), SUM(remaining_qty), SUM(remaining_qty*cost_cents)
+                           COUNT(*), SUM(remaining_qty), SUM((remaining_qty - MIN(free_qty, remaining_qty))*cost_cents)
                     FROM batches WHERE remaining_qty>0 AND expiry_date < date(@today,'start of month',@ahead) GROUP BY 1",
                     r => new ReportExpiryMonth { Month = r.Str(0), Batches = r.Int(1), Qty = r.Num(2), CostCents = r.Num(3) },
                     ("@today", today), ("@ahead", $"+{ExpiryMonths} months")).ToDictionary(m => m.Month);

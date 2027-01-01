@@ -58,18 +58,33 @@ namespace Madara.Service.Handlers
             if (req.AmountCents <= 0) throw new HttpException(400, "amount must be positive");
             if (req.AmountCents > MaxCents) throw new HttpException(400, "amount is too large");
             if (string.IsNullOrWhiteSpace(req.Reason)) throw new HttpException(400, "reason required");
+            string requestId = Audit.RequestId(req.RequestId), reason = req.Reason.Trim();
 
             using (var conn = Db.Open())
             {
                 long id = 0;
+                string savedAt = null;          // set when this is a repeat of a movement already recorded
                 Db.WithImmediate(conn, () =>
                 {
+                    // checked first: a retry must succeed even if the shift has been closed since
+                    var earlier = Audit.Earlier(conn, "cash_movement", "shift", requestId);
+                    if (earlier != null)
+                    {
+                        var (shift, user, after, at) = earlier.Value;
+                        if (shift != shiftId || user != info.UserId || (string)after["Type"] != req.Type ||
+                            (long)after["AmountCents"] != req.AmountCents || (string)after["Reason"] != reason)
+                            throw new HttpException(409, "request_id was already used for another cash movement", "request_reused");
+                        id = (long)after["id"];
+                        savedAt = at;
+                        return;
+                    }
                     RequireOpenShift(conn, shiftId, info);
                     id = conn.Insert("INSERT INTO cash_movements(shift_id,type,amount_cents,reason,by_user_id) VALUES(@s,@t,@a,@r,@u)",
-                        ("@s", shiftId), ("@t", req.Type), ("@a", req.AmountCents), ("@r", req.Reason.Trim()), ("@u", info.UserId));
-                    Audit.Write(conn, info.UserId, "cash_movement", "shift", shiftId, after: new { req.Type, req.AmountCents, req.Reason });
+                        ("@s", shiftId), ("@t", req.Type), ("@a", req.AmountCents), ("@r", reason), ("@u", info.UserId));
+                    Audit.Write(conn, info.UserId, "cash_movement", "shift", shiftId,
+                        after: new { req.Type, req.AmountCents, Reason = reason, id }, requestId: requestId);
                 });
-                return new { id };
+                return new { id, already_saved_at = savedAt };
             }
         }
 

@@ -138,11 +138,10 @@ namespace Madara.Client.Views
                         e.Graphics.TranslateTransform(-e.PageSettings.HardMarginX, -e.PageSettings.HardMarginY);
                         e.HasMorePages = DrawPage(e.Graphics, claim, ref next, ++page);
                     };
-                    doc.Print();
-                    return true;
+                    return Printing.Send(doc);
                 }
             }
-            catch (Exception ex) when (ex is InvalidPrinterException || ex is System.ComponentModel.Win32Exception)
+            catch (Exception ex)     // whatever went wrong, it must not pass for a printed claim
             {
                 Ui.Error($"Could not print {title}: {ex.Message}\nThe claim is saved; only the printout failed.");
                 return false;

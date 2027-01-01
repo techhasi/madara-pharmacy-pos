@@ -151,6 +151,7 @@ namespace Madara.Client.Views
             Search = Make.Box(220, () => Run(LoadData));
             Customers = Make.Grid("Name:180", "Phone:105", "Agrees to:145", "Tier:90", "Pay later:80", "Owes:80:r", "Points:65:r");
             History = Make.Grid("Date:150", "Bill no:90", "Items:340", "Qty:50:r", "Net:80:r");
+            ColumnFit.Keep(Customers, 0, 180, "Points", "Tier", "Agrees to");      // the pay later limit is never cut
             Count = Make.Label("");
             Bought = Make.Label("Select a customer and press History.");
 
@@ -216,6 +217,7 @@ namespace Madara.Client.Views
                 if (c.Id == selected) row.Selected = true;
             }
             Theme.ApplySort(Customers);
+            ColumnFit.Fit(Customers);
             Count.Text = found.Total == 0 ? (Search.Text.Trim() == "" ? "No customers yet. Press F2 to add one." : "Nobody matches.")
                 : found.Total > found.Customers.Count ? $"{found.Customers.Count} of {found.Total} shown - type more to narrow"
                 : found.Total == 1 ? "1 customer" : $"{found.Total} customers";
@@ -279,7 +281,7 @@ namespace Madara.Client.Views
         {
             var c = Selected();
             if (c == null) return;
-            if (!Ui.Confirm($"Remove the name, telephone, address and date of birth of {c.Name}?\nBills stay. This cannot be undone.")) return;
+            if (!Ui.ConfirmDestructive($"Remove the name, telephone, address and date of birth of {c.Name}?\nBills stay. This cannot be undone.")) return;
             await Api.Post<CustomerDto>($"customers/{c.Id}/anonymise", new { });
             History.Items.Clear();
             await LoadData();

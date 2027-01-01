@@ -62,11 +62,12 @@ namespace Madara.Client.Views
             LabelButton.Enabled = false;
             Info.Text = "";
             _none.Visible = bill == null;
-            DispenseButton.Enabled = bill?.Status == "paid";
+            DispenseButton.Visible = bill?.ReturnedInFull != true;       // nothing left to hand out
+            DispenseButton.Enabled = bill?.Status == "paid" && !bill.ReturnedInFull;
             if (bill == null) return;
 
-            Info.Text = $"{bill.BillNo}  -  {bill.Status.ToUpperInvariant()}  -  Rs {Money.Format(bill.NetCents)}  -  paid {Fmt.Time(bill.PaidAt)}";
-            Info.ForeColor = bill.Status == "paid" ? Theme.Good : Theme.Danger;
+            Info.Text = $"{bill.BillNo}  -  {bill.Status.ToUpperInvariant()}{(bill.ReturnedInFull ? ", ALL RETURNED" : "")}  -  Rs {Money.Format(bill.NetCents)}  -  paid {Fmt.Time(bill.PaidAt)}";
+            Info.ForeColor = DispenseButton.Enabled ? Theme.Good : Theme.Danger;
             foreach (var l in bill.Lines)
                 Lines.Add(l, l.Name, l.BatchNo, l.ExpiryDate, l.Qty).ForeColor = Fmt.ExpiryColor(l.ExpiryDate);
             Theme.ApplySort(Lines);
@@ -76,13 +77,13 @@ namespace Madara.Client.Views
         internal async Task PrintLabel()
         {
             var line = Lines.Selected<BillLineDto>();
-            if (line != null) await LabelDialog.Open(Api, line.Name, Bill.BillNo);
+            if (line != null) await LabelDialog.Open(Api, line.Name, Bill.BillNo, line.ItemId, line.Id);
         }
 
         internal async Task Dispense()
         {
-            if (Bill?.Status != "paid") return;
-            if (!Ui.Confirm($"Dispense {Bill.BillNo}?")) return;
+            if (Bill?.Status != "paid" || Bill.ReturnedInFull) return;
+            if (!Ui.ConfirmDestructive($"Dispense {Bill.BillNo}?")) return;
             await Api.Post<JObject>($"bills/{Bill.Id}/dispense", new { });
             Say($"{Bill.BillNo} dispensed.");
             Show(null);

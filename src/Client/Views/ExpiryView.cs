@@ -62,17 +62,23 @@ namespace Madara.Client.Views
             ShowChips(bands, (int)r["expired"]["batches"], (int)r["expired"]["items"]);
             Bands.Current = typed ? "days" : band == "days" ? "" : band;
 
-            Batches.Items.Clear();
-            foreach (var b in r["batches"])
+            // QP-7: one repaint for the whole list; some thousands of rows took seconds added one at a time
+            Batches.BeginUpdate();
+            try
             {
-                int at = bands.FindIndex(x => x.Days == (int)b["band"]);
-                bool gone = (int)b["days_to_expiry"] < 0;
-                var row = Batches.Add(b, b["item_name"], b["batch_no"], b["expiry_date"], b["days_to_expiry"], b["remaining_qty"],
-                    gone ? "Expired" : at < 0 ? "" : $"{bands[at].From}-{bands[at].Days} days");
-                row.BackColor = (int)b["days_to_expiry"] < 7 ? Theme.TintRed : Theme.BandTint(at);
+                Batches.Items.Clear();
+                foreach (var b in r["batches"])
+                {
+                    int at = bands.FindIndex(x => x.Days == (int)b["band"]);
+                    bool gone = (int)b["days_to_expiry"] < 0;
+                    var row = Batches.Add(b, b["item_name"], b["batch_no"], b["expiry_date"], b["days_to_expiry"], b["remaining_qty"],
+                        gone ? "Expired" : at < 0 ? "" : $"{bands[at].From}-{bands[at].Days} days");
+                    row.BackColor = (int)b["days_to_expiry"] < 7 ? Theme.TintRed : Theme.BandTint(at);
+                }
+                Theme.ApplySort(Batches);
+                Theme.FitColumns(Batches);
             }
-            Theme.ApplySort(Batches);
-            Theme.FitColumns(Batches);
+            finally { Batches.EndUpdate(); }   // a row that cannot be read must not leave the grid frozen
             _none.Visible = Batches.Items.Count == 0;
             int past = Batches.Items.Cast<ListViewItem>().Count(row => (int)((JToken)row.Tag)["days_to_expiry"] < 0);
             Say(past == 0 ? $"{Batches.Items.Count} batch(es) expiring" : $"{Batches.Items.Count} batch(es), {past} already expired");

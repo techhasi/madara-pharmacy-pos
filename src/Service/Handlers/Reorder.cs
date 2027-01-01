@@ -7,7 +7,7 @@ using Madara.Shared;
 namespace Madara.Service.Handlers
 {
     /// <summary>
-    /// Purchase suggestions (OQ-112): the larger of the minimum level and the average daily sales over reorder_sales_days
+    /// Purchase suggestions (OQ-112): the larger of the minimum level and the average daily sales, less returns, over reorder_sales_days
     /// times reorder_cover_days, capped at the maximum, less unexpired stock and what is already on order, in whole packs.
     /// </summary>
     public static class Reorder
@@ -36,9 +36,17 @@ namespace Madara.Service.Handlers
                     last[row.Item] = (row.Supplier, row.Name, row.Cost);
 
                 var rows = conn.Rows(@"
-                    WITH sold AS (SELECT bl.item_id, SUM(bl.qty) AS q FROM bill_lines bl JOIN bills b ON b.id=bl.bill_id
-                                  WHERE b.status<>'cancelled' AND b.paid_at >= date(@from,'-1 day') AND b.paid_at < date(@today,'+2 day')
-                                    AND date(b.paid_at,'localtime') BETWEEN @from AND @today GROUP BY bl.item_id),
+                    WITH moved AS (SELECT bl.item_id, bl.qty FROM bill_lines bl JOIN bills b ON b.id=bl.bill_id
+                                   WHERE b.status<>'cancelled' AND b.paid_at >= date(@from,'-1 day') AND b.paid_at < date(@today,'+2 day')
+                                     AND date(b.paid_at,'localtime') BETWEEN @from AND @today
+                                   UNION ALL
+                                   -- units brought back from sales made in these days are not sales (OQ-210)
+                                   SELECT l.item_id, -l.qty FROM credit_notes c JOIN credit_note_lines l ON l.credit_note_id=c.id
+                                          JOIN bills b ON b.id=c.original_bill_id
+                                   WHERE c.status<>'cancelled' AND b.status<>'cancelled'
+                                     AND b.paid_at >= date(@from,'-1 day') AND b.paid_at < date(@today,'+2 day')
+                                     AND date(b.paid_at,'localtime') BETWEEN @from AND @today),
+                         sold AS (SELECT item_id, MAX(SUM(qty), 0) AS q FROM moved GROUP BY item_id),
                          st AS (SELECT item_id, SUM(remaining_qty) AS q FROM batches WHERE expiry_date>=@today GROUP BY item_id),
                          po AS (SELECT l.item_id, SUM(MAX(l.qty-l.received_qty,0)) AS q FROM purchase_order_lines l
                                 JOIN purchase_orders p ON p.id=l.po_id WHERE p.status IN ('draft','sent','part_received') GROUP BY l.item_id)

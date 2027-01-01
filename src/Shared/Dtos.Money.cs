@@ -123,6 +123,7 @@ namespace Madara.Shared
         [JsonProperty("method")] public string Method;
         [JsonProperty("amount_cents")] public long AmountCents;
         [JsonProperty("cheques")] public int Cheques;
+        [JsonProperty("reversed")] public bool Reversed;
         [JsonProperty("slip_no")] public string SlipNo;
         [JsonProperty("note")] public string Note;
         [JsonProperty("by")] public string By;

@@ -34,7 +34,7 @@ namespace Madara.Service.Handlers
                 long id = 0, total = 0, rounding = 0;
                 Db.WithImmediate(conn, () =>
                 {
-                    var credit = conn.Scalar("SELECT credit_days FROM suppliers WHERE id=@s", ("@s", req.SupplierId))
+                    var credit = conn.Scalar("SELECT credit_days FROM suppliers WHERE id=@s AND active=1", ("@s", req.SupplierId))
                         ?? throw new HttpException(422, "supplier not found");
                     if (req.PurchaseOrderId != null)
                         PurchaseOrderHandler.DemandReceivable(conn, req.PurchaseOrderId.Value, req.SupplierId);
@@ -165,6 +165,8 @@ namespace Madara.Service.Handlers
                         r => new { Status = r.Str(0), Supplier = r.Int(1), NoFigures = r.Int(2) == 1, Net = r.Num(3) }, ("@id", id)).FirstOrDefault()
                         ?? throw new HttpException(404, "grn not found");
                     if (grn.Status != "pending") throw new HttpException(409, "grn already confirmed", "already_confirmed");
+                    if (conn.Long("SELECT COUNT(*) FROM suppliers WHERE id=@s AND active=1", ("@s", grn.Supplier)) == 0)
+                        throw new HttpException(409, "this supplier was removed; the owner has to add it again first", "supplier_removed");
                     // saved before the figures were asked for: it has to be entered again
                     if (grn.NoFigures) throw new HttpException(400, "the invoice gross, discount and net are required");
 
@@ -302,10 +304,10 @@ namespace Madara.Service.Handlers
                 return new
                 {
                     grns = conn.Rows(@"SELECT g.id, g.invoice_date,
-                                              COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id),0),
+                                              COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment')),0),
                                               p.method, p.cheque_no
                                        FROM grns g LEFT JOIN supplier_payments p ON p.id=
-                                              (SELECT MAX(a.payment_id) FROM supplier_payment_allocations a WHERE a.grn_id=g.id)
+                                              (SELECT MAX(a.payment_id) FROM supplier_payment_allocations a WHERE a.grn_id=g.id AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment'))
                                        WHERE g.supplier_id=@s AND g.status='confirmed'
                                          AND TRIM(g.invoice_no)=@n COLLATE NOCASE ORDER BY g.id",
                         r => new { id = r.Int(0), invoice_date = r.Str(1), paid_cents = r.Num(2), paid_method = r.Str(3), cheque_no = r.Str(4) },

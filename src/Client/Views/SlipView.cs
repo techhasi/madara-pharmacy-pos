@@ -81,6 +81,8 @@ namespace Madara.Client.Views
             _expiry.AutoSize = false;
             _expiry.Height = 30;
             _expiry.TextAlign = ContentAlignment.MiddleLeft;
+            // after the layout has finished: words changed during it leave a docked label at its small default size
+            _expiry.SizeChanged += (s, e) => { if (_expiry.IsHandleCreated) _expiry.BeginInvoke((Action)WriteExpiry); };
             var lines = new CardPanel { Dock = DockStyle.Fill };
             lines.Controls.Add(Cart);
             lines.Controls.Add(_expiry);
@@ -113,7 +115,12 @@ namespace Madara.Client.Views
             var left = new Panel { Dock = DockStyle.Left, Width = Math.Max(370, actions.Controls.Cast<Control>().Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + 4) };
             var about = Make.Row(DockStyle.Top, _count, _info);
             about.Padding = new Padding(0);
+            about.WrapContents = false;     // a long name must not push the buttons under it out of sight
             _count.Margin = new Padding(4, 2, 2, 0);
+            _info.AutoSize = false;
+            _info.AutoEllipsis = true;
+            _info.Size = new Size(left.Width - TextRenderer.MeasureText("Number of items: 000", Theme.Small).Width - 24,
+                TextRenderer.MeasureText("Ag", Theme.Small).Height + 1);
             left.Controls.Add(actions);
             left.Controls.Add(about);
             var bottom = new CardPanel { Dock = DockStyle.Bottom, Height = 92 };
@@ -229,7 +236,7 @@ namespace Madara.Client.Views
         {
             if (line == null || !DateTime.TryParseExact(line.Expiry, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             {
-                _expiry.Text = "";
+                _expiryName = _expiry.Text = "";
                 _expiry.BackColor = Theme.Card;
                 return;
             }
@@ -237,8 +244,26 @@ namespace Madara.Client.Views
             int months = (date.Year - DateTime.Today.Year) * 12 + date.Month - DateTime.Today.Month;
             if (DateTime.Today.AddMonths(months) > date) months--;
             string left = days < 0 ? "expired" : months >= 1 ? $"{months} month{(months == 1 ? "" : "s")}" : $"{days} day{(days == 1 ? "" : "s")}";
-            _expiry.Text = $"{line.Name}:  Expires {line.Expiry} \u2014 {left}";
+            _expiryName = line.Name;
+            _expiryDue = $":  Expires {line.Expiry} \u2014 {left}";
+            WriteExpiry();
             _expiry.BackColor = Theme.ExpiryBandTint(days, (IReadOnlyList<int>)_bands ?? new int[0]);
+        }
+
+        private string _expiryName = "", _expiryDue = "";
+
+        /// <summary>A long medicine name is shortened so that the date and the time left are always seen.</summary>
+        private void WriteExpiry()
+        {
+            if (string.IsNullOrEmpty(_expiryName)) return;
+            int room = _expiry.Width - 8;
+            bool Fits(string words) => TextRenderer.MeasureText(words, _expiry.Font, Size.Empty, TextFormatFlags.NoPrefix).Width <= room;
+            string text = _expiryName + _expiryDue;
+            // by whole characters as read: a Sinhala vowel sign stays with its letter
+            var starts = StringInfo.ParseCombiningCharacters(_expiryName);
+            for (int keep = starts.Length - 1; keep > 0 && !Fits(text); keep--)
+                text = _expiryName.Substring(0, starts[keep]).TrimEnd() + "..." + _expiryDue;
+            _expiry.Text = text;
         }
 
         internal async Task<ItemSearchResponse> DoSearch(string q)

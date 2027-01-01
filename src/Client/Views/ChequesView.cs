@@ -23,18 +23,24 @@ namespace Madara.Client.Views
         internal readonly Label Summary;
         private readonly Dictionary<string, Control> _pages = new Dictionary<string, Control>();
         private bool _stale;        // the tab or a filter moved while something was running
+        private readonly bool _owner;       // a preparer only looks and marks a cheque not paid (OQ-151)
 
         private static readonly ReportView.Choice[] Directions =
             { new ReportView.Choice("", "All"), new ReportView.Choice("received", "Received"), new ReportView.Choice("given", "Given") };
         private static readonly ReportView.Choice[] Statuses =
             new[] { new ReportView.Choice("", "All") }.Concat(new[] { "pending", "deposited", "cleared", "bounced", "cancelled" }
-                .Select(s => new ReportView.Choice(s, Capital(s)))).ToArray();
+                .Select(s => new ReportView.Choice(s, Shown(s)))).ToArray();
 
         private static string Capital(string s) => char.ToUpperInvariant(s[0]) + s.Substring(1);
 
+        /// <summary>The stored status "bounced" is shown as "Not paid".</summary>
+        private static string Shown(string status) => status == "bounced" ? "Not paid" : Capital(status);
+
         public ChequesView(Api api) : base(api)
         {
-            Tabs = new FilterBar(Reload, ("", "Cheques"), ("accounts", "Bank accounts"), ("deposits", "Deposits"));
+            _owner = api.Is("owner");
+            Tabs = _owner ? new FilterBar(Reload, ("", "Cheques"), ("accounts", "Bank accounts"), ("deposits", "Deposits"))
+                          : new FilterBar(Reload, ("", "Cheques"));
             Direction = Make.Combo(120);
             Direction.Items.AddRange(Directions);
             Direction.SelectedIndex = 0;
@@ -61,18 +67,27 @@ namespace Madara.Client.Views
                 => Theme.KeyHint(Make.Button(text, () => Do(action), back), key);
 
             var filters = Make.Row(DockStyle.Top, Make.Label("Type"), Direction, Make.Label("Status"), Status, DueOnly, DueDays, Make.Label("days"));
-            var actions = Make.Row(DockStyle.Top,
+            var notPaid = Key("Not paid", "F8", () => Mark("bounced"), Color.Firebrick);
+            var actions = !_owner ? Make.Row(DockStyle.Top, notPaid) : Make.Row(DockStyle.Top,
                 Key("Received cheque", "F2", NewCheque, Theme.Accent),
                 Key("Deposit to bank", "F4", DepositCheques),
                 Key("Deposited", "F6", () => Mark("deposited")),
                 Key("Cleared", "F7", () => Mark("cleared")),
-                Key("Bounced", "F8", () => Mark("bounced"), Color.Firebrick),
-                Key("Cancel cheque", "F9", () => Mark("cancelled"), Color.Firebrick));
+                notPaid,
+                Key("Cancel cheque", "F9", () => Mark("cancelled"), Color.Firebrick),
+                Key("Reverse entry", "Del", ReverseCheque, Color.Firebrick));
             var cheques = Page("", Cheques);
             cheques.Controls.Add(actions);
             cheques.Controls.Add(filters);
-            Page("accounts", Accounts).Controls.Add(Make.Row(DockStyle.Top, Key("New account", "F2", NewAccount, Theme.Accent)));
-            Page("deposits", Deposits).Controls.Add(Make.Row(DockStyle.Top, Key("Cash deposit", "F2", DepositCash, Theme.Accent)));
+            var accounts = Page("accounts", Accounts);
+            var deposits = Page("deposits", Deposits);
+            if (_owner)
+            {
+                accounts.Controls.Add(Make.Row(DockStyle.Top, Key("New account", "F2", NewAccount, Theme.Accent),
+                    Key("Remove account", "Del", RemoveAccount, Color.Firebrick)));
+                deposits.Controls.Add(Make.Row(DockStyle.Top, Key("Cash deposit", "F2", DepositCash, Theme.Accent),
+                    Key("Reverse deposit", "Del", ReverseDeposit, Color.Firebrick)));
+            }
 
             Controls.Add(Summary);
             Controls.Add(Tabs);
@@ -107,6 +122,7 @@ namespace Madara.Client.Views
         public override bool HandleKey(Keys key)
         {
             Func<Task> action = null;
+            if (!_owner && key != Keys.F8) return false;
             if (key == Keys.F2) action = Tabs.Current == "accounts" ? NewAccount : Tabs.Current == "deposits" ? DepositCash : (Func<Task>)NewCheque;
             else if (Tabs.Current == "")
             {
@@ -116,6 +132,9 @@ namespace Madara.Client.Views
                 else if (key == Keys.F8) action = () => Mark("bounced");
                 else if (key == Keys.F9) action = () => Mark("cancelled");
             }
+            if (key == Keys.Delete && Tabs.Current == "accounts" && Accounts.Focused) action = RemoveAccount;
+            if (key == Keys.Delete && _owner && Tabs.Current == "" && Cheques.Focused) action = ReverseCheque;
+            if (key == Keys.Delete && Tabs.Current == "deposits" && Deposits.Focused) action = ReverseDeposit;
             if (action == null) return false;
             Do(action);
             return true;
@@ -160,7 +179,7 @@ namespace Madara.Client.Views
                             d.Cheques == 0 ? "" : d.Cheques.ToString(CultureInfo.InvariantCulture), d.SlipNo, d.Note, d.By);
                 });
                 Summary.Text = deposits.Count == 0 ? "No deposits recorded yet. Cash: press F2. Cheques: choose them on the Cheques tab, then F4."
-                    : $"{deposits.Count} deposit(s), Rs {Money.Format(deposits.Sum(d => d.AmountCents))} in all.";
+                    : $"{deposits.Count} deposit(s), Rs {Money.Format(deposits.Where(d => !d.Reversed).Sum(d => d.AmountCents))} in all.";
             }
             else
             {
@@ -172,7 +191,7 @@ namespace Madara.Client.Views
                     foreach (var c in list.Cheques)
                     {
                         var row = Cheques.Add(c, c.Party, Capital(c.Direction), c.DueDate ?? "not given", c.ChequeNo, c.Bank, Money.Format(c.AmountCents),
-                            c.StatusDate == null ? Capital(c.Status) : $"{Capital(c.Status)} {c.StatusDate}", c.Details);
+                            c.StatusDate == null ? Shown(c.Status) : $"{Shown(c.Status)} {c.StatusDate}", c.Details);
                         if (c.Status == "bounced") row.ForeColor = Theme.Danger;
                         else if (c.Status == "pending" && c.DueDate != null && Fmt.DaysTo(c.DueDate) <= 0) row.BackColor = Theme.TintOrange;
                     }
@@ -201,19 +220,28 @@ namespace Madara.Client.Views
             var cheque = chosen[0];
             // a received cheque is deposited into one of the shop's accounts
             if (status == "deposited" && cheque.Direction == "received") { await DepositCheques(); return; }
-            var v = Ui.Ask($"Mark cheque {cheque.ChequeNo} {status}", new[]
+            bool notPaid = status == "bounced";
+            var v = Ui.AskDestructive($"Mark cheque {cheque.ChequeNo} {(notPaid ? "not paid" : status)}", new[]
             {
-                Field.Text("date", "Date (yyyy-MM-dd)", ReportView.Iso(DateTime.Today)), Field.Text("note", "Note")
+                Field.Text("date", "Date (yyyy-MM-dd)", ReportView.Iso(DateTime.Today)), Field.Text("note", notPaid ? "Reason" : "Note")
             });
             if (v == null) return;
-            await Api.Post<JObject>($"cheques/{cheque.Id}/status", new ChequeStatusRequest { Status = status, Date = v["date"].Trim(), Note = v["note"] });
+            if (notPaid && v["note"].Trim() == "") { Ui.Error("Enter the reason."); return; }
+            var done = await Api.Post<JObject>($"cheques/{cheque.Id}/status", new ChequeStatusRequest { Status = status, Date = v["date"].Trim(), Note = v["note"] });
             await LoadData();
-            string marked = $"Cheque {cheque.ChequeNo} for Rs {Money.Format(cheque.AmountCents)} is marked {status}.\n\n";
-            if (cheque.Direction == "given" && (status == "bounced" || status == "cancelled"))
+            string marked = $"Cheque {cheque.ChequeNo} for Rs {Money.Format(cheque.AmountCents)} is marked {(notPaid ? "not paid" : status)}.\n\n";
+            if (cheque.Direction == "given" && status == "cancelled")
                 Ui.Info(marked + "WARNING: the supplier dues still show this cheque as PAID. Nothing has been changed there: " +
                         "correct the supplier's account by hand.");
-            else if (status == "bounced")
-                Ui.Info(marked + "No balance or bill has been changed. Record the correction yourself: collect the money, or correct the customer's account.");
+            else if (notPaid)
+            {
+                string account = (string)done["account"];
+                Ui.Info(marked + (account == "supplier" ? "The amount is back on what we owe the supplier."
+                                : account == "customer" ? "The amount is back on what the customer owes."
+                                : account == "no_account" ? "The bill has no customer, so no account was changed. Collect the money by hand."
+                                : account == "bill_cancelled" ? "Its bill was cancelled, so no account was changed. Check the bill's credit note."
+                                : "This cheque paid no account, so no balance was changed."));
+            }
         }
 
         internal async Task NewCheque()
@@ -231,6 +259,27 @@ namespace Madara.Client.Views
             Say("Cheque recorded");
         }
 
+        internal async Task ReverseCheque()
+        {
+            var chosen = Chosen;
+            if (chosen.Count != 1) { Ui.Error("Choose one cheque first."); return; }
+            var c = chosen[0];
+            if (!await OwnerRemove.Ask(Api, $"Reverse cheque {c.ChequeNo}, Rs {Money.Format(c.AmountCents)}",
+                                       "Use this for an entry made by mistake. A cheque from a payment reverses that payment too.", $"cheques/{c.Id}/reverse")) return;
+            await LoadData();
+            Say("Entry reversed.");
+        }
+
+        internal async Task ReverseDeposit()
+        {
+            var d = Deposits.Selected<BankDepositDto>();
+            if (d == null || d.Reversed) { Ui.Error("Choose a deposit that is not reversed."); return; }
+            if (!await OwnerRemove.Ask(Api, $"Reverse the deposit of Rs {Money.Format(d.AmountCents)}, {d.Date}",
+                                       "It leaves the account's total. Its cheques are waiting again.", $"bank-deposits/{d.Id}/reverse")) return;
+            await LoadData();
+            Say("Deposit reversed.");
+        }
+
         internal async Task NewAccount()
         {
             var v = Ui.Ask("New bank account", new[]
@@ -238,6 +287,16 @@ namespace Madara.Client.Views
             if (v == null) return;
             await Api.Post<JObject>("bank-accounts", new BankAccountDto { Bank = v["bank"], Branch = v["branch"], AccountName = v["name"], AccountNo = v["number"] });
             await LoadData();
+        }
+
+        internal async Task RemoveAccount()
+        {
+            var account = Accounts.Selected<BankAccountDto>();
+            if (account == null) { Ui.Error("Choose an account in the list first."); return; }
+            if (!Ui.ConfirmDestructive($"Remove the account {account}? Its deposits are kept. Adding the same number again brings it back.")) return;
+            await Api.Post<JObject>($"bank-accounts/{account.Id}/deactivate", new { });
+            await LoadData();
+            Say("Account removed.");
         }
 
         private async Task<List<BankAccountDto>> AccountsToUse()
@@ -268,7 +327,7 @@ namespace Madara.Client.Views
         {
             var accounts = await AccountsToUse();
             if (accounts.Count == 0) return;
-            var v = Ui.Ask("Cash deposit", DepositFields(accounts, Field.Text("amount", "Amount (Rs)")));
+            var v = Ui.AskDestructive("Cash deposit", DepositFields(accounts, Field.Text("amount", "Amount (Rs)")));
             if (v == null) return;
             if (!Money.TryParse(v["amount"], out long cents) || cents <= 0) { Ui.Error("Enter the amount in rupees, for example 2500.00"); return; }
             await Save(accounts, v, "cash", cents, null);
@@ -284,7 +343,7 @@ namespace Madara.Client.Views
             }
             var accounts = await AccountsToUse();
             if (accounts.Count == 0) return;
-            var v = Ui.Ask($"Deposit {chosen.Count} cheque(s), Rs {Money.Format(chosen.Sum(c => c.AmountCents))}", DepositFields(accounts));
+            var v = Ui.AskDestructive($"Deposit {chosen.Count} cheque(s), Rs {Money.Format(chosen.Sum(c => c.AmountCents))}", DepositFields(accounts));
             if (v == null) return;
             await Save(accounts, v, "cheque", 0, chosen.Select(c => c.Id).ToList());
         }

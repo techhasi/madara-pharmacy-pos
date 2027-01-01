@@ -172,11 +172,17 @@ namespace Madara.Client.Views
             {
                 var button = new FlatButton { Text = name, Dock = DockStyle.Fill, Kind = ButtonKind.Tile };
                 button.Click += (s, e) => { _section = name; ShowSection(); };
-                var slot = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(0, 0, 0, 6) };
+                var slot = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 0, 0, 5) };      // all nine on a 1280x720 screen
                 slot.Controls.Add(button);
                 menu.Controls.Add(slot);
                 Sections.Insert(0, button);
             }
+            // lower still (150% scaling leaves less) the rows are shortened, so that the last one is not cut off
+            menu.SizeChanged += (s, e) =>
+            {
+                int high = Math.Max(34, Math.Min(44, menu.ClientSize.Height / names.Count));
+                foreach (Control slot in menu.Controls) slot.Height = high;
+            };
 
             _title = new Label { Dock = DockStyle.Top, Height = 34, Font = Theme.Heading };
             _form = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true };
@@ -309,7 +315,11 @@ namespace Madara.Client.Views
         private void TestPrint()
         {
             if (!SavePrinter()) return;
-            Printing.Print("Test page", Printing.TestPage(PrinterChoice.Load()));
+            if (!Printing.Print("Test page", Printing.TestPage(PrinterChoice.Load())))
+            {
+                Say("The test page was not printed.");
+                return;
+            }
             Say("Test page sent. This printer is now used for receipts on this PC.");
         }
 

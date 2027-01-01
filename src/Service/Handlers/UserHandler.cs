@@ -57,7 +57,8 @@ namespace Madara.Service.Handlers
                 long id = 0;
                 Db.WithImmediate(conn, () =>
                 {
-                    if (conn.Scalar("SELECT id FROM users WHERE username=@u", ("@u", username)) != null)
+                    // names that differ only in capitals would be two people who look the same on every screen
+                    if (conn.Scalar("SELECT id FROM users WHERE username=@u COLLATE NOCASE", ("@u", username)) != null)
                         throw new HttpException(409, "username taken");
                     id = conn.Insert("INSERT INTO users(username,display_name,pin_hash,role,active,can_manage_stock) VALUES(@u,@d,@p,@r,1,@m)",
                         ("@u", username), ("@d", display), ("@p", hash), ("@r", main), ("@m", req.CanManageStock == true ? 1 : 0));
@@ -85,6 +86,7 @@ namespace Madara.Service.Handlers
             {
                 UserDto after = null;
                 List<string> changed = null;
+                bool stockChanged = false;
                 Db.WithImmediate(conn, () =>
                 {
                     var found = conn.Rows(Select + " WHERE id=@id", Map, ("@id", id));
@@ -92,6 +94,8 @@ namespace Madara.Service.Handlers
                     var before = found[0];
                     // an old counter sends the one role it knows with every edit: unchanged, it keeps the others
                     changed = req.Roles == null && req.Role == before.Role ? null : roles;
+                    // the edit form sends the ticked roles every time: the same ones are no change and sign nobody out
+                    if (changed != null && System.Linq.Enumerable.SequenceEqual(changed, before.Roles)) changed = null;
                     conn.Exec(@"UPDATE users SET display_name=COALESCE(@d,display_name), role=COALESCE(@r,role),
                                   active=COALESCE(@a,active), can_manage_stock=COALESCE(@m,can_manage_stock), pin_hash=COALESCE(@h,pin_hash),
                                   locked_until=CASE WHEN @h IS NULL THEN locked_until ELSE NULL END
@@ -103,11 +107,14 @@ namespace Madara.Service.Handlers
                     if (conn.Long("SELECT COUNT(*) FROM users WHERE role='owner' AND active=1") == 0)
                         throw new HttpException(422, "there must be at least one active owner", "last_owner");
                     after = conn.Rows(Select + " WHERE id=@id", Map, ("@id", id))[0];
+                    stockChanged = after.CanManageStock != before.CanManageStock;
                     Audit.Write(conn, info.UserId, "user_patch", "user", id,
                         new { before.DisplayName, before.Roles, before.Active, before.CanManageStock },
                         new { after.DisplayName, after.Roles, after.Active, after.CanManageStock, pin_changed = hash != null });
                 });
+                // chosen staff changes the menu and the cost columns, which the counter only reads at sign-in: it is told
                 if (req.Pin != null || changed != null || req.Active == false) TokenStore.RevokeUser(id);
+                else if (stockChanged) TokenStore.MarkStale(id);
                 // the copy of the data key under the old PIN goes; without a PIN here a new one waits for the next sign-in
                 if (req.Pin != null || after.Role != "owner" || !after.Active) OwnerKeys.Current.Remove(id);
                 if (req.Pin != null && after.Role == "owner" && after.Active) OwnerKeys.Current.Refresh(conn, id, req.Pin, hash);

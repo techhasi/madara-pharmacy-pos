@@ -17,6 +17,10 @@
     <Reference Include="System.Net.Http" />
   </ItemGroup>
   <ItemGroup>
+    <!-- docs/schema.sql as earlier builds had it, for the upgrade tests -->
+    <EmbeddedResource Include="Fixtures\schema-v*.sql" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Service\MadaraService.csproj" />
     <ProjectReference Include="..\Client\MadaraClient.csproj" />
     <Reference Include="System.Windows.Forms" />

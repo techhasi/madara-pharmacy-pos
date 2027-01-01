@@ -32,6 +32,34 @@ namespace Madara.Tests
         }
 
         [Fact]
+        public void Delete_claim_button_is_the_owners_and_needs_a_reason() => Sta(async () =>
+        {
+            ClaimPrint.Print = (title, claim) => true;
+            await SellOne();
+            var view = new ClaimView(await SignIn("owner", "O1"));
+            var f = Host(view);
+            await view.LoadData();
+            view.BillNo.Text = (string)_t.Sql(c => c.Text("SELECT bill_no FROM bills"));
+            await view.FindBill();
+            view.Patient.Text = "Nimal Fernando";
+            view.Age.Text = "62";
+            view.Doctor.Text = "Dr Silva";
+            await view.MakeClaim();
+            view.Claims.Items[0].Selected = true;
+            Shot(f, "claim-3-delete");
+
+            _answers.Enqueue(new Dictionary<string, string> { { "reason", " " } });
+            await view.Delete();
+            Assert.StartsWith("Type why", _errors.Last());
+            Assert.Single(view.Claims.Items);
+
+            _answers.Enqueue(new Dictionary<string, string> { { "reason", "made twice" } });
+            await view.Delete();
+            Assert.Empty(view.Claims.Items);
+            Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM audit_log WHERE action='claim_delete'"));
+        });
+
+        [Fact]
         public void Claim_bill_is_made_printed_and_reprinted_as_a_copy() => Sta(async () =>
         {
             var claims = new List<ClaimDto>();

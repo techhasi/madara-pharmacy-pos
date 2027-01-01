@@ -12,6 +12,7 @@ namespace Madara.Client.Views
         private const string LabelPrinterDefault = "Windows default printer";
 
         internal ComboBox LabelPrinters, LabelSizes;
+        internal NumericUpDown LabelWidth, LabelHeight;
         private string _shownLabel;
 
         /// <summary>Settings holding one phrase per line.</summary>
@@ -47,25 +48,36 @@ namespace Madara.Client.Views
             LabelPrinters.SelectedIndex = Math.Max(0, LabelPrinters.Items.IndexOf(choice.Printer));
             LabelSizes = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Font = Theme.Input };
             LabelSizes.Items.AddRange(LabelSize.All);
-            LabelSizes.SelectedItem = LabelSize.Find(choice.Size);
+            LabelSizes.Items.Add(new LabelSize { Key = LabelSize.CustomKey, Name = "Custom size (width x height)" });
+            LabelSizes.SelectedItem = choice.Stock.Key == LabelSize.CustomKey ? LabelSizes.Items[LabelSizes.Items.Count - 1] : LabelSize.Find(choice.Size);
+            NumericUpDown Mm(int min, int max, int value) => new NumericUpDown
+                { Minimum = min, Maximum = max, Value = Math.Min(max, Math.Max(min, value)), Width = 90, Font = Theme.Input };
+            LabelWidth = Mm(LabelSize.MinWidthMm, LabelSize.MaxWidthMm, choice.WidthMm);
+            LabelHeight = Mm(LabelSize.MinHeightMm, LabelSize.MaxHeightMm, choice.HeightMm);
             _shownLabel = LabelShown;
 
             _printers.Controls.Add(new Label { Text = "Label printer for this counter", AutoSize = true, Font = Theme.Heading, Margin = new Padding(4, 16, 4, 4) });
             _printers.Controls.Add(Make.Field("Label printer", LabelPrinters, 320));
             _printers.Controls.Add(Make.Field("Label size", LabelSizes, 320));
+            var custom = Make.Row(DockStyle.None, Make.Field("Width (mm)", LabelWidth, 110), Make.Field("Height (mm)", LabelHeight, 110));
+            _printers.Controls.Add(custom);
+            void ShowCustom() => custom.Visible = ((LabelSize)LabelSizes.SelectedItem).Key == LabelSize.CustomKey;
+            LabelSizes.SelectedIndexChanged += (s, e) => ShowCustom();
+            ShowCustom();
             var test = Make.Button("Print test label", TestLabel);
             test.Margin = new Padding(4, 8, 4, 4);
             _printers.Controls.Add(test);
         }
 
-        private string LabelShown => LabelPrinters.SelectedIndex + "/" + LabelSizes.SelectedIndex;
+        private string LabelShown => $"{LabelPrinters.SelectedIndex}/{LabelSizes.SelectedIndex}/{LabelWidth.Value}x{LabelHeight.Value}";
 
         private bool SaveLabelPrinter()
         {
             var choice = new LabelChoice
             {
                 Printer = LabelPrinters.SelectedIndex <= 0 ? "" : (string)LabelPrinters.SelectedItem,
-                Size = ((LabelSize)LabelSizes.SelectedItem).Key
+                Size = ((LabelSize)LabelSizes.SelectedItem).Key,
+                WidthMm = (int)LabelWidth.Value, HeightMm = (int)LabelHeight.Value
             };
             if (!choice.Save()) return false;
             _shownLabel = LabelShown;
@@ -76,8 +88,12 @@ namespace Madara.Client.Views
         {
             if (!SaveLabelPrinter()) return;
             string Value(string key) => Inputs.TryGetValue(key, out var box) ? box.Text : "";
-            Labels.Print(Labels.TestLabel(Value("shop_name"), Value("shop_phone")), LabelSize.Find(LabelChoice.Load().Size), 1);
-            Say("Test label sent. This printer is now used for labels on this PC.");
+            if (!Labels.Print(Labels.TestLabel(Value("shop_name"), Value("shop_phone")), LabelChoice.Load().Stock, 1))
+            {
+                Say("The test label was not printed.");
+                return;
+            }
+            Say("Test label sent. This printer is now used for labels on this PC. A PDF file takes a few seconds to fill; open it after that.");
         }
     }
 }

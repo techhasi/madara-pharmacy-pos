@@ -17,16 +17,17 @@ namespace Madara.Service.Handlers
             {
                 var totals = conn.Rows(@"SELECT COUNT(*), COALESCE(SUM(gross_cents),0),
                                                 COALESCE(SUM(gross_cents-net_cents),0), COALESCE(SUM(net_cents),0)
-                                         FROM bills WHERE date(paid_at,'localtime')=@d",
+                                         FROM bills WHERE paid_at >= date(@d,'-1 day') AND paid_at < date(@d,'+2 day') AND date(paid_at,'localtime')=@d",
                     r => new { Count = r.Num(0), Gross = r.Num(1), Discount = r.Num(2), Net = r.Num(3) }, ("@d", date))[0];
 
                 // cash is shown net of the change handed back
                 var byMethod = conn.Rows(@"
                     SELECT p.method, SUM(p.amount_cents)
                          - CASE WHEN p.method='cash' THEN
-                             COALESCE((SELECT SUM(change_cents) FROM bills WHERE date(paid_at,'localtime')=@d),0) ELSE 0 END
+                             COALESCE((SELECT SUM(change_cents) FROM bills WHERE paid_at >= date(@d,'-1 day') AND paid_at < date(@d,'+2 day')
+                                       AND date(paid_at,'localtime')=@d),0) ELSE 0 END
                     FROM bill_payments p JOIN bills b ON b.id=p.bill_id
-                    WHERE date(b.paid_at,'localtime')=@d
+                    WHERE b.paid_at >= date(@d,'-1 day') AND b.paid_at < date(@d,'+2 day') AND date(b.paid_at,'localtime')=@d
                     GROUP BY p.method ORDER BY p.method",
                     r => new { method = r.Str(0), amount_cents = r.Num(1) }, ("@d", date));
 

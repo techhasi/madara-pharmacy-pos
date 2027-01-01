@@ -6,7 +6,9 @@ Auth: `Authorization: Bearer <token>` plus `X-Station: <station>` on every call 
 Errors: `{ error: string, code?: string }`. Codes: `locked`, `price_mismatch`, `no_price`, `discount_override_required`, `shift_required`, `payment_insufficient`, `overpaid`, `card_number_rejected`, `cancel_window_elapsed`, `already_returned`, `non_returnable`, `over_return`, `last_owner`, `card_company_required`, `over_refund`.
 Money: all `_cents` fields are `INTEGER` (LKR x 100). Percent fields are basis points (`2000` = 20.00%).
 Timestamps: ISO-8601 UTC strings, e.g. `2026-12-30T07:15:21.123Z`.
+A response field whose value is null is left out.
 Common errors: `400` validation, `401` missing/invalid token, `403` role denied, `404` not found, `409` concurrency/stock conflict, `422` business rule violation, `500` internal.
+A request body over 1 MB is refused with `413`; a sign-in `station` over 64 characters with `400`.
 
 ---
 
@@ -16,7 +18,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Role: public
 - Request: `{ username: string, pin: string, station: string }`
 - Response 200: `{ token: string, user: { id: int, username: string, display_name: string, role: string, roles: string[], can_manage_stock: bool }, shift_id: int|null, expires_at: string }`
-- Errors: 400 invalid body, 401 bad credentials, 403 inactive user.
+- Errors: 400 invalid body, 401 bad credentials (an unknown name is answered the same); the 3rd and 4th failures in 10 minutes say how many tries are left (2, then 1) and the 5th is 401 `locked` "locked for 15 minutes"; after that 403 `locked` (any name), 403 inactive user (only with the right PIN), 429 `too_many_attempts`.
 
 ### POST /auth/logout
 - Role: any authenticated
@@ -37,7 +39,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 
 ### GET /items/{id}
 - Role: assistant+ (cost stripped for assistant)
-- Response 200: full item record, current `item_prices`, categories, barcodes.
+- Response 200: the fields of one `/items/search` row. Barcodes and the editable fields are in `GET /items/{id}/details` (section 13); categories are not returned.
 - Errors: 401, 403, 404.
 
 ### GET /items/{id}/batches
@@ -45,7 +47,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Query: `include_expired: bool=false`
 - Response 200: `{ batches: [{ id, batch_no, expiry_date, remaining_qty, available_qty, damaged_qty, cost_cents?: int }] }`
 - `remaining_qty` and `available_qty` are sellable units; `damaged_qty` is set aside and never sold or reserved. `GET /items` rows also carry `damaged_qty`.
-- `free_qty` (batches and `GET /items` rows) is how many of the sellable units came free: invoice bonus units and expiry replacements. Paid units are taken as sold first.
+- `free_qty` (batches and `GET /items` rows) is how many of the sellable units came free: invoice bonus units and expiry replacements. Paid units are taken as sold first. Free units cost nothing: profit and every stock, damaged and write-off value count paid units only.
 - `available_qty = remaining_qty - sum(open stock_reservations.qty)`. `cost_cents` only for the owner and chosen staff. `include_empty=true` also lists batches with nothing left.
 - Errors: 401, 403, 404.
 
@@ -62,10 +64,10 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 
 ### GET /slips/{id}
 - Role: assistant+
-- Response 200: slip + lines + reservation status.
+- Response 200: `{ id, slip_no, status, expires_at, wholesale, lines: [...] }`. `status` `open` means the stock is still reserved.
 - Errors: 401, 404.
 
-### GET /slips?status=open&cashier=unassigned
+### GET /slips?status=open
 - Role: cashier | owner
 - Response 200: `{ slips: [...] }`
 - Each slip: `id`, `slip_no`, `status`, `expires_at`, `created_at`, `created_by` (display name), `total_cents`. Newest first, at most 100.
@@ -98,12 +100,12 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Role: pharmacist | owner
 - Request: `{ notes?: string }`
 - Response 200: `{ id, status: "dispensed", dispensed_at, pharmacist_id }`
-- Errors: 401, 403, 404, 409 (not in `paid` state).
+- Errors: 401, 403, 404, 409 (not in `paid` state, or `fully_returned`).
 
 ### POST /bills/{id}/cancel
 - Role: owner
 - Request: `{ reason: string, return_to_stock: bool }`
-- Response 200: `{ bill: {...}, credit_note: { id, cn_no, total_cents } }`
+- Response 200: `{ bill: { id, status: "cancelled" }, credit_note: { id, cn_no, total_cents, status }, account_reversed_cents }`
 - Rule: only within 24 h of `paid_at`; creates credit note; if `return_to_stock=true`, increments batches.
 - Errors: 401, 403, 404, 409 (outside 24 h window → 422).
 
@@ -170,7 +172,7 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 ### PUT /settings/{key}
 - Role: owner
 - Request: `{ value: string }`
-- Response 200: `{ key, value, updated_at }`
+- Response 200: `{ key, value }`
 - Audit: writes before/after to `audit_log`.
 - Errors: 400, 401, 403, 404.
 
@@ -195,7 +197,10 @@ Common errors: `400` validation, `401` missing/invalid token, `403` role denied,
 - Role: owner
 - Request: `{ display_name?, pin?, roles?, active?, can_manage_stock? }` (`roles` replaces the whole set)
 - Only an owner may grant or remove the owner role (the endpoint is owner only).
-- Changing roles, PIN or deactivating signs the person out. Role changes are written to the audit log.
+- Changing roles, PIN or deactivating signs the person out; a value sent unchanged does not. Changing `can_manage_stock`
+  takes effect at once in the service; responses to that person then carry `X-Permissions-Changed: 1`, and the counter
+  signs them out at the next change of screen.
+  Role changes are written to the audit log.
 - Response 200: user record.
 - Errors: 400, 401, 403, 404, 422 `last_owner` (the last active owner keeps the owner role).
 
@@ -253,9 +258,12 @@ Where this section differs from the text above, this section is what the service
 - `POST /bills` accepts `override_username` and `override_pin` (owner) for a discount above the limit.
   `discount_type` is `percent` (value in basis points) or `fixed` (value in cents).
 - `GET /bills?bill_no=BL000001` and `GET /bills/{id}` also return `discount_cents`, `discount_reason`, `cashier`,
+  `dispensed_at`, `returned_in_full`, `receipt_header`, `receipt_footer`, `lines`, `payments`.
+
+- `GET /bills?bill_no=BL000001` and `GET /bills/{id}` also return `discount_cents`, `discount_reason`, `cashier`, `fully_returned`,
   `dispensed_at`, `receipt_header`, `receipt_footer`, `lines`, `payments`.
 - `POST /credit-notes` also allows assistant when the setting `assistant_can_create_credit_notes` is `1`.
-- `POST /shifts/{id}/cash-movements` (cashier, owner): `{ type: paid_in|paid_out|petty|expense, amount_cents, reason }`
+- `POST /shifts/{id}/cash-movements` (cashier, owner): `{ type: paid_in|paid_out|petty|expense, amount_cents, reason, request_id? }` -> 201 `{ id, already_saved_at? }` (set on a repeat). A repeat of `request_id` (a GUID) returns the first `id` and records nothing; with anything else changed, 409 `request_reused`.
 - `GET /prescriptions?slmc_no=&from=&to=` (pharmacist, owner). Prescriptions are an optional record; no sale needs one.
 - `GET /shop` (any signed-in role): `{ shop_name, shop_address, shop_phone, shop_email, expiry_alert_bands }`
   (the bands, e.g. `30,60,90`, colour the expiry bar at the Sale screen).
@@ -271,7 +279,8 @@ Where this section differs from the text above, this section is what the service
 - `GET /items?filter=all|low|out|expiring|expired&q=&limit=50&offset=` (preparer, pharmacist, owner):
   `{ total, counts: { all, low, out, expiring, expired }, items: [ item + min_stock, expired_qty, expiring_qty ] }`
 - `GET /bills?from=&to=&status=paid|dispensed|cancelled&q=` without `bill_no` (cashier, pharmacist, owner):
-  `{ bills: [...], counts: { <status>: n } }`, newest first, at most 200. Dates default to today.
+  `{ bills: [...], counts: { <status>: n } }`, newest first, at most 200. Dates default to today. A paid bill returned
+  in full is not in `status=paid` and is counted as `returned` (its own status stays `paid`).
 - `GET /reports/dashboard` (owner): today's and yesterday's totals, `week`, `methods`, `top_items`,
   stock counts, `stock_alerts`, `expiry`.
 
@@ -371,7 +380,7 @@ Owner only. `{ "manufacturers": [..], "suppliers": [ { "id", "name" } ], "racks"
 
 - `POST /users`, `PATCH /users/{id}` (owner) accept `can_manage_stock` (bool). Users and the login response return it.
 - `GET /items/{id}/details` (chosen): `{ id, code, name, generic_name, manufacturer, rack_location, unit_name, pack_size, min_stock,
-  max_stock, expiry_notice_days, is_non_returnable, active, allowed_discount_bps, selling_price_cents, wholesale_price_cents,
+  max_stock, expiry_notice_days, is_non_returnable, active, is_schedule3, allowed_discount_bps, selling_price_cents, wholesale_price_cents,
   cost_cents, barcodes: [] }`
 - `PUT /items/{id}` (chosen): any of the fields above except `id` and `code`; a field left out is unchanged, `barcodes` replaces the
   list. A price or discount change adds an `item_prices` row. 409 `barcode_used`. Returns the details; audited before and after.
@@ -423,14 +432,15 @@ Money is integer cents. See docs/specs/suppliers.md. 403 for roles not listed.
 - `POST /suppliers` also takes `credit_days` (0 to 365). `PATCH /suppliers/{id}` (preparer, owner): `{ name?, phone?, address?, credit_days? }`.
 - `POST /grns` also takes `invoice_total_cents?`, `due_date?`, and on a line `packs`, `free_packs?`, `pack_cost_cents` in place of
   `received_qty` and `unit_cost_cents`. Response adds `invoice_total_cents`, `rounding_cents`.
-- `GET /supplier-accounts` (preparer, owner): `{ suppliers: [ { id, name, phone, address, credit_days, outstanding_cents, overdue_cents, due_week_cents, credit_limit_cents } ] }`
+- `GET /supplier-accounts` (preparer, owner): `{ suppliers: [ { id, name, phone, address, credit_days, cheque_payee, outstanding_cents, overdue_cents, due_week_cents, credit_limit_cents } ] }`
 - `credit_limit_cents` (0 = none) is also taken by `POST /suppliers` and `PATCH /suppliers/{id}`, from the owner only (403 for others).
 - `GET /suppliers/{id}/credit` (owner and chosen staff): `{ outstanding_cents, credit_limit_cents, last_grn_no }` (`last_grn_no` null if none).
   The limit is a warning on the goods received screen; the service does not refuse anything because of it.
 - `GET /suppliers/{id}/statement` (preparer, owner): `{ supplier, entries: [ { date, type: grn|return|payment, id, number, details, charge_cents, credit_cents, balance_cents } ], invoices: [ open ones: { grn_id, invoice_no, invoice_date, due_date, total_cents, paid_cents, open_cents } ], unallocated_cents }`
   Staff who are not chosen get no `credit_cents` on returns, no `balance_cents` from the first return onward and no `unallocated_cents`.
-- `POST /supplier-payments` (owner): `{ supplier_id, amount_cents, method: cash|cheque|transfer, cheque_no?, cheque_date?, reference?, note?, allocations?: [ { grn_id, amount_cents } ] }` -> 201 `{ id, outstanding_cents }`. 422 `over_allocation`.
+- `POST /supplier-payments` (owner): `{ supplier_id, amount_cents, method: cash|cheque|transfer, cheque_no?, cheque_date?, reference?, note?, allocations?: [ { grn_id, amount_cents } ], request_id? }` -> 201 `{ id, outstanding_cents, already_saved_at? }` (set on a repeat). 422 `over_allocation`. A repeat of `request_id` (a GUID) returns the first `id` and records nothing; with anything else changed, 409 `request_reused`.
 - `GET /suppliers/{id}/batches` (preparer, owner): stock from that supplier, `{ batches: [ { batch_id, name, batch_no, expiry_date, remaining, damaged, reserved, cost_cents } ] }`
+- `POST /suppliers/{id}/deactivate` (owner): soft, audited; 409 `balance_open` while anything is owed either way, 409 `order_open` while a purchase order is draft, sent or part received, 409 `grn_pending` while a GRN waits to be confirmed (confirming one for a removed supplier is 409 `supplier_removed`). The supplier leaves `/suppliers` and `/supplier-accounts`; new GRNs, payments and returns answer 422. The owner brings it back with `POST /suppliers` and the same name (others 409).
 - `POST /supplier-returns` (preparer, owner): `{ supplier_id, reason: expired|damaged|recalled|wrong_item|other, note?, lines: [ { batch_id, qty, from_damaged? } ] }` -> 201 the return note. A batch may appear once from sellable and once from damaged stock. 409 `insufficient_stock`, 422 `wrong_supplier`.
 - `GET /supplier-returns/{id}` (preparer, owner): the return note, for a reprint.
 
@@ -466,13 +476,13 @@ See docs/specs/supplier-invoices.md. Money is integer cents. All three below: ow
   defaults to today. 404 when there is none.
 - `POST /bills/{id}/cancel` is unchanged: owner only (403 for others).
 - `GET /credit-notes?cn_no=CN000001` (assistant, cashier, owner): `{ id, cn_no, total_cents, status, reason,
-  issued_at, bill_no, refunded_cents, balance_cents, refunds: [{ amount_cents, by, at }] }`.
+  issued_at, bill_no, refunded_cents, balance_cents, refundable_cents, refunds: [{ amount_cents, by, at }] }`.
 - `POST /credit-notes/{id}/refunds` (cashier, owner): `{ amount_cents }` -> 201 with the note as above. Runs inside
   `BEGIN IMMEDIATE`. It is recorded as a `paid_out` cash movement of the caller's open shift that names the note, so it
   comes off that shift's expected cash. 409 `over_refund` above the balance, 409 `shift_required` without an open
   shift, 409 for a cancelled note, 409 `refund_needs_bill` for a note made without the original bill (no override). Audited as `credit_note_refund`.
 - `POST /shifts/{id}/close` also returns `cashier`, `bills`, `opened_at`, `opening_cash_cents`, `cash_in_cents`,
-  `card_in_cents`, `cards: [{ company, bills, amount_cents }]` and `refunds_cents`.
+  `card_in_cents`, `cards: [{ company, bills, amount_cents }]`, `refunds_cents`, `paid_in_cents`, `paid_out_cents`, `petty_cents` and `expense_cents`.
 - `GET /reports/cashier-summary` also returns `cards` and `refunds_cents`. `GET /reports/sales` also returns `cards`
   (empty when filtered to another method). Older card payments show as `Not recorded`.
 - Database version 9: `bill_payments.card_company`, `cash_movements.credit_note_id`.
@@ -484,7 +494,7 @@ All need a token. "Buyer" = owner or chosen staff (`users.can_manage_stock`). Mo
 - `GET /purchase-orders?status=open|all&supplier_id=` (buyer): `{ orders: [order without lines] }`, newest first, up to 500.
   Open = `draft`, `sent`, `part_received`. `GET /purchase-orders/{id}`: `{ id, po_no, supplier_id, supplier, status, note,
   created_at, created_by, sent_at, total_cents, line_count, lines: [{ item_id, code, name, unit_name, pack_size, qty,
-  received_qty, unit_cost_cents, amount_cents }] }`. The cost is the supplier's last, an estimate.
+  received_qty, unit_cost_cents, amount_cents, outstanding }] }`. The cost is the supplier's last, an estimate. `outstanding` is the units still to come.
 - `POST /purchase-orders` (buyer) `{ supplier_id, note, lines: [{ item_id, qty }], append_to_draft }` -> 201 order.
   Quantities are units. `append_to_draft` adds to the supplier's latest draft when there is one; 409 `po_full` when that
   would pass 500 lines.
@@ -523,6 +533,14 @@ Owner only; every other role gets 403. Money is integer cents. Database version 
   `lockout`, `cash_difference`.
 - `POST /bills/{id}/reprint` (cashier, owner): call after a copy of the receipt has gone to the printer; it is listed
   under `reprint`. 404 if there is no such bill.
+- `POST /print-log` (the roles that can print the kind): `{ kind, reference?, item_id?, bill_line_id?, medicine? }` -> `{ again }`. `kind` is `label`
+  (`bill_line_id`, or `item_id`, or for a typed label `medicine`), `grn`, `purchase_order`, `day_summary` (a date),
+  `quotation` or `supplier_return` (these two are sent only when printed again). 404 if the reference does not exist. A
+  print of something already printed is listed under `reprint`.
+- `POST /bills` refuses a bill whose net is 0: 409 `zero_bill`.
+- Supplier returns credit paid units only: return note lines have `free_qty`, and `GET /suppliers/{id}/batches` rows have
+  `free` and `damaged_free`.
+- `GET /reorder-suggestions` and `GET /reports/non-moving` take returns of sales made in the period off the units sold.
 - `GET /cheques?direction=given|received&status&due_days`: `{ cheques: [{ id, direction, source_type, party, cheque_no,
   bank, due_date, amount_cents, status, status_date, status_by, details }], received_cents, given_cents }`. The totals
   are of the pending and deposited cheques listed. Reading adds the cheques of supplier payments, bill payments and pay
@@ -533,11 +551,17 @@ Owner only; every other role gets 403. Money is integer cents. Database version 
 - `POST /cheques/{id}/status { status, date, note }`: `pending -> deposited -> cleared`; `bounced` from pending or
   deposited; `cancelled` from pending. Else 409 `wrong_status`. `date` is today if empty, never in the future, and for
   `cleared` or `bounced` not before the deposit date (400). Marking a received cheque `deposited` needs `account_id`
-  (400 without) and records a cheque deposit. No balance or bill changes.
+  (400 without) and records a cheque deposit.
+- `bounced` means **not paid** (shown so on screen, OQ-151). Owner or preparer (a preparer also has `GET /cheques`, and
+  nothing else here; other statuses answer 403). `note` is the reason, 1 to 100 characters. The amount goes back onto
+  what the customer owes, or what we owe the supplier, by a reversal record. Returns `account`: `supplier`, `customer`,
+  `no_account` (bill without a customer), `bill_cancelled` or `none` (cheque entered by hand). 409 `supplier_removed`.
+  No other status change touches a balance or bill.
 - A cheque of a cancelled bill (`bill_cancelled` in the list) is left out of the totals and cannot be deposited (422
   `bill_cancelled`). A bounced cheque is taken out of its deposit's `amount_cents` and the account's `deposited_cents`.
 - `GET /bank-accounts`: `{ accounts: [{ id, bank, branch, account_name, account_no, deposited_cents }] }`;
   `POST /bank-accounts { bank, branch, account_name, account_no }` -> 201 `{ id }`, 409 if already listed.
+- `POST /bank-accounts/{id}/deactivate` (owner): soft, audited; leaves `GET /bank-accounts`, deposits are kept, new deposits into it answer 422. Adding the same bank and number again brings it back.
 - `GET /bank-deposits`: `{ deposits: [{ id, date, account, method, amount_cents, cheques, slip_no, note, by }] }`.
 - `POST /bank-deposits { account_id, date, method: cash|cheque, amount_cents, cheque_ids, slip_no, note }` -> 201
   `{ id, amount_cents }`. A cheque deposit takes pending received cheques, adds them up and marks them deposited, all in
@@ -565,8 +589,9 @@ All under /api/v1. Money is integer cents. Patient and message text is stored en
 | GET /insurers | cashier, pharmacist, owner | | `{insurers:[{id, name, active}]}`; kept from before 2026-12-31, no screen or claim uses it |
 | POST /insurers, PUT /insurers/{id} | owner | `{name, active}` | 409 on a name already listed |
 | GET /claims, /claims/{id} | cashier, pharmacist, owner | `q=` claim or invoice number | claim(s) with bill lines, totals, `returns_cents`, `print_count` |
-| POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, patient_name, patient_age (0..130), doctor}` | 201 claim (`patient_age` is null on claims made before it was asked); 409 for a cancelled bill or a bill that has a claim |
-| POST /claims/{id}/print | cashier, pharmacist, owner | | call after the page has gone to the printer; `copy` true after the first; 409 if the bill was cancelled |
+| POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, patient_name, patient_age (0..130), doctor}` | 201 claim (`patient_age` is null on claims made before it was asked); 409 for a cancelled bill, a fully returned one (`fully_returned`) or a bill that has a claim |
+| POST /claims/{id}/print | cashier, pharmacist, owner | | call after the page has gone to the printer; `copy` true after the first; 409 if the bill was cancelled, or if it was fully returned and the claim was never printed |
+| POST /claims/{id}/delete | owner | `{reason}` (1 to 100 characters) | erases the claim with its patient details; 400 if the reason names the patient or doctor; audit keeps claim id, bill id and reason; the bill may be claimed again |
 
 GET /reports/dashboard also answers `non_moving` (top 10 by cost value, with `count`) and `targets`
 `{month, month_target_cents, month_net_cents, today_target_cents, today_net_cents}`.
@@ -599,6 +624,7 @@ held when it was counted, if it was adjusted since it was counted, or if the cha
 `/api` request from a `phone-` station is 403 `phone_off`.
 
 **Sign-in limit (all clients):** 20 refused sign-ins from one address within 10 minutes give 429 `too_many_attempts`.
+A wrong `override_pin` on `POST /bills` counts as one and is answered as a wrong sign-in is (warning and lock included).
 
 
 ## 15 Customers, pay later and loyalty (WP-A)
@@ -612,7 +638,7 @@ Money figures (balance, limit, points) are sent only to cashier, pharmacist and 
 | GET /customers/{id} | all | CustomerDto |
 | POST /customers | assistant, cashier, pharmacist, owner | {name, phone, dob, address, consent_history, consent_refill, consent_promo}; 400 consent_required when none is true |
 | PUT /customers/{id} | same | fields left out are unchanged; credit_allowed, credit_limit_cents, tier, active: owner only (403); 400 limit_required |
-| POST /customers/{id}/anonymise | owner | 409 balance_not_zero |
+| POST /customers/{id}/anonymise | owner | 409 balance_not_zero; empties the number and text of their messages and cancels unsent ones |
 | GET /customers/{id}/history?offset=&limit= | cashier, pharmacist, owner | {total, bills[]} newest first, no cost; 400 no_consent |
 | GET /customers/{id}/statement?from=&to= | cashier, pharmacist, owner | {customer, opening_cents, entries[], closing_cents}; default this month |
 | POST /customers/{id}/payments | cashier, owner | {amount_cents, method cash/card/cheque/transfer, cheque_no, cheque_date, bank, reference, card_company, card_last4, request_id}; 201 {id, number CP000001, amount_cents, balance_cents}. Cash needs an open shift and is a paid_in of it. 409 over_payment, shift_required, request_reused |
@@ -628,3 +654,16 @@ Changes to earlier endpoints:
 - POST /bills/{id}/cancel also answers account_reversed_cents.
 - Credit note balance = total - cash refunded - applied to the account.
 - Settings: loyalty_cents_per_point, loyalty_point_value_cents, receipt_show_customer (all default 0).
+
+## Removing and reversing (user_version 17, owner only)
+
+All take `{reason}` (1 to 100 characters) and are audited. 403 for every other role.
+
+- `POST /supplier-payments/{id}/reverse`, `/customer-payments/{id}/reverse`, `/bank-deposits/{id}/reverse`, `/cheques/{id}/reverse`:
+  the original row is kept and a `reversals` row takes it out of the balances. 409 `already_reversed`, `cheque_banked`,
+  `cheque_moved` (deposit), `bill_cheque`, `supplier_removed`. A cheque from a payment reverses that payment. Cash settled in a
+  shift that is still open also writes a `paid_out`. Statements show a `reversal` line (customer entries carry `id`); deposits
+  carry `reversed`.
+- `POST /attendance/{id}/delete`: the record is deleted; the audit row keeps its times.
+- `POST /prescriptions/{id}/delete`: patient, doctor, notes and lines are erased; 400 if the reason names the patient or doctor.
+  `GET /bills/{id}` then returns `prescription_deleted`.

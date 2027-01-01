@@ -99,8 +99,9 @@ namespace Madara.Service.Handlers
                 var result = new CustomerListResponse { Total = found.Count, Customers = found.Take(limit).Select(c => Load(conn, c.Id, info)).ToList() };
                 if (accounts)
                 {
+                    // QP-8: "+" keeps SQLite on the payment method; most bills have no customer, so that index is far wider
                     var none = conn.Rows(@"SELECT COALESCE(SUM(p.amount_cents),0), COUNT(DISTINCT b.id) FROM bill_payments p
-                                           JOIN bills b ON b.id=p.bill_id WHERE p.method='credit' AND b.customer_id IS NULL AND b.status<>'cancelled'",
+                                           JOIN bills b ON b.id=p.bill_id WHERE p.method='credit' AND +b.customer_id IS NULL AND b.status<>'cancelled'",
                         r => (Cents: r.Num(0), Bills: r.Int(1)))[0];
                     result.NoAccountCents = none.Cents;
                     result.NoAccountBills = none.Bills;
@@ -260,6 +261,7 @@ namespace Madara.Service.Handlers
                     long balance = CustomerCredit.Balance(conn, id);
                     if (balance != 0)
                         throw new HttpException(409, $"the pay later balance is Rs {Money.Format(balance)}; settle it first", "balance_not_zero");
+                    ClearMessages(conn, id);            // while the phone number is still known
                     conn.Exec(@"UPDATE customers SET name_enc=@n, phone_enc=NULL, phone_hash=NULL, dob=NULL, dob_enc=NULL, address_enc=NULL,
                                     consent_history=0, consent_refill=0, consent_promo=0, consent_history_at=NULL, consent_refill_at=NULL,
                                     consent_promo_at=NULL, consent_by=@u, active=0, credit_allowed=0, anonymised_at=datetime('now') WHERE id=@id",
@@ -268,6 +270,25 @@ namespace Madara.Service.Handlers
                 });
                 return Load(conn, id, info);
             }
+        }
+
+        /// <summary>
+        /// Takes the number and the text out of the customer's messages, and out of any typed to the same number without
+        /// naming a customer (QS-5). The rows stay for the count; one not yet sent is cancelled.
+        /// </summary>
+        private static void ClearMessages(SQLiteConnection conn, int id)
+        {
+            string phone = conn.Rows("SELECT phone_enc FROM customers WHERE id=@id", r => Plain(r, 0), ("@id", id)).FirstOrDefault();
+            var ids = conn.Rows("SELECT id FROM outbox_messages WHERE customer_id=@id", r => r.Num(0), ("@id", id));
+            if (phone != null)
+                ids.AddRange(conn.Rows("SELECT id, phone_enc FROM outbox_messages WHERE customer_id IS NULL AND kind<>'closing'",
+                        r => new { Id = r.Num(0), Phone = Plain(r, 1) })
+                    .Where(m => MessageHandler.Normalise(m.Phone) == MessageHandler.Normalise(phone)).Select(m => m.Id));
+            byte[] empty = Crypto.Encrypt("");
+            foreach (long message in ids)
+                conn.Exec(@"UPDATE outbox_messages SET phone_enc=@e, body_enc=@e, last_error=NULL, next_attempt_at=NULL,
+                              status=CASE WHEN status IN ('sent','cancelled') THEN status ELSE 'cancelled' END WHERE id=@id",
+                    ("@e", empty), ("@id", message));
         }
 
         // ── GET /api/v1/customers/{id}/history?offset=&limit= ────────────────
@@ -312,7 +333,8 @@ namespace Madara.Service.Handlers
                         ("@c", id), ("@f", from))
                 };
                 long balance = result.OpeningCents;
-                result.Entries = conn.Rows(@"SELECT date(l.at,'localtime'), l.type, l.amount_cents, b.bill_no, l.payment_id, p.method, n.cn_no
+                result.Entries = conn.Rows(@"SELECT date(l.at,'localtime'), l.type, l.amount_cents, b.bill_no, l.payment_id, p.method, n.cn_no,
+                               (SELECT reason FROM reversals WHERE kind='customer_payment' AND source_id=l.payment_id)
                         FROM customer_ledger l LEFT JOIN bills b ON b.id=l.bill_id LEFT JOIN customer_payments p ON p.id=l.payment_id
                         LEFT JOIN credit_notes n ON n.id=l.credit_note_id
                         WHERE l.customer_id=@c AND date(l.at,'localtime') BETWEEN @f AND @t ORDER BY l.id",
@@ -322,9 +344,12 @@ namespace Madara.Service.Handlers
                         long amount = r.Num(2);
                         return new AccountEntry
                         {
-                            Date = r.Str(0), Type = type, ChargeCents = amount > 0 ? amount : 0, PaidCents = amount < 0 ? -amount : 0,
-                            Number = type == "payment" ? PaymentNo(r.Num(4)) : type == "return" ? r.Str(6) : r.Str(3),
-                            Details = type == "bill" ? "Bill" : type == "payment" ? "Payment (" + r.Str(5) + ")"
+                            Id = type == "payment" || type == "cancel" && !r.IsDBNull(4) ? r.Int(4) : 0,
+                            Date = r.Str(0), Type = type == "cancel" && (!r.IsDBNull(4) || r.IsDBNull(6) && amount > 0) ? "reversal" : type, ChargeCents = amount > 0 ? amount : 0, PaidCents = amount < 0 ? -amount : 0,
+                            Number = !r.IsDBNull(4) ? PaymentNo(r.Num(4)) : type == "return" ? r.Str(6) : r.Str(3),
+                            Details = type == "bill" ? "Bill" : type == "payment" ? "Payment (" + r.Str(5) + ")" + (r.IsDBNull(7) ? "" : " (reversed)")
+                                    : type == "cancel" && !r.IsDBNull(4) ? "Payment reversed: " + r.Str(7)
+                                    : type == "cancel" && amount > 0 ? "Cheque not paid"       // a bill cancellation only takes off
                                     : type == "cancel" ? "Bill cancelled" : "Return on " + r.Str(3)
                         };
                     }, ("@c", id), ("@f", from), ("@t", to));

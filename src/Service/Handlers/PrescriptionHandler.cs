@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Madara.Shared;
 
@@ -39,6 +40,34 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── POST /api/v1/prescriptions/{id}/delete ───────────────────────────
+        /// <summary>
+        /// Erases the patient, doctor, notes and medicines. The bare row stays, because sales name it; they then show
+        /// "prescription deleted". The audit holds the reason and no patient data.
+        /// </summary>
+        public static object Delete(RequestContext rc)
+        {
+            var info = rc.Auth("owner");
+            int id = rc.RouteId();
+            string reason = ReversalHandler.Reason(rc);
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var rx = conn.Rows("SELECT patient_name_enc, doctor_name FROM prescriptions WHERE id=@id AND deleted_at IS NULL",
+                        r => new { Patient = Crypto.Decrypt((byte[])r.GetValue(0)), Doctor = r.Str(1) }, ("@id", id)).FirstOrDefault()
+                        ?? throw new HttpException(404, "prescription not found");
+                    if (new[] { rx.Patient, rx.Doctor }.Any(n => !string.IsNullOrWhiteSpace(n) && reason.IndexOf(n.Trim(), StringComparison.OrdinalIgnoreCase) >= 0))
+                        throw new HttpException(400, "leave the patient's and the doctor's names out of the reason");
+                    conn.Exec("DELETE FROM prescription_lines WHERE prescription_id=@id", ("@id", id));
+                    conn.Exec(@"UPDATE prescriptions SET patient_name_enc=x'', patient_age=NULL, doctor_name=NULL, slmc_no=NULL, notes_enc=NULL,
+                                deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), deleted_by=@u WHERE id=@id", ("@u", info.UserId), ("@id", id));
+                    Audit.Write(conn, info.UserId, "prescription_delete", "prescription", id, after: new { reason });
+                });
+                return new { id };
+            }
+        }
+
         // ── GET /api/v1/prescriptions/{id} ───────────────────────────────────
         public static object Get(RequestContext rc)
         {
@@ -47,7 +76,7 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
             {
                 var rx = conn.Rows(@"SELECT patient_name_enc,patient_age,doctor_name,slmc_no,notes_enc,created_at
-                                     FROM prescriptions WHERE id=@id",
+                                     FROM prescriptions WHERE id=@id AND deleted_at IS NULL",
                     r => new
                     {
                         id,
@@ -79,7 +108,7 @@ namespace Madara.Service.Handlers
                 return new
                 {
                     prescriptions = conn.Rows(@"SELECT id,doctor_name,slmc_no,created_at FROM prescriptions
-                        WHERE (@s='' OR slmc_no=@s)
+                        WHERE deleted_at IS NULL AND (@s='' OR slmc_no=@s)
                           AND (@f='' OR date(created_at,'localtime')>=@f)
                           AND (@t='' OR date(created_at,'localtime')<=@t)
                         ORDER BY id DESC LIMIT 500",

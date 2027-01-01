@@ -24,6 +24,7 @@ namespace Madara.Client.Views
         private readonly PictureBox _preview = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
         private LabelSettings _settings = new LabelSettings();
         private bool _filling;
+        private int _itemId, _billLineId;       // what the label is for, for the print log
         private Panel _bottom;
 
         /// <summary>The pop-up gives the preview less, so that every box is in view.</summary>
@@ -32,14 +33,25 @@ namespace Madara.Client.Views
         private static TextBox Input() => new TextBox { Font = Theme.Input };
         private static ComboBox Choice(ComboBoxStyle style) => new ComboBox { DropDownStyle = style, FlatStyle = FlatStyle.Flat, Font = Theme.Input };
 
+        /// <summary>This PC's label size, with its own entry when the owner typed one.</summary>
+        private void ShowStock()
+        {
+            var stock = LabelChoice.Load().Stock;
+            Size_.Items.Clear();
+            Size_.Items.AddRange(LabelSize.All);
+            if (stock.Key == LabelSize.CustomKey) Size_.Items.Add(stock);
+            Size_.SelectedItem = stock.Key == LabelSize.CustomKey ? stock : LabelSize.Find(stock.Key);
+        }
+
         public LabelEditor()
         {
             Font = Theme.Body;
             BackColor = Theme.Card;
             Unit.Items.AddRange(Units);
             Unit.SelectedIndex = 0;
-            Size_.Items.AddRange(LabelSize.All);
-            Size_.SelectedItem = LabelSize.Find(LabelChoice.Load().Size);
+            ShowStock();
+            // Settings may have changed the size since this page was built
+            VisibleChanged += (s, e) => { if (Visible) ShowStock(); };
             Instructions.Multiline = true;
             Instructions.AcceptsReturn = true;
             Instructions.Height = 68;
@@ -139,8 +151,10 @@ namespace Madara.Client.Views
         }
 
         /// <summary>A new label: everything typed for the last one goes, the patient's name first of all.</summary>
-        internal void Start(string medicine, string billNo = "")
+        internal void Start(string medicine, string billNo = "", int itemId = 0, int billLineId = 0)
         {
+            _itemId = itemId;
+            _billLineId = billLineId;
             _filling = true;
             foreach (var box in new[] { Patient, Amount, Days, Instructions }) box.Clear();
             Frequency.Text = Meals.Text = Side.Text = "";
@@ -182,6 +196,8 @@ namespace Madara.Client.Views
             Warning.Text = fit.Fits ? "" : "Too much text for this label. Shorten it or choose a larger size.";
         }
 
+        internal Task Logged = Task.CompletedTask;
+
         /// <summary>False, with the reason shown, when the label is not ready to print.</summary>
         internal bool PrintLabel()
         {
@@ -195,7 +211,8 @@ namespace Madara.Client.Views
                     if (!fit.Fits) wrong = "Too much text for this label. Shorten it or choose a larger size.";
             }
             if (wrong != null) { Ui.Error(wrong); return false; }
-            Labels.Print(data, Chosen, (int)Copies.Value);
+            if (!Labels.TryPrint(data, Chosen, (int)Copies.Value)) return false;
+            Logged = PrintLog.Add(_settings.Api, "label", null, _itemId, _billLineId, data.Medicine);
             return true;
         }
     }
@@ -225,13 +242,13 @@ namespace Madara.Client.Views
             Controls.Add(Editor);
         }
 
-        internal static async Task Open(Api api, string medicine, string billNo = "")
+        internal static async Task Open(Api api, string medicine, string billNo = "", int itemId = 0, int billLineId = 0)
         {
             var settings = await LabelSettings.Load(api);
             using (var dialog = new LabelDialog())
             {
                 dialog.Editor.Apply(settings);
-                dialog.Editor.Start(medicine, billNo);
+                dialog.Editor.Start(medicine, billNo, itemId, billLineId);
                 Present(dialog);
             }
         }

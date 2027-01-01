@@ -29,7 +29,18 @@ namespace Madara.Client
         private const int ImageWidth = 177; // 45 mm
 
         /// <summary>Replaced in tests.</summary>
-        public static Action<string, List<PrintLine>> Print = ToPrinter;
+        public static Func<string, List<PrintLine>, bool> Print = ToPrinter;
+
+        /// <summary>Set when the printer refused the last page.</summary>
+        internal static bool Failed;
+
+        /// <summary>False, with the reason already shown, when the page did not go to the printer.</summary>
+        internal static bool TryPrint(string title, List<PrintLine> doc)
+        {
+            Failed = false;
+            bool sent = Print(title, doc);      // false when cancelled, as when the PDF Save box is closed
+            return sent && !Failed;
+        }
 
         public static List<PrintLine> Slip(SlipResponse slip)
         {
@@ -206,7 +217,8 @@ namespace Madara.Client
                 doc.Add(new PrintLine(l.Name));
                 doc.Add(new PrintLine($"  Batch {l.BatchNo}, expiry {l.ExpiryDate}"));
                 doc.Add(l.UnitCostCents == null ? new PrintLine($"  Units: {l.Qty}")
-                    : new PrintLine($"  {l.Qty} x {Money.Format(l.UnitCostCents.Value)}", Money.Format(l.Qty * l.UnitCostCents.Value)));
+                    : new PrintLine($"  {l.Qty - l.FreeQty} x {Money.Format(l.UnitCostCents.Value)}", Money.Format((l.Qty - l.FreeQty) * l.UnitCostCents.Value)));
+                if (l.FreeQty > 0 && l.UnitCostCents != null) doc.Add(new PrintLine($"  Free units, no credit: {l.FreeQty}"));
             }
             doc.Add(new PrintLine { Rule = true });
             if (note.TotalCents != null) doc.Add(new PrintLine("CREDIT Rs", Money.Format(note.TotalCents.Value), bold: true));
@@ -278,14 +290,25 @@ namespace Madara.Client
             new PrintLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
         };
 
-        /// <summary>Set when a printout could not be sent; a caller that records printing clears it first.</summary>
-        internal static bool Failed;
+        /// <summary>
+        /// Sends the job; false when it was cancelled, as when the Save box of a PDF printer is closed. No "Printing" box is
+        /// shown: a cancel there leaves EndPrint saying nothing was cancelled, so a part page would count as printed.
+        /// </summary>
+        internal static bool Send(PrintDocument doc)
+        {
+            doc.PrintController = new StandardPrintController();
+            bool sent = true;
+            doc.PrintPage += (s, e) => sent &= !e.Cancel;       // added last, so it sees what the drawing decided
+            doc.EndPrint += (s, e) => sent &= !e.Cancel;
+            doc.Print();
+            return sent;
+        }
 
-        private static void ToPrinter(string title, List<PrintLine> doc)
+        private static bool ToPrinter(string title, List<PrintLine> doc)
         {
             try
             {
-                using (var pd = new PrintDocument { DocumentName = title, PrintController = new StandardPrintController() })
+                using (var pd = new PrintDocument { DocumentName = title })
                 {
                     // this counter's own printer, or the Windows default if it has been removed
                     string chosen = PrinterChoice.Load();
@@ -296,13 +319,14 @@ namespace Madara.Client
                         e.Graphics.TranslateTransform(e.MarginBounds.Left, e.MarginBounds.Top);
                         Draw(e.Graphics, doc);
                     };
-                    pd.Print();
+                    return Send(pd);
                 }
             }
-            catch (Exception ex) when (ex is InvalidPrinterException || ex is System.ComponentModel.Win32Exception)
+            catch (Exception ex)     // whatever went wrong, the user is told
             {
                 Failed = true;
                 Ui.Error($"Could not print {title}: {ex.Message}\nThe record is saved; only the printout failed.");
+                return false;
             }
         }
     }

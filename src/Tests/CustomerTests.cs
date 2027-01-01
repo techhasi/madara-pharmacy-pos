@@ -132,6 +132,21 @@ namespace Madara.Tests
             Assert.Single((JArray)owner.Get("customers/search?q=Deactivate&all=true").Body["customers"]);
         }
 
+        [Fact] public void Removing_a_customer_clears_the_number_and_text_of_their_messages()
+        {
+            int id = Customer(_t, "Gone", "0771234567"), other = Customer(_t, "Stays", "0700000001");
+            var owner = _t.Login("owner", "O1");
+            owner.Ok("messages", new { customer_id = id, channel = "sms", kind = "message", body = "your medicine is ready" });
+            owner.Ok("messages", new { phone = "+94 77 123 4567", channel = "sms", kind = "message", body = "typed by hand" });
+            owner.Ok("messages", new { customer_id = other, channel = "sms", kind = "message", body = "not theirs" });
+
+            owner.Ok($"customers/{id}/anonymise");
+
+            var messages = owner.Get("messages").Body["messages"].OrderBy(m => (int)m["id"]).ToList();
+            Assert.Equal("||cancelled,||cancelled,0700000001|not theirs|queued",
+                string.Join(",", messages.Select(m => $"{m["phone"]}|{m["body"]}|{m["status"]}")));
+        }
+
         [Fact] public void The_slip_carries_the_customer_and_the_cashier_can_change_or_clear_it()
         {
             int first = Customer(_t, "First", "0700000001"), second = Customer(_t, "Second", "0700000002");

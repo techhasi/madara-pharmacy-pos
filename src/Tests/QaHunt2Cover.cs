@@ -20,7 +20,7 @@ namespace Madara.Tests
             ("POST", $"purchase-orders/{Id}/cancel", "owner"), ("POST", $"purchase-orders/{Id}/close", "owner"),
             ("GET", "reorder-suggestions", "owner preparer"), ("GET", "prices/bulk-filters", "owner"),
             ("POST", "prices/bulk-preview", "owner"), ("POST", "prices/bulk-apply", "owner"), ("GET", "reports/price-comparison", "owner"),
-            ("GET", "reports/profit-loss", "owner"), ("GET", "reports/exceptions", "owner"), ("GET", "cheques", "owner"),
+            ("GET", "reports/profit-loss", "owner"), ("GET", "reports/exceptions", "owner"), ("GET", "cheques", "owner preparer"),     // OQ-151
             ("POST", "cheques", "owner"), ("POST", $"cheques/{Id}/status", "owner"), ("GET", "bank-accounts", "owner"),
             ("POST", "bank-accounts", "owner"), ("GET", "bank-deposits", "owner"), ("POST", "bank-deposits", "owner"),
             ("GET", "stock-counts", "owner preparer pharmacist"), ("POST", "stock-counts", "owner preparer pharmacist"),

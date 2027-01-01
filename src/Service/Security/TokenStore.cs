@@ -15,6 +15,8 @@ namespace Madara.Service
         public string Station;
         public int?   ShiftId;
         public DateTime ExpiresAt;
+        /// <summary>What the person may do changed since sign-in: the counter is told, to sign them in afresh.</summary>
+        public volatile bool Stale;
 
         /// <summary>True when the person holds any of these roles.</summary>
         public bool HasRole(params string[] any) => Array.Exists(any, r => Array.IndexOf(Roles, r) >= 0);
@@ -67,6 +69,13 @@ namespace Madara.Service
             foreach (var kv in _tokens)
                 if (kv.Value.UserId == userId)
                     _tokens.TryRemove(kv.Key, out _);
+        }
+
+        /// <summary>Keeps the sign-in working (the service reads the chosen-staff flag on every request) but marks it out of date.</summary>
+        public static void MarkStale(int userId)
+        {
+            foreach (var token in _tokens.Values)
+                if (token.UserId == userId) token.Stale = true;
         }
 
         public static void PurgeExpired()

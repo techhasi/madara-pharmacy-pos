@@ -24,6 +24,7 @@ OTC items (vitamins, cosmetics, medical devices sold without prescription) may b
 The existing receipts show no VAT line, which is consistent with prescription drugs being the dominant product.
 Assumption: Most sales are VAT-exempt prescription drugs. A small fraction of OTC/non-medicine items may carry VAT.
 *Action: confirm with the owner whether any items are VAT-applicable; check if the business is below the VAT-registration threshold or whether it currently charges VAT on OTC.*
+**Answered (owner, 2027-01-01):** do not charge VAT on any sale. Bills have no VAT line. VAT on supplier invoices is still recorded at goods received.
 
 **OQ-04 — Gross margin per item**
 Prompt: default 15%, recent actual ~20%.
@@ -47,9 +48,11 @@ Prompt: "ask whether the pharmacist sees purchase history at the counter".
 **OQ-09 — Card terminal integration**
 Type of terminal and protocol unknown (Banktech, VeriFone, Ingenico etc).
 *Assumed: manual entry of card approval code; terminal is not integrated in Release 1.*
+**Answered (owner, 2027-01-01):** the card terminal is from BOC (Bank of Ceylon). See OQ-125.
 
 **OQ-10 — LankaQR / wallet payments**
 *Assumed: cashier manually enters reference number; no API integration in Release 1.*
+**Answered (owner, 2027-01-01):** LankaQR payments are taken, through Sampath Bank. See OQ-126.
 
 **OQ-11 — Wholesale price level**
 Seen in old system; conditions and authorized users unknown.
@@ -201,6 +204,8 @@ cosmetic products too. Average per day divides by all days in the range, days th
 Sizes offered are 50x25, 50x30 (default), 60x40, 70x40 mm and the 80 mm receipt roll. Which stock and
 printer model will each counter use? Real printing has not been tried on a label printer.
 Owner answer (2026-12-30), size: keep it as it is; there is no label printer yet.
+Answered by the owner (2026-12-31): the printer and size must be changeable in Settings. Built, per counter PC (each has its own
+printer): any installed printer, the sizes above or a custom width x height in mm (30-110 by 20-150); 50 x 30 mm if nothing is set.
 
 **OQ-43 — Label wording (pharmacist to confirm)**
 The default phrases are English. The syrup template adds "Shake well before use" and "Keep out of reach of
@@ -213,6 +218,8 @@ Owner answer (2026-12-30), language: labels are in English. The wording is still
 **OQ-44 — Shop details on labels**
 Labels print the shop name and telephone from Settings > Receipt. The telephone is blank until the owner
 enters it (the old system's invoice shows 037-2281340).
+Answered by the owner (2026-12-31) with OQ-42. Assumed, as the answer did not mention it: labels keep the shop name and telephone
+without the address.
 
 **OQ-45 - answered (owner, 2026-12-30)** Only chosen staff (the owner, or "Chosen staff" ticked in Users) add products
 and enter purchase costs, i.e. create and confirm goods received. They also adjust stock, see cost and sell wholesale.
@@ -473,8 +480,8 @@ maximum level, less stock and open orders, in whole order packs. Which numbers d
 **OQ-113 - Purchase orders** Assumed: one supplier per order, printed or PDF (not e-mailed), priced at the last cost, no effect on
 stock or dues; a part-received order stays open until closed by hand. Right?
 
-**OQ-114 - Cheque register** Assumed: owner only; statuses pending, deposited, cleared, bounced, cancelled. A bounced cheque changes
-no balance by itself: the owner records the correction (customer account adjustment; supplier side still OQ-63). Right?
+**OQ-114 - Cheque register** Assumed: owner only; statuses pending, deposited, cleared, bounced, cancelled. Changed by OQ-151: "bounced"
+is now "Not paid", a preparer may set it too, and it puts the amount back onto the account.
 
 **OQ-115 - Banking** Assumed: a list of the shop's bank accounts and deposits (cash or cheques) per account; a cash deposit from the
 drawer is still a paid-out by the cashier. No bank statement reconciliation. Is more needed?
@@ -510,9 +517,11 @@ their own progress, or the owner only (assumed owner only)?
 
 **OQ-125 - Card terminal** Which terminal and bank, how it connects (USB, serial, network) and does the bank give an ECR protocol or
 SDK? Until then card payments are entered by hand as today.
+**Partly answered (owner, 2027-01-01):** BOC terminal. Still open: the terminal model, how it connects and whether BOC offers an ECR link. Card payments stay entered by hand until then.
 
 **OQ-126 - LankaQR** Which bank, static or dynamic QR, and is there an API or callback that confirms payment? Until then the cashier
 types the reference as today.
+**Partly answered (owner, 2027-01-01):** LankaQR through Sampath Bank. Still open: a fixed QR sticker or a QR per bill, and whether Sampath can confirm payment to the system. The cashier types the reference until then.
 
 **OQ-127 - Insurance claim bill format** Assumed: A4, no diagnosis, one claim per bill, reprints marked COPY. The fields are
 settled by OQ-96 (patient name, age, doctor; no insurer or member number).
@@ -545,10 +554,14 @@ a sent order. A sent order can be cancelled while nothing has been received.
 register shows the date as "not given" and counts it as due now; neither can be added later. A bill that is cancelled keeps its
 cheque in the register, marked "(cancelled)". Should the Cashier ask for bank and date?
 
-**OQ-151 - Bounced cheques** As the spec says (US-30, OQ-114), a bounce changes no balance, bill or supplier account; the screen
-tells the owner to record the correction. The work order for this package said a bounced received cheque should reopen what it
-paid. Which is wanted? The same for a cheque given to a supplier and then bounced or cancelled: the supplier dues still show it
-as paid, the screen warns, and there is no way yet to reverse the payment (OQ-63). Should the dues reopen by themselves?
+**OQ-151 - Bounced cheques** Answered by the owner (2026-12-31): the owner or a preparer marks the cheque "Not paid", and the amount
+goes back onto what the customer owes (or what we owe the supplier). Built as a reversal record with a reason; nothing is deleted.
+Cheques marked bounced earlier are treated the same at the next start.
+
+**OQ-232 - Not paid: cases left to the owner** Assumed: (a) a bill cheque on a bill with no customer changes no account and the
+screen says to collect by hand; (b) if the bill was already cancelled, no account changes, although its credit note includes the
+cheque amount; (c) the bill stays "paid" and its loyalty points stay; (d) a preparer sees the whole cheque list, amounts included.
+Are these right?
 
 **OQ-152 - Cheque mistakes** Assumed: cleared, bounced and cancelled are final, a cheque is cleared only after it is marked
 deposited, and a deposit cannot be undone. Is an owner correction needed?
@@ -657,15 +670,21 @@ the audit log records each change).
 returned, and the money credited for those units is their share of what was paid (net / gross), never the full price. Ordinary
 discounts are unchanged (OQ-98). Should the customer instead get the full price back and lose the points?
 
-**OQ-210 - Returned units and "sold"** Do units returned by a customer count as "sold" for purchase suggestions and non-moving
-items? Both count them today.
+**OQ-210 - Returned units and "sold" (answered 2026-12-31)** Returned units do not count as sold: sold 10 and returned 3 is 7.
+Purchase suggestions and non-moving items net off returns of sales made in the period; a return of an older sale changes
+nothing.
 
-**OQ-211 - Claim on a fully returned bill** A claim bill can be made for a bill whose goods were all returned; the page shows
-the full net with a "Returned" line. Should it be refused?
+**OQ-211 - Claim on a fully returned bill** Answered by the owner (2026-12-31): refused. The service answers 409 and the Claim bills
+screen says so.
 
-**OQ-212 - Bill discounted to zero** A bill discounted to exactly zero cannot be saved (`payments required`). Should it be allowed?
+**OQ-212 - Bill that comes to Rs 0 (answered 2026-12-31)** Such bills do not happen in the shop; the service refuses to save
+one ("This bill comes to Rs 0 and cannot be saved").
 
-**OQ-213 - Other reprints** Quote, supplier return note and day summary reprints are not logged. Should they be listed too?
+**OQ-213 - Other reprints (answered 2026-12-31, lead's decision)** Every reprint is listed with who, when and what: bill,
+claim copy, dosage label, GRN number, quotation, supplier return note, purchase order and day summary. A label for a bill
+line counts as printed again when that line's label was printed before; one from the product list when the same product's
+was printed that day; a label typed without choosing a product is recorded but cannot be told to be a reprint. Reprints
+made before this logging existed cannot be recovered.
 
 **OQ-214 - Damaged stock shown twice** The exception report gives an amount when units are set aside as damaged and again
 when they are written off. Should only one of the two carry the amount?
@@ -676,11 +695,12 @@ when they are written off. Should only one of the two carry the amount?
 taken off) first, so the free figure of a batch is never more than what is left. Replaced expired batches are not changed
 automatically: staff write them off or return them.
 
-**OQ-221 - Cost of free units** A replacement in a new batch costs nothing, and so does a batch of bonus units only. But one
-batch has one cost: bonus units received with paid units are costed at the paid unit price in profit and stock value (as in
-OQ-57 and OQ-70), and a replacement with the same batch number and expiry as existing stock takes that batch's cost. When paid
-units arrive in a batch that so far held only free ones, the batch takes the paid cost; reports for earlier sales of those free
-units then show that cost too. Should free units count at zero cost in these mixed batches? Not changed.
+**OQ-221 - Cost of free units (answered 2026-12-31)** Free units cost nothing, in mixed batches too: profit, stock value,
+damaged and written-off value and supplier credit count paid units only. Lines saved before keep the cost already shown, and
+units set aside as damaged before this change are all taken as paid.
+
+**OQ-250 - Which units a customer returns** A bill line may hold paid and free units that look the same. Assumed: the free
+ones, sold last, come back first (no cost reversed for them). Right?
 
 **OQ-222 - Free replacement details** Assumed: the supplier is required and the rep's name optional; the replaced batch is
 optional, of the same item and expired; units already past their expiry are refused; no value is put on the expired goods and nothing changes in what the shop owes. A mistaken
@@ -719,3 +739,81 @@ these stop, leaving only the daily one?
 **OQ-263 - Windows 7 and the programs around the system** Windows 7 gets no security updates. Which Windows does the
 main PC run? Current Google Drive and rclone builds may not run on Windows 7 (not checked), so if the main PC is on 7,
 which off-site copy should be used?
+
+**OQ-340 - Two customers with one telephone number** Both are saved and both are found by the number (families share a
+phone). Should the screen warn before saving a number that is already used?
+
+**OQ-341 - Saving a supplier payment or cash movement twice** FIXED (QD-2 in docs/qa/defects.md). Was: Customer settlements and credit note refunds carry a
+request id, so a repeat records nothing. Supplier payments and cash in/out do not: if the answer is lost, the screen
+says to check before trying again. Should they carry a request id too?
+
+## QA hunt 3, security (2027-01-01)
+
+**OQ-320 - Other money entries sent twice** Supplier payments and cash in/out are covered by QD-2 (`request_id`, OQ-341).
+Bank deposits, cheques, stock adjustments and a credit note with no bill still have none. Should they?
+
+**OQ-321 - Sign-out at shift close** A sign-in lasts until 12 hours without use; closing a shift does not end it. Should it?
+
+**OQ-324 - Locking an account after wrong PINs (answered by the owner, 2027-01-01)** Keep 5 wrong PINs, then a 15-minute lock. After the 3rd wrong PIN warn that 2 tries are left, after the 4th that 1 is left, and at the 5th say it is locked for 15 minutes. The same for a name that does not exist. A lock can be ended at the main PC (docs/runbooks/owner-locked-out.md).
+
+## QA hunt 3, flows (2027-01-01)
+
+**OQ-300 - Status of a bill returned in full** Not answered. Such a bill is left out of dispensing (OQ-180) but its
+status still reads "paid" in Bills, the record pop-up and the dashboard's latest bills. Should it read differently?
+
+
+**OQ-360 - One word and one kind of date box (UA-19)** Screens use Show, Refresh, Search, Load and Find for much the
+same thing, and some dates are typed while others are picked. Which word and which kind of box should every screen use?
+Assumed: left as they are.
+
+**OQ-361 - Customer return for assistants** When "Assistants may make credit notes" is off, assistants still see the
+Customer return screen and are refused when they use it. Hide it for them? Assumed: kept; the refusal is now in plain words.
+
+**OQ-362 - The owner's side menu (UA-18)** 28 entries cannot all show at 768 high; the menu scrolls. May groups be
+folded away, or is scrolling accepted? Assumed: scrolling.
+
+**OQ-224 - Deleting a claim bill** Answered by the owner (2026-12-31): owner only, and really deleted. The claim and its encrypted
+patient details are erased; the audit log keeps the claim id, bill id, who, when and the reason (the screen asks for no patient
+details in it). The bill may then be claimed again under a new number; numbers are not reused. Older backups still hold the claim
+until they are replaced.
+
+**OQ-225 - Removing a supplier** Assumed: owner only; refused while the account is not at zero (either way) or a purchase order is
+draft, sent or part received, or goods received wait to be confirmed (no screen can clear one left behind). Nothing is erased;
+adding the same name again (owner) brings it back, blank boxes keeping what was there. Should stock still held
+from a removed supplier stay returnable to them? Today they must be added again first.
+
+**OQ-226 - Removing a bank account** Assumed: owner only, allowed even with deposits or with cheques not yet cleared, since all
+history is kept and only new deposits are stopped.
+
+**OQ-227 - Deleting prescriptions** Answered by the owner (2026-12-31): owner only. Built: the patient, doctor, notes and medicines
+are erased; the bare row stays so that sales still open and show "Prescription deleted".
+
+**OQ-228 - Reversing money entered by mistake** Answered by the owner (2026-12-31): owner only. Built as a reversal record; the
+original is never erased. Assumed: a payment whose cheque is already banked, and a deposit with a cleared or "Not paid" cheque,
+cannot be reversed; cash goes out of the drawer figure only if the shift that took it is still open. Cash drawer movements
+(paid in, paid out, petty, expense) have no reversal yet, and a wrong "deposited" or "cleared" mark cannot be undone. Are those
+needed?
+
+**OQ-229 - Removing an attendance record** Answered by the owner (2026-12-31): owner only. Built, with the old times kept in the
+audit log.
+
+**OQ-230 - Label pages from a PDF printer** "Microsoft Print to PDF" ignores the label's paper size, so the saved page is Letter
+with the label at true size in the top left corner. A real label printer uses the label size. Is a PDF page cut to the label
+wanted? It would need the app to write the PDF itself.
+
+**OQ-231 - Claim made before the goods came back** Assumed: one already printed can still be reprinted (marked COPY) after the
+whole bill is returned; one never printed cannot be printed at all. Should the reprint be refused too?
+
+**OQ-233 - Messages of a removed customer** Assumed: removing a customer empties the number and text of their messages, also of
+messages typed by hand to the same number (even if a relative shares it), and cancels those not sent. The rows stay. Right?
+
+## Performance QA round 3 (2027-01-01, docs/qa/performance.md)
+
+**OQ-380 - Main PC memory and 32-bit** How much RAM does the main PC have, and is its Windows 32-bit? Each busy request
+may use up to 32 MB of page cache. Assumed: at least 4 GB. (Backup memory no longer depends on this: it is streamed.)
+
+**OQ-381 - How long sales history is kept** At 200 bills a day the database grows by about 120 MB a year, and reports
+and backups grow with it. Is everything kept for ever, or may old years be archived?
+
+**OQ-382 - Response time the shop expects** Only item search has a stated limit (200 ms, US-01). What is acceptable for
+owner reports over a year and for the longest lists (expiry, reorder, cheques)?

@@ -46,6 +46,7 @@ namespace Madara.Client.Views
             BackColor = Theme.Card;
             ForeColor = Theme.Ink;
             ClientSize = new Size(720, 520);
+            Icon = Brand.AppIcon;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -182,7 +183,7 @@ namespace Madara.Client.Views
                 Ui.Error("Check the batch (type it from the pack), the expiry (MM/YY, MM/YYYY or dd/mm/yyyy) and the quantities.");
                 return null;
             }
-            if (expiry < DateTime.Today && !Ui.Confirm("This batch has already expired. Record it anyway?")) return null;
+            if (expiry < DateTime.Today && !Ui.ConfirmDestructive("This batch has already expired. Record it anyway?")) return null;
             return new BatchEntry
             {
                 Batch = Value("batch"), Expiry = expiry.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

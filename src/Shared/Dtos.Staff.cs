@@ -123,6 +123,7 @@ namespace Madara.Shared
         public List<BillLineDto> Lines = new List<BillLineDto>();
         public ShopDto Shop;
         [JsonProperty("print_count")] public int PrintCount;
+        [JsonProperty("fully_returned")] public bool FullyReturned;
         /// <summary>Set on the answer to a print: this is not the first copy.</summary>
         public bool Copy;
     }

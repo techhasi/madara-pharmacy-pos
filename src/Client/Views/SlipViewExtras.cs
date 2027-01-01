@@ -257,6 +257,7 @@ namespace Madara.Client.Views
             var hold = holds[Math.Max(0, Array.IndexOf(labels, v["hold"]))];
             if (v["action"] == "Discard")
             {
+                if (!Ui.ConfirmDestructive($"Discard the held sale {hold.Name}? It cannot be brought back.")) return;
                 await Api.Post<JObject>($"holds/{hold.Id}/discard", new { });
                 if (_resumed?.Id == hold.Id) _resumed = null;
                 Say($"Held sale {hold.Name} discarded.");
@@ -303,14 +304,14 @@ namespace Madara.Client.Views
                 Wholesale = Wholesale, BuyerName = BuyerName,
                 Lines = Lines.GroupBy(l => l.ItemId).Select(g => new QuotationLineRequest { ItemId = g.Key, Qty = g.Sum(l => l.Qty) }).ToList()
             });
-            await PrintQuote(quote);
-            Say($"Quotation {quote.QuoteNo} printed. No stock is reserved.");
+            bool printed = await PrintQuote(quote);
+            Say($"Quotation {quote.QuoteNo} {(printed ? "printed" : "saved but not printed")}. No stock is reserved.");
         }
 
-        private async Task PrintQuote(QuotationDto quote)
+        private async Task<bool> PrintQuote(QuotationDto quote)
         {
             var shop = await Api.Get<ShopDto>("shop");
-            Printing.Print("Quotation " + quote.QuoteNo, Printing.Quotation(quote, shop));
+            return Printing.TryPrint("Quotation " + quote.QuoteNo, Printing.Quotation(quote, shop));
         }
 
         internal async Task Quotations()
@@ -324,7 +325,7 @@ namespace Madara.Client.Views
             });
             if (v == null) return;
             var quote = await Api.Get<QuotationDto>("quotations/" + quotes[Math.Max(0, Array.IndexOf(labels, v["quote"]))].Id);
-            if (v["action"] == "Reprint") { await PrintQuote(quote); return; }
+            if (v["action"] == "Reprint") { if (await PrintQuote(quote)) await PrintLog.Add(Api, "quotation", quote.QuoteNo); return; }
 
             if (Lines.Count > 0) { Ui.Error("Finish or hold the current sale first."); return; }
             if (quote.Wholesale && !CanSellWholesale) { Ui.Error("Only the owner or chosen staff can make a wholesale sale."); return; }

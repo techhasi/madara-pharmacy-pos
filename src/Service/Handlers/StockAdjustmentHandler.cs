@@ -72,8 +72,8 @@ namespace Madara.Service.Handlers
         /// <summary>One correction. The caller holds a BEGIN IMMEDIATE transaction.</summary>
         internal static StockAdjustmentRow Adjust(SQLiteConnection conn, StockAdjustmentLine line, int userId)
         {
-            var batch = conn.Rows("SELECT item_id, remaining_qty, damaged_qty FROM batches WHERE id=@b",
-                    r => new { Item = r.Int(0), Remaining = r.Int(1), Damaged = r.Int(2) }, ("@b", line.BatchId)).FirstOrDefault()
+            var batch = conn.Rows("SELECT item_id, remaining_qty, damaged_qty, free_qty, damaged_free_qty, cost_cents FROM batches WHERE id=@b",
+                    r => new { Item = r.Int(0), Remaining = r.Int(1), Damaged = r.Int(2), Free = r.Int(3), DamagedFree = r.Int(4), Cost = r.Num(5) }, ("@b", line.BatchId)).FirstOrDefault()
                 ?? throw new HttpException(404, "batch not found");
             int current = line.FromDamaged ? batch.Damaged : batch.Remaining;
             if (line.ExpectedQty.HasValue && line.ExpectedQty.Value != current)
@@ -103,13 +103,24 @@ namespace Madara.Service.Handlers
                 if (line.Reason == "damaged") damagedChange = -change;       // set aside, not thrown away
             }
 
-            conn.Exec("UPDATE batches SET remaining_qty=@q, damaged_qty=damaged_qty+@d WHERE id=@b",
-                ("@q", sellable), ("@d", damagedChange), ("@b", line.BatchId));
+            // paid units are taken off first (OQ-220); any free ones taken with them are worth nothing
+            long paid = line.FromDamaged ? batch.Damaged - batch.DamagedFree : batch.Remaining - batch.Free;
+            long freeChange = change < 0 ? -(-change - Math.Min(-change, Math.Max(0, paid))) : 0;
+            // a count that goes back up finds what a count took off: its free units are free again, not paid ones
+            if (change > 0 && (line.Reason == "counted" || line.Reason == "other"))
+                freeChange = Math.Min(change, Math.Max(0, -conn.Long(@"SELECT COALESCE(SUM(free_change),0) FROM stock_adjustments
+                                                                       WHERE batch_id=@b AND reason IN ('counted','other')", ("@b", line.BatchId))));
+            long value = (change - freeChange) * batch.Cost;
+            // free units set aside stay free; from the damaged figure too, paid ones leave first
+            long damagedFree = line.FromDamaged ? Math.Min(batch.DamagedFree, batch.Damaged + damagedChange)
+                             : batch.DamagedFree + (damagedChange > 0 ? damagedChange - Math.Min(damagedChange, Math.Max(0, paid)) : 0);
+            conn.Exec("UPDATE batches SET remaining_qty=@q, damaged_qty=damaged_qty+@d, damaged_free_qty=@f, free_qty=free_qty+@fb WHERE id=@b",
+                ("@q", sellable), ("@d", damagedChange), ("@f", damagedFree), ("@fb", Math.Max(0, freeChange)), ("@b", line.BatchId));
             string note = string.IsNullOrWhiteSpace(line.Note) ? null : line.Note.Trim();
-            long id = conn.Insert(@"INSERT INTO stock_adjustments(batch_id,item_id,qty_before,qty_after,qty_change,reason,note,adjusted_by,damaged_change)
-                                    VALUES(@b,@i,@o,@q,@c,@r,@n,@u,@d)",
+            long id = conn.Insert(@"INSERT INTO stock_adjustments(batch_id,item_id,qty_before,qty_after,qty_change,reason,note,adjusted_by,damaged_change,value_cents,free_change)
+                                    VALUES(@b,@i,@o,@q,@c,@r,@n,@u,@d,@v,@fc)",
                 ("@b", line.BatchId), ("@i", batch.Item), ("@o", batch.Remaining), ("@q", sellable), ("@c", sellableChange),
-                ("@r", line.Reason), ("@n", note), ("@u", userId), ("@d", damagedChange));
+                ("@r", line.Reason), ("@n", note), ("@u", userId), ("@d", damagedChange), ("@v", value), ("@fc", freeChange));
             Audit.Write(conn, userId, "stock_adjust", "batch", line.BatchId,
                 new { remaining_qty = batch.Remaining, damaged_qty = batch.Damaged },
                 new { remaining_qty = sellable, damaged_qty = batch.Damaged + damagedChange, reason = line.Reason, note });

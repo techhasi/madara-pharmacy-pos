@@ -282,7 +282,7 @@ namespace Madara.Client.Views
             if (count == null || !_review) return;
             var lines = Differences.Items.Cast<ListViewItem>().Select(i => (StockCountLine)i.Tag).Where(l => l.BatchId != 0 && !l.Posted).ToList();
             int changes = lines.Count(l => l.Difference != 0);
-            if (!Ui.Confirm(lines.Count == 0 && _somePosted ? "Close this count as posted?"
+            if (!Ui.ConfirmDestructive(lines.Count == 0 && _somePosted ? "Close this count as posted?"
                     : $"Post {changes} difference(s) to stock?\nBatches that were not counted stay as they are.")) return;
             StockCountPostResult r;
             try { r = await Api.Post<StockCountPostResult>($"stock-counts/{count.Id}/post", new PostStockCountRequest { Revision = _revision }); }
@@ -305,7 +305,7 @@ namespace Madara.Client.Views
         internal async Task CancelCount()
         {
             var count = Current;
-            if (count == null || !Ui.Confirm(_somePosted
+            if (count == null || !Ui.ConfirmDestructive(_somePosted
                     ? $"Close the count \"{count.Name}\"?\nWhat was already posted stays; the other figures are not posted."
                     : $"Cancel the count \"{count.Name}\"?\nIts figures are not posted.")) return;
             var closed = await Api.Post<StockCountDto>($"stock-counts/{count.Id}/cancel", new { });

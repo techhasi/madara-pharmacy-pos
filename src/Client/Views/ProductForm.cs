@@ -39,6 +39,7 @@ namespace Madara.Client.Views
             ClientSize = new Size(770, 655);      // every field in view on a 768 high screen
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
+            Icon = Brand.AppIcon;
             ShowInTaskbar = false;
 
             var body = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(14, 6, 6, 6) };
@@ -71,9 +72,15 @@ namespace Madara.Client.Views
             Notice = Box((item?.ExpiryNoticeDays ?? 30).ToString());
             NonReturnable = Flag("Cannot be returned", item?.IsNonReturnable ?? false);
             Active = Flag("Active (can be sold)", item?.Active ?? true);
-            Schedule3 = Flag("Schedule III", false);
+            Schedule3 = Flag("Schedule III", item?.IsSchedule3 ?? false);
             Section("Stock levels", Make.Field("Rack", Rack, 70), Make.Field("Minimum stock", Min, 100), Make.Field("Maximum stock", Max, 105),
-                Make.Field("Expiry notice days", Notice, 125), NonReturnable, item == null ? Schedule3 : Active);
+                Make.Field("Expiry notice days", Notice, 125));
+            // the tick boxes have their own short line under the fields, so the form does not have to scroll
+            var flags = new FlowLayoutPanel { AutoSize = true, MinimumSize = new Size(720, 0), Margin = new Padding(3, 0, 3, 0) };
+            foreach (var flag in new[] { NonReturnable, Schedule3, Active }) flag.Margin = new Padding(8, 2, 16, 2);
+            flags.Controls.AddRange(new Control[] { NonReturnable, Schedule3 });
+            if (item != null) flags.Controls.Add(Active);
+            body.Controls.Add(flags);
 
             Selling = Box(Price(item?.SellingPriceCents ?? 0));
             Wholesale = Box(Price(item?.WholesalePriceCents ?? 0));
@@ -101,6 +108,7 @@ namespace Madara.Client.Views
             Controls.Add(bar);
             AcceptButton = SaveButton;
             CancelButton = cancel;
+            Shown += (s, e) => Tabbing.ByPosition(this);
             ActiveControl = item == null ? Code : ProductName;
         }
 
@@ -156,6 +164,7 @@ namespace Madara.Client.Views
                 else
                 {
                     details.Active = Active.Checked;
+                    details.IsSchedule3 = Schedule3.Checked;
                     await _api.Put<ItemDetailDto>("items/" + _id, details);
                 }
                 Saved = true;

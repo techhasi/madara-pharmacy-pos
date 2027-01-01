@@ -164,7 +164,7 @@ namespace Madara.Client.Views
         {
             var item = List.Selected<ItemRow>();
             if (item == null) { Ui.Info("Select a product first."); return; }
-            await LabelDialog.Open(Api, item.Name);
+            await LabelDialog.Open(Api, item.Name, itemId: item.Id);
         }
 
         internal async Task Batches()

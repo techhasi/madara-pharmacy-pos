@@ -99,13 +99,17 @@ namespace Madara.Service.Handlers
                         ("@id", req.BillId ?? 0), ("@n", req.BillId == null ? (req.BillNo ?? "").Trim() : "")).FirstOrDefault()
                         ?? throw new HttpException(404, "bill not found");
                     if (bill.Status != "paid" && bill.Status != "dispensed") throw new HttpException(409, "a claim cannot be made from a cancelled bill");
+                    if (FullyReturned(conn, bill.Id)) throw new HttpException(409, "everything on this bill was returned; no claim bill can be made for it", "fully_returned");
                     var earlier = conn.Text("SELECT claim_no FROM insurance_claims WHERE bill_id=@b", ("@b", bill.Id));
                     if (earlier != null) throw new HttpException(409, "this bill already has claim " + earlier);
 
-                    string number = "CL" + (conn.Long("SELECT COALESCE(MAX(id),0) FROM insurance_claims") + 1).ToString("000000");
-                    long id = conn.Insert(@"INSERT INTO insurance_claims(claim_no,bill_id,patient_enc,age_enc,doctor_enc,created_by)
-                                            VALUES(@no,@b,@p,@a,@d,@u)",
-                        ("@no", number), ("@b", bill.Id), ("@p", Crypto.Encrypt(patient)),
+                    // counted from the deleted ones too, so a number is never given twice
+                    long next = 1 + Math.Max(conn.Long("SELECT COALESCE(MAX(id),0) FROM insurance_claims"),
+                        conn.Long("SELECT COALESCE(MAX(entity_id),0) FROM audit_log WHERE action='claim_delete'"));
+                    string number = "CL" + next.ToString("000000");
+                    long id = conn.Insert(@"INSERT INTO insurance_claims(id,claim_no,bill_id,patient_enc,age_enc,doctor_enc,created_by)
+                                            VALUES(@id,@no,@b,@p,@a,@d,@u)",
+                        ("@id", next), ("@no", number), ("@b", bill.Id), ("@p", Crypto.Encrypt(patient)),
                         ("@a", Crypto.Encrypt(age.ToString(CultureInfo.InvariantCulture))), ("@d", Crypto.Encrypt(doctor)), ("@u", info.UserId));
                     Audit.Write(conn, info.UserId, "claim_create", "claim", id, after: new { claim_no = number, bill_id = bill.Id });
                     claim = Load(conn, id);
@@ -149,6 +153,8 @@ namespace Madara.Service.Handlers
                 {
                     claim = Load(conn, id);
                     if (claim.BillStatus == "cancelled") throw new HttpException(409, "the bill of this claim was cancelled");
+                    if (claim.PrintCount == 0 && claim.FullyReturned)
+                        throw new HttpException(409, "everything on this bill was returned; this claim was never printed and cannot be now", "fully_returned");
                     claim.Copy = claim.PrintCount > 0;
                     conn.Exec("UPDATE insurance_claims SET print_count=print_count+1 WHERE id=@id", ("@id", id));
                     claim.PrintCount++;
@@ -157,6 +163,37 @@ namespace Madara.Service.Handlers
                 return claim;
             }
         }
+
+        // ── POST /api/v1/claims/{id}/delete ──────────────────────────────────
+        /// <summary>The claim row goes, with its encrypted patient details. The audit row holds no patient data.</summary>
+        public static object Delete(RequestContext rc)
+        {
+            var info = rc.Auth("owner");
+            int id = rc.RouteId();
+            string reason = rc.Required<CancelRequest>().Reason?.Trim() ?? "";
+            if (reason == "") throw new HttpException(400, "reason required");
+            if (reason.Length > MaxField) throw new HttpException(400, "the reason is too long");
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var bill = conn.Scalar("SELECT bill_id FROM insurance_claims WHERE id=@id", ("@id", id))
+                               ?? throw new HttpException(404, "claim not found");
+                    // the reason goes into the audit log, which never holds patient data
+                    var claim = Load(conn, id);
+                    if (new[] { claim.PatientName, claim.Doctor }.Any(n => !string.IsNullOrWhiteSpace(n) && reason.IndexOf(n.Trim(), StringComparison.OrdinalIgnoreCase) >= 0))
+                        throw new HttpException(400, "leave the patient's and the doctor's names out of the reason");
+                    conn.Exec("DELETE FROM insurance_claims WHERE id=@id", ("@id", id));
+                    Audit.Write(conn, info.UserId, "claim_delete", "claim", id, after: new { bill_id = Convert.ToInt64(bill), reason });
+                });
+                return new { id };
+            }
+        }
+
+        internal static bool FullyReturned(SQLiteConnection conn, long bill)
+            => conn.Long(@"SELECT COALESCE(SUM(l.qty),0) FROM credit_note_lines l JOIN credit_notes c ON c.id=l.credit_note_id
+                           WHERE c.original_bill_id=@b AND c.status<>'cancelled'", ("@b", bill))
+               >= conn.Long("SELECT COALESCE(SUM(qty),0) FROM bill_lines WHERE bill_id=@b", ("@b", bill));
 
         private static ClaimDto Load(SQLiteConnection conn, long id)
         {
@@ -179,6 +216,7 @@ namespace Madara.Service.Handlers
                                       FROM bill_lines l JOIN items i ON i.id=l.item_id WHERE l.bill_id=@b ORDER BY l.id",
                 r => new BillLineDto { Name = r.Str(0), Qty = r.Int(1), UnitPriceCents = r.Num(2), LineTotalCents = r.Num(3) },
                 ("@b", claim.BillId));
+            claim.FullyReturned = FullyReturned(conn, claim.BillId);
             claim.Shop = SettingsHandler.ShopDetails(conn);
             return claim;
         }

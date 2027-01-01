@@ -40,6 +40,9 @@ namespace Madara.Service.Handlers
             int customer = (int)conn.Long("SELECT COALESCE(customer_id,0) FROM bills WHERE id=@b", ("@b", billId));
             if (customer == 0) return 0;
             long credit = conn.Long("SELECT COALESCE(SUM(amount_cents),0) FROM bill_payments WHERE bill_id=@b AND method='credit'", ("@b", billId));
+            // and a cheque of this bill that was not paid, which is owed on the account too (OQ-151)
+            credit += conn.Long(@"SELECT COALESCE(SUM(amount_cents),0) FROM customer_ledger
+                                  WHERE bill_id=@b AND type='cancel' AND amount_cents>0 AND credit_note_id IS NULL", ("@b", billId));
             long off = Math.Min(credit, Math.Max(0, Balance(conn, customer)));
             if (off > 0) Add(conn, userId, customer, "cancel", -off, billId: billId, creditNoteId: creditNoteId);
             return off;

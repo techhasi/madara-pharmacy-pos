@@ -19,7 +19,10 @@ namespace Madara.Service
             _connStr = new SQLiteConnectionStringBuilder
             {
                 DataSource = dbPath, ForeignKeys = true, DefaultTimeout = 5, BusyTimeout = 5000,
-                JournalMode = SQLiteJournalModeEnum.Wal, SyncMode = SynchronizationModes.Full
+                JournalMode = SQLiteJournalModeEnum.Wal, SyncMode = SynchronizationModes.Full,
+                // QP-1: the 2 MB default made reports over a few years of sales re-read the same pages (15 s and more).
+                // Taken up only as pages are read, and given back when the connection closes.
+                CacheSize = -32000
             }.ToString();
             Migrate();
         }
@@ -167,7 +170,12 @@ namespace Madara.Service
                 Upgrade14.Apply(conn);
                 Upgrade15.Apply(conn);
                 Upgrade16.Apply(conn);
+                RequestIds.Apply(conn);
+                UpgradeFreeCost.Apply(conn, ReadSchema());
+                Upgrade17.Apply(conn);
+                Upgrade18.Apply(conn);
                 SeedSettings(conn);
+                Upgrade18.RefreshStatistics(conn);
             }
         }
 

@@ -56,7 +56,7 @@ namespace Madara.Service.Handlers
                     // the resumed sale's own reservation is swapped for the new one; a failure rolls both back
                     if (req.ResumedSlipId.HasValue) Replace(conn, req.ResumedSlipId.Value);
                     if (req.PrescriptionId.HasValue &&
-                        conn.Scalar("SELECT id FROM prescriptions WHERE id=@id", ("@id", req.PrescriptionId.Value)) == null)
+                        conn.Scalar("SELECT id FROM prescriptions WHERE id=@id AND deleted_at IS NULL", ("@id", req.PrescriptionId.Value)) == null)
                         throw new HttpException(422, "prescription not found");
 
                     // two lines may name the same batch, so check stock on the per-batch total
@@ -128,16 +128,19 @@ namespace Madara.Service.Handlers
         public static object List(RequestContext rc)
         {
             rc.Auth("cashier", "owner");
+            string status = rc.Q("status"), number = rc.Q("slip_no").Trim();
+            // QP-6: only the filters asked for go into the query, so each can use its index; "@x='' OR" read every slip ever made.
+            // CROSS JOIN keeps the slips outside: with row counts SQLite otherwise starts from the few users and sorts.
+            string where = "s.held_name IS NULL" + (status == "" ? "" : " AND s.status=@st") + (number == "" ? "" : " AND s.slip_no=@no COLLATE NOCASE");
             using (var conn = Db.Open())
                 return new
                 {
                     slips = conn.Rows(@"SELECT s.id,s.slip_no,s.status,s.expires_at,s.created_at,u.display_name,
                                                COALESCE((SELECT SUM(l.qty*l.unit_price_cents) FROM slip_lines l WHERE l.slip_id=s.id),0)
-                                        FROM slips s JOIN users u ON u.id=s.created_by
-                                        WHERE s.held_name IS NULL AND (@st='' OR s.status=@st) AND (@no='' OR s.slip_no=@no COLLATE NOCASE)
-                                        ORDER BY s.id DESC LIMIT 100",
+                                        FROM slips s CROSS JOIN users u ON u.id=s.created_by
+                                        WHERE " + where + " ORDER BY s.id DESC LIMIT 100",
                         r => new { id = r.Int(0), slip_no = r.Str(1), status = r.Str(2), expires_at = r.Str(3), created_at = r.Str(4), created_by = r.Str(5), total_cents = r.Num(6) },
-                        ("@st", rc.Q("status")), ("@no", rc.Q("slip_no").Trim()))
+                        ("@st", status), ("@no", number))
                 };
         }
 

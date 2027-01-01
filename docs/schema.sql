@@ -46,8 +46,10 @@ CREATE TABLE audit_log (
     old_json        TEXT,
     new_json        TEXT,
     ip_or_station   TEXT,
-    logged_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    logged_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    request_id      TEXT    -- the GUID of a money request, so that a repeat is found and not recorded again
 );
+CREATE INDEX idx_audit_request ON audit_log(request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX idx_audit_user ON audit_log(user_id);
 CREATE INDEX idx_audit_entity ON audit_log(entity_type, entity_id);
 CREATE INDEX idx_audit_logged_at ON audit_log(logged_at);
@@ -222,6 +224,7 @@ CREATE TABLE batches (
     grn_id          INTEGER REFERENCES grns(id),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     free_qty        INTEGER NOT NULL DEFAULT 0 CHECK (free_qty >= 0),       -- free units taken in (user_version 16)
+    damaged_free_qty INTEGER NOT NULL DEFAULT 0 CHECK (damaged_free_qty >= 0), -- free units among damaged_qty
     UNIQUE (item_id, batch_no, expiry_date)
 );
 CREATE INDEX idx_batches_item ON batches(item_id);
@@ -229,7 +232,7 @@ CREATE INDEX idx_batches_supplier ON batches(supplier_id);
 CREATE INDEX idx_batches_grn ON batches(grn_id);
 CREATE INDEX idx_batches_expiry ON batches(expiry_date);
 CREATE INDEX idx_batches_item_expiry ON batches(item_id, expiry_date);
--- units going out lower the free figure (paid ones first, OQ-220), so units coming back are not free again
+-- units going out lower the free figure (paid ones first, OQ-220); a customer return puts them back (below)
 CREATE TRIGGER IF NOT EXISTS trg_batches_free_qty AFTER UPDATE OF remaining_qty ON batches
 WHEN NEW.free_qty > NEW.remaining_qty
 BEGIN UPDATE batches SET free_qty = NEW.remaining_qty WHERE id = NEW.id; END;
@@ -246,6 +249,7 @@ CREATE TABLE stock_reservations (
 CREATE INDEX idx_stock_reservations_batch ON stock_reservations(batch_id);
 CREATE INDEX idx_stock_reservations_slip ON stock_reservations(slip_id);
 CREATE INDEX idx_stock_reservations_expires ON stock_reservations(expires_at) WHERE released_at IS NULL;
+CREATE INDEX idx_stock_reservations_open ON stock_reservations(batch_id) WHERE released_at IS NULL;   -- (user_version 18)
 
 -- =========================================================================
 -- R1: Prescriptions
@@ -259,7 +263,9 @@ CREATE TABLE prescriptions (
     slmc_no              TEXT,
     notes_enc            BLOB,                   -- AES-256-GCM ciphertext
     created_at           TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    created_by           INTEGER NOT NULL REFERENCES users(id)
+    created_by           INTEGER NOT NULL REFERENCES users(id),
+    deleted_at           TEXT,       -- erased by the owner; the row stays for the sales that name it (user_version 17)
+    deleted_by           INTEGER REFERENCES users(id)
 );
 CREATE INDEX idx_prescriptions_created_by ON prescriptions(created_by);
 CREATE INDEX idx_prescriptions_created_at ON prescriptions(created_at);
@@ -296,6 +302,7 @@ CREATE INDEX idx_slips_status ON slips(status);
 CREATE INDEX idx_slips_created_by ON slips(created_by);
 CREATE INDEX idx_slips_prescription ON slips(prescription_id);
 CREATE INDEX idx_slips_expires_at ON slips(expires_at) WHERE status = 'open';
+CREATE INDEX idx_slips_no_nocase ON slips(slip_no COLLATE NOCASE);   -- (user_version 18)
 
 CREATE TABLE slip_lines (
     id                   INTEGER PRIMARY KEY,
@@ -401,10 +408,21 @@ CREATE TABLE bill_lines (
     qty                       INTEGER NOT NULL CHECK (qty > 0),
     unit_price_cents          INTEGER NOT NULL CHECK (unit_price_cents >= 0),
     line_discount_pct         INTEGER NOT NULL DEFAULT 0,    -- basis points
-    line_total_cents          INTEGER NOT NULL CHECK (line_total_cents >= 0)
+    line_total_cents          INTEGER NOT NULL CHECK (line_total_cents >= 0),
+    free_qty                  INTEGER NOT NULL DEFAULT 0,    -- free units among qty; they cost nothing
+    cost_cents                INTEGER                        -- cost of the whole line, fixed at the sale
 );
+-- insert the line before taking the units from the batch: paid units go first, then free ones at no cost
+CREATE TRIGGER IF NOT EXISTS trg_bill_lines_cost AFTER INSERT ON bill_lines
+WHEN NEW.cost_cents IS NULL
+BEGIN
+    UPDATE bill_lines SET free_qty = (SELECT MIN(t.free_qty, MAX(0, NEW.qty - (t.remaining_qty - t.free_qty)))
+                                      FROM batches t WHERE t.id = NEW.batch_id) WHERE id = NEW.id;
+    UPDATE bill_lines SET cost_cents = (qty - free_qty) * (SELECT cost_cents FROM batches WHERE id = NEW.batch_id) WHERE id = NEW.id;
+END;
 CREATE INDEX idx_bill_lines_bill ON bill_lines(bill_id);
 CREATE INDEX idx_bill_lines_slip_line ON bill_lines(slip_line_id);
+CREATE INDEX idx_bill_lines_item_bill ON bill_lines(item_id, bill_id);   -- (user_version 18)
 CREATE INDEX idx_bill_lines_item ON bill_lines(item_id);
 CREATE INDEX idx_bill_lines_batch ON bill_lines(batch_id);
 
@@ -433,8 +451,29 @@ CREATE TABLE credit_note_lines (
     batch_id             INTEGER REFERENCES batches(id),
     qty                  INTEGER NOT NULL CHECK (qty > 0),
     unit_price_cents     INTEGER NOT NULL CHECK (unit_price_cents >= 0),
-    return_stock         INTEGER NOT NULL DEFAULT 0 CHECK (return_stock IN (0,1))
+    return_stock         INTEGER NOT NULL DEFAULT 0 CHECK (return_stock IN (0,1)),
+    free_qty             INTEGER NOT NULL DEFAULT 0,   -- free units among qty
+    cost_cents           INTEGER                       -- cost of these units as sold
 );
+-- the free units of a sale come back first; insert the line before putting the units back into the batch
+CREATE TRIGGER IF NOT EXISTS trg_credit_note_lines_cost AFTER INSERT ON credit_note_lines
+WHEN NEW.cost_cents IS NULL AND NEW.batch_id IS NOT NULL
+BEGIN
+    UPDATE credit_note_lines SET free_qty = (
+        SELECT MIN(s.sold_free, s.prior + NEW.qty) - MIN(s.sold_free, s.prior) FROM (SELECT
+            (SELECT COALESCE(SUM(l.free_qty),0) FROM bill_lines l JOIN credit_notes c ON c.original_bill_id = l.bill_id
+              WHERE c.id = NEW.credit_note_id AND l.batch_id = NEW.batch_id) AS sold_free,
+            (SELECT COALESCE(SUM(x.qty),0) FROM credit_note_lines x JOIN credit_notes o ON o.id = x.credit_note_id
+                    JOIN credit_notes c ON c.original_bill_id = o.original_bill_id
+              WHERE c.id = NEW.credit_note_id AND o.status <> 'cancelled' AND x.batch_id = NEW.batch_id AND x.id <> NEW.id) AS prior) s)
+     WHERE id = NEW.id;
+    UPDATE credit_note_lines SET cost_cents = (qty - free_qty) * COALESCE(
+        (SELECT SUM(l.cost_cents) / NULLIF(SUM(l.qty - l.free_qty),0) FROM bill_lines l JOIN credit_notes c ON c.original_bill_id = l.bill_id
+          WHERE c.id = NEW.credit_note_id AND l.batch_id = NEW.batch_id),
+        (SELECT cost_cents FROM batches WHERE id = NEW.batch_id), 0) WHERE id = NEW.id;
+    UPDATE batches SET free_qty = free_qty + (SELECT free_qty FROM credit_note_lines WHERE id = NEW.id)
+     WHERE id = NEW.batch_id AND NEW.return_stock = 1;
+END;
 CREATE INDEX idx_credit_note_lines_cn ON credit_note_lines(credit_note_id);
 CREATE INDEX idx_credit_note_lines_item ON credit_note_lines(item_id);
 CREATE INDEX idx_credit_note_lines_batch ON credit_note_lines(batch_id);
@@ -465,7 +504,8 @@ CREATE TABLE supplier_return_lines (
     batch_id                 INTEGER NOT NULL REFERENCES batches(id),
     qty                      INTEGER NOT NULL CHECK (qty > 0),
     unit_cost_cents          INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
-    from_damaged             INTEGER NOT NULL DEFAULT 0   -- taken from the damaged figure (user_version 10)
+    from_damaged             INTEGER NOT NULL DEFAULT 0,  -- taken from the damaged figure (user_version 10)
+    free_qty                 INTEGER NOT NULL DEFAULT 0   -- free units among qty; they are credited at nothing
 );
 CREATE INDEX idx_supplier_return_lines_sr ON supplier_return_lines(supplier_return_id);
 CREATE INDEX idx_supplier_return_lines_item ON supplier_return_lines(item_id);
@@ -615,7 +655,9 @@ CREATE TABLE stock_adjustments (
     note        TEXT,
     adjusted_by INTEGER NOT NULL REFERENCES users(id),
     adjusted_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    damaged_change INTEGER NOT NULL DEFAULT 0   -- change to batches.damaged_qty (user_version 10)
+    damaged_change INTEGER NOT NULL DEFAULT 0,  -- change to batches.damaged_qty (user_version 10)
+    value_cents    INTEGER,                     -- signed cost of the change; free units count nothing
+    free_change    INTEGER NOT NULL DEFAULT 0   -- free units taken off (-) or put back (+) by this change
 );
 CREATE INDEX idx_stock_adjustments_batch ON stock_adjustments(batch_id);
 
@@ -662,6 +704,7 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
     account_no      TEXT    NOT NULL,
     created_by      INTEGER NOT NULL REFERENCES users(id),
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),  -- 0 = taken off the list (user_version 17)
     UNIQUE (bank, account_no)
 );
 CREATE TABLE IF NOT EXISTS bank_deposits (
@@ -694,7 +737,7 @@ CREATE TABLE IF NOT EXISTS cheques (
     created_at      TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     deposited_on    TEXT,
     deposited_by    INTEGER REFERENCES users(id),
-    closed_on       TEXT,       -- cleared, bounced or cancelled
+    closed_on       TEXT,       -- cleared, bounced (shown as "Not paid", OQ-151) or cancelled
     closed_by       INTEGER REFERENCES users(id),
     UNIQUE (source_type, source_id)
 );
@@ -860,3 +903,15 @@ CREATE TABLE IF NOT EXISTS free_receipts (
     received_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_free_receipts_batch ON free_receipts(batch_id);
+
+-- user_version 17: money entered by mistake is undone by a row here; the original is never changed or erased.
+-- Kept the same as Service/Database/Upgrade17.cs.
+CREATE TABLE IF NOT EXISTS reversals (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT    NOT NULL CHECK (kind IN ('supplier_payment','customer_payment','bank_deposit','cheque')),
+    source_id   INTEGER NOT NULL,
+    reason      TEXT    NOT NULL,
+    reversed_by INTEGER NOT NULL REFERENCES users(id),
+    reversed_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    UNIQUE (kind, source_id)
+);

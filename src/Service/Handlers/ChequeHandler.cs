@@ -7,8 +7,9 @@ using Madara.Shared;
 namespace Madara.Service.Handlers
 {
     /// <summary>
-    /// US-30: cheques given and received, bank accounts and deposits. Owner only. A status change, a bounce
-    /// included, changes no balance anywhere: the owner records the correction (OQ-114).
+    /// US-30: cheques given and received, bank accounts and deposits. Owner only, but a preparer may list the cheques
+    /// and mark one not paid (stored as 'bounced'), which puts its amount back onto the account it paid (OQ-151).
+    /// No other status change touches a balance.
     /// </summary>
     internal static class ChequeHandler
     {
@@ -18,7 +19,7 @@ namespace Madara.Service.Handlers
         // ── GET /api/v1/cheques?direction=&status=&due_days= ─────────────────
         public static object List(RequestContext rc)
         {
-            var info = rc.Auth("owner");
+            var info = rc.Auth("owner", "preparer");
             string direction = rc.Q("direction"), status = rc.Q("status");
             if (direction != "" && direction != "given" && direction != "received") throw new HttpException(400, "direction must be given or received");
             if (status != "" && !Statuses.Contains(status)) throw new HttpException(400, "unknown status");
@@ -51,7 +52,7 @@ namespace Madara.Service.Handlers
             {
                 int added = conn.Exec(@"INSERT OR IGNORE INTO cheques(direction,source_type,source_id,cheque_no,due_date,amount_cents,created_by,created_at)
                                         SELECT 'given','supplier_payment',id,cheque_no,cheque_date,amount_cents,paid_by,paid_at
-                                        FROM supplier_payments WHERE method='cheque'");
+                                        FROM supplier_payments WHERE method='cheque' AND id NOT IN " + ReversalHandler.Ids("supplier_payment"));
                 // a bill payment records only a reference: no bank or cheque date (OQ-150)
                 added += conn.Exec(@"INSERT OR IGNORE INTO cheques(direction,source_type,source_id,cheque_no,amount_cents,created_by,created_at)
                                      SELECT 'received','bill_payment',p.id,p.reference,p.amount_cents,b.cashier_id,b.paid_at
@@ -65,7 +66,8 @@ namespace Madara.Service.Handlers
                     added += conn.Exec($@"INSERT OR IGNORE INTO cheques(direction,source_type,source_id,cheque_no,bank,due_date,amount_cents,created_by,created_at)
                                           SELECT 'received','customer_payment',id,cheque_no,bank,cheque_date,amount_cents,{by},
                                                  COALESCE({at}, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                                          FROM customer_payments WHERE method='cheque' AND amount_cents>0", ("@u", user));
+                                          FROM customer_payments WHERE method='cheque' AND amount_cents>0
+                                            AND id NOT IN {ReversalHandler.Ids("customer_payment")}", ("@u", user));
                 }
                 if (added > 0) Audit.Write(conn, user, "cheque_import", "cheque", after: new { added });
             });
@@ -86,12 +88,14 @@ namespace Madara.Service.Handlers
             string Name(string sql, int id) => conn.Scalar(sql, ("@id", id)) is byte[] blob ? Crypto.Decrypt(blob) : null;
 
             var rows = conn.Rows(@"SELECT c.id, c.direction, c.source_type, c.source_id, c.cheque_no, c.bank, c.due_date, c.amount_cents,
-                                          c.status, COALESCE(c.closed_on, c.deposited_on), u.display_name, c.note, c.party_enc
+                                          c.status, COALESCE(c.closed_on, c.deposited_on), u.display_name, c.note, c.party_enc,
+                                          (SELECT reason FROM reversals v WHERE v.kind=CASE c.source_type WHEN 'manual' THEN 'cheque' ELSE c.source_type END
+                                             AND v.source_id=CASE c.source_type WHEN 'manual' THEN c.id ELSE c.source_id END)
                                    FROM cheques c LEFT JOIN users u ON u.id=COALESCE(c.closed_by, c.deposited_by) " + where +
                                  " ORDER BY c.due_date IS NULL, c.due_date, c.id",
                 r => new
                 {
-                    Source = r.IsDBNull(3) ? 0 : r.Int(3), Party = r.IsDBNull(12) ? null : (byte[])r.GetValue(12),
+                    Source = r.IsDBNull(3) ? 0 : r.Int(3), Party = r.IsDBNull(12) ? null : (byte[])r.GetValue(12), Reversed = r.Str(13),
                     Cheque = new ChequeDto
                     {
                         Id = r.Int(0), Direction = r.Str(1), SourceType = r.Str(2), ChequeNo = r.Str(4), Bank = r.Str(5), DueDate = r.Str(6),
@@ -128,7 +132,7 @@ namespace Madara.Service.Handlers
                     if (onPayments) c.Party = Name("SELECT u.name_enc FROM customer_payments p JOIN customers u ON u.id=p.customer_id WHERE p.id=@id", row.Source);
                     source = "Pay later settlement";
                 }
-                c.Details = string.Join(" - ", new[] { source, c.Details }.Where(x => !string.IsNullOrEmpty(x)));
+                c.Details = string.Join(" - ", new[] { row.Reversed == null ? null : "Reversed: " + row.Reversed, source, c.Details }.Where(x => !string.IsNullOrEmpty(x)));
             }
             return rows.Select(r => r.Cheque).ToList();
         }
@@ -163,12 +167,17 @@ namespace Madara.Service.Handlers
         // ── POST /api/v1/cheques/{id}/status ─────────────────────────────────
         public static object SetStatus(RequestContext rc)
         {
-            var info = rc.Auth("owner");
+            var info = rc.Auth("owner", "preparer");
             int id = rc.RouteId();
             var req = rc.Required<ChequeStatusRequest>();
+            bool notPaid = req.Status == "bounced";
+            if (!notPaid && !info.HasRole("owner")) throw new HttpException(403, "forbidden");
             if (!Statuses.Contains(req.Status) || req.Status == "pending")
                 throw new HttpException(400, "status must be deposited, cleared, bounced or cancelled");
-            string date = Date(req.Date);
+            string date = Date(req.Date), reason = req.Note?.Trim();
+            if (notPaid && string.IsNullOrEmpty(reason)) throw new HttpException(400, "reason required");
+            if (notPaid && reason.Length > 100) throw new HttpException(400, "the reason is too long");
+            string account = null;
 
             using (var conn = Db.Open())
             {
@@ -183,9 +192,15 @@ namespace Madara.Service.Handlers
                         deposit = AddDeposit(conn, info.UserId,
                             req.AccountId ?? throw new HttpException(400, "choose the bank account it was deposited into"),
                             date, "cheque", cheque.Amount, null, req.Note?.Trim(), new[] { id });
-                    Move(conn, info.UserId, id, req.Status, date, deposit, req.Note?.Trim());
+                    Move(conn, info.UserId, id, req.Status, date, deposit, reason);
+                    if (!notPaid) return;
+                    // a removed supplier has no account to show it on; adding the supplier again brings it back
+                    if (conn.Long(@"SELECT COUNT(*) FROM cheques c JOIN supplier_payments p ON p.id=c.source_id JOIN suppliers s ON s.id=p.supplier_id
+                                    WHERE c.id=@id AND c.source_type='supplier_payment' AND s.active=0", ("@id", id)) > 0)
+                        throw new HttpException(409, "this supplier was removed; add it again first", "supplier_removed");
+                    account = ReversalHandler.NotPaid(conn, info.UserId, id, reason);
                 });
-                return new { id, status = req.Status };
+                return new { id, status = req.Status, account };
             }
         }
 
@@ -226,10 +241,11 @@ namespace Madara.Service.Handlers
                 return new BankAccountsDto
                 {
                     Accounts = conn.Rows(@"SELECT a.id, a.bank, a.branch, a.account_name, a.account_no,
-                                                  COALESCE((SELECT SUM(amount_cents) FROM bank_deposits d WHERE d.account_id=a.id),0)
+                                                  COALESCE((SELECT SUM(amount_cents) FROM bank_deposits d WHERE d.account_id=a.id
+                                                             AND d.id NOT IN (SELECT source_id FROM reversals WHERE kind='bank_deposit')),0)
                                                 - COALESCE((SELECT SUM(c.amount_cents) FROM cheques c JOIN bank_deposits d ON d.id=c.deposit_id
                                                             WHERE d.account_id=a.id AND c.status='bounced'),0)
-                                           FROM bank_accounts a ORDER BY a.bank COLLATE NOCASE, a.account_no",
+                                           FROM bank_accounts a WHERE a.active=1 ORDER BY a.bank COLLATE NOCASE, a.account_no",
                         r => new BankAccountDto { Id = r.Int(0), Bank = r.Str(1), Branch = r.Str(2), AccountName = r.Str(3), AccountNo = r.Str(4), DepositedCents = r.Num(5) })
                 };
         }
@@ -246,11 +262,38 @@ namespace Madara.Service.Handlers
                 long id = 0;
                 Db.WithImmediate(conn, () =>
                 {
+                    var removed = conn.Scalar("SELECT id FROM bank_accounts WHERE bank=@b COLLATE NOCASE AND account_no=@n AND active=0",
+                        ("@b", bank), ("@n", number));
+                    if (removed != null)
+                    {
+                        id = Convert.ToInt64(removed);
+                        conn.Exec("UPDATE bank_accounts SET active=1, branch=@r, account_name=@a WHERE id=@id", ("@r", req.Branch?.Trim()), ("@a", name), ("@id", id));
+                        Audit.Write(conn, info.UserId, "bank_account_restore", "bank_account", id, after: new { bank, account_no = number });
+                        return;
+                    }
                     if (conn.Scalar("SELECT id FROM bank_accounts WHERE bank=@b COLLATE NOCASE AND account_no=@n", ("@b", bank), ("@n", number)) != null)
                         throw new HttpException(409, "this account is already listed");
                     id = conn.Insert("INSERT INTO bank_accounts(bank,branch,account_name,account_no,created_by) VALUES(@b,@r,@a,@n,@u)",
                         ("@b", bank), ("@r", req.Branch?.Trim()), ("@a", name), ("@n", number), ("@u", info.UserId));
                     Audit.Write(conn, info.UserId, "bank_account_create", "bank_account", id, after: new { bank, account_no = number });
+                });
+                return new { id };
+            }
+        }
+
+        // ── POST /api/v1/bank-accounts/{id}/deactivate ───────────────────────
+        /// <summary>Takes an account off the list. Its deposits stay; adding the same number again brings it back.</summary>
+        public static object DeactivateAccount(RequestContext rc)
+        {
+            var info = rc.Auth("owner");
+            int id = rc.RouteId();
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    if (conn.Exec("UPDATE bank_accounts SET active=0 WHERE id=@id AND active=1", ("@id", id)) == 0)
+                        throw new HttpException(404, "bank account not found");
+                    Audit.Write(conn, info.UserId, "bank_account_deactivate", "bank_account", id);
                 });
                 return new { id };
             }
@@ -266,13 +309,14 @@ namespace Madara.Service.Handlers
                     Deposits = conn.Rows(@"SELECT d.id, d.deposit_date, a.bank || ' - ' || a.account_no, d.method,
                                                   d.amount_cents - COALESCE((SELECT SUM(amount_cents) FROM cheques c
                                                                              WHERE c.deposit_id=d.id AND c.status='bounced'),0),
-                                                  (SELECT COUNT(*) FROM cheques c WHERE c.deposit_id=d.id), d.slip_no, d.note, u.display_name
+                                                  (SELECT COUNT(*) FROM cheques c WHERE c.deposit_id=d.id), d.slip_no, d.note, u.display_name,
+                                                  (SELECT reason FROM reversals WHERE kind='bank_deposit' AND source_id=d.id)
                                            FROM bank_deposits d JOIN bank_accounts a ON a.id=d.account_id JOIN users u ON u.id=d.created_by
                                            ORDER BY d.deposit_date DESC, d.id DESC",
                         r => new BankDepositDto
                         {
                             Id = r.Int(0), Date = r.Str(1), Account = r.Str(2), Method = r.Str(3), AmountCents = r.Num(4),
-                            Cheques = r.Int(5), SlipNo = r.Str(6), Note = r.Str(7), By = r.Str(8)
+                            Cheques = r.Int(5), SlipNo = r.Str(6), Note = r.IsDBNull(9) ? r.Str(7) : "REVERSED: " + r.Str(9), By = r.Str(8), Reversed = !r.IsDBNull(9)
                         })
                 };
         }
@@ -314,7 +358,7 @@ namespace Madara.Service.Handlers
         private static long AddDeposit(SQLiteConnection conn, int user, int account, string date, string method, long amount,
                                        string slip, string note, IEnumerable<int> cheques)
         {
-            if (conn.Scalar("SELECT id FROM bank_accounts WHERE id=@a", ("@a", account)) == null)
+            if (conn.Scalar("SELECT id FROM bank_accounts WHERE id=@a AND active=1", ("@a", account)) == null)
                 throw new HttpException(422, "bank account not found");
             long id = conn.Insert(@"INSERT INTO bank_deposits(account_id,deposit_date,method,amount_cents,slip_no,note,created_by)
                                     VALUES(@a,@d,@m,@c,@s,@n,@u)",

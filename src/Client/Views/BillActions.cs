@@ -35,6 +35,7 @@ namespace Madara.Client.Views
             var sheet = new DetailSheet($"Invoice no {bill.BillNo}").Field("Status", bill.Status);
             if (bill.Type == "wholesale") sheet.Field("Type", "Wholesale").Field("Buyer", bill.BuyerName);
             if (bill.OrderNo != null) sheet.Field("Order no", bill.OrderNo);
+            if (bill.PrescriptionDeleted) sheet.Field("Prescription", "Deleted");
             sheet.Field("Paid at", Fmt.Time(bill.PaidAt)).Field("Cashier", bill.Cashier);
             sheet.Section("Items").Columns("Item", "Batch", "Qty:r", "Rs:r");
             foreach (var l in bill.Lines) sheet.Row(l.Name, l.BatchNo, l.Qty, Money.Format(l.LineTotalCents));
@@ -66,7 +67,7 @@ namespace Madara.Client.Views
             });
             if (v == null) return false;
             if (v["reason"].Trim() == "") { Ui.Error("Enter a reason."); return false; }
-            if (!Ui.Confirm($"Cancel {bill.BillNo}?\n{items}")) return false;
+            if (!Ui.ConfirmDestructive($"Cancel {bill.BillNo}?\n{items}")) return false;
 
             bool back = v["stock"] == "1";
             var r = await api.Post<JObject>($"bills/{bill.Id}/cancel", new BillCancelRequest { Reason = v["reason"], ReturnToStock = back });

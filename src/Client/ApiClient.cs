@@ -58,6 +58,8 @@ namespace Madara.Client
         public string DisplayName { get; private set; }
         /// <summary>Owner or chosen staff: may edit products, adjust stock and see cost. The service checks it again.</summary>
         public bool CanManageStock { get; private set; }
+        /// <summary>The service says the menus and columns shown since sign-in are out of date.</summary>
+        public bool PermissionsChanged { get; private set; }
 
         /// <summary>This client has changed something a shift counts: opened or closed one, or saved or cancelled a bill.</summary>
         public event Action ShiftChanged;
@@ -78,6 +80,7 @@ namespace Madara.Client
             Roles = login.User.Roles ?? new List<string> { Role };      // an old service sends only the one
             DisplayName = login.User.DisplayName;
             CanManageStock = login.User.CanManageStock;
+            PermissionsChanged = false;
         }
 
         public async Task Logout()
@@ -114,6 +117,7 @@ namespace Madara.Client
                     : "No answer from the service. Check whether it was saved before trying again.");
             }
 
+            if (response.Headers.Contains("X-Permissions-Changed")) PermissionsChanged = true;
             var settings = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
             if (!response.IsSuccessStatusCode)
             {

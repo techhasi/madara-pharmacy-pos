@@ -70,3 +70,54 @@ when its defect is fixed.
 - UA-7: fixed except Medicine sales, where `UiTests` requires every figure column to keep its width; its test stays skipped.
 - Open: UA-4, 6, 13, 14, 15, 17, 18.
 - The audit test now stubs `ProductForm.Open`, because it presses "New item", which opens a modal form on Products.
+
+## Round 3 (6bffdc1)
+
+**Method.** `src/Tests/UiRound3Tests.cs` (part of `UiAuditTests`) opens every side-menu page of every role at the client
+areas of a maximised window on 1024x768, 1280x720, 1366x768, 1600x900 and 1920x1080, with sample data, a very long
+English and a very long Sinhala medicine name, a long supplier, shop and user name. The owner runs at all five sizes;
+the other roles at 1024x768 and 1280x720. Screenshots (`r3-*.png` in
+`MADARA_SHOTS`) were read for the owner's pages (1024, and samples of the other sizes); the other roles were covered
+by the layout rules. 1600 and 1920 are drawn in a window larger than the test PC's screen.
+
+**Scaling.** The client is DPI aware with fonts fixed in pixels, so 125% and 150% draw the same pixels; a test fails if a
+control on a page takes a point-sized font. **Not run at real 120 or 144 DPI, on Windows 7 or on 8.1.**
+
+**Criteria.** SL = `docs/specs/screen-layout.md`; R23 = `docs/specs/release2-3.md:18`; OWN = "a well designed, UI
+friendly, easy to handle, errorless system".
+
+Sample data for the steps below: `DemoData` (owner / 1111). "Long name" means a name of about 90 characters.
+
+| ID | Severity | How to see it, and what was wrong | Criterion | Fix | Test (`UiAuditTests`) |
+|---|---|---|---|---|---|
+| UR-1 (fixed) | Major | Maximise on a 1280x720 screen and open Sale or Cashier menu: the page had both scrollbars, and on Cashier the 0 and Exact keys and Clear were cut off. | OWN; SL Cashier | `MainForm.SizeSheet`: scrolls below 520 high, and one scrollbar no longer brings the other. | `Sweep_no_page_scrolls_as_a_whole_on_these_screens`, `A_low_window_scrolls_one_way_only` |
+| UR-2 (fixed) | Major | Give a medicine a long name and add it on Sale: the bar under the lines ended in "..." before "Expires" and the date. | SL:8 (time until expiry is shown) | The name is shortened; date and time left are always whole. | `Sweep_the_expiry_date_is_never_cut_off` |
+| UR-3 (fixed) | Major | Long shop name and display name, 1024 wide, save a bill: the status message ("... Change Rs ...") was cut. | OWN | Long names are shortened (whole in the tooltip) and make way for a long message. | `Long_names_do_not_cut_the_message_in_the_status_bar` |
+| UR-4 (fixed) | Major | Open any page and press Tab: focus went to the list or the bottom rows first and worked upwards (Purchase / GRN: invoice header after the item lines). | OWN (keyboard use) | `Tabbing.ByPosition` as Tab is pressed, and on the product window: across, then down. | `Sweep_Tab_goes_down_the_screen_as_it_is_read`, `Tab_starts_at_the_top_of_the_screen` |
+| UR-5 (fixed) | Minor | Customers at 1024x768: the pay later limit read "20,000....". | OWN (money is readable) | `ColumnFit` on the customer list. | `Sweep_money_and_dates_in_lists_are_shown_in_full` |
+| UR-6 (fixed) | Minor | Cashier menu at 1024x768, load a slip: "Rs" and the figure on separate lines. | OWN | `Theme.Fit` takes a smaller font before parting them. | `An_amount_is_not_parted_from_its_Rs` |
+| UR-7 (fixed) | Minor | Sign in with a long display name, open Sale: the name wrapped and Remove, New sale and Return lost their lower edge. | SL Sale bottom row | One line, "..." and tooltip. | `Sweep_nothing_lies_outside_the_window` |
+| UR-8 (fixed) | Minor | Reports, Sales over time, 1280x720: the table showed two rows. | R23, OWN | The chart leaves room for three. | `Sweep_grids_show_at_least_three_rows` |
+| UR-9 (fixed) | Minor | Settings at 1280x720: "Favourite items" was cut at the bottom. | OWN | Section rows 2 px lower. | `Sweep_nothing_lies_outside_the_window` |
+| UR-10 (fixed) | Minor | Assistant, "Assistants may make credit notes" off, Customer return, Load a bill: the pop-up said only "forbidden". | R23 (plain errors) | "You are not allowed to do this. Ask the owner." See OQ-361. | `A_refusal_is_said_in_plain_words` |
+| UR-11 (**open**) | Minor | Claim bills at 1280x720: the saved claims list shows two rows. Not edited: the view is being changed elsewhere. | R23, OWN | Give the card more height. | `Sweep_the_saved_claims_list_shows_three_rows_at_1280` (skipped) |
+| UR-12 (fixed) | Minor | Products > New item (also goods received line, new purchase order, non-moving list): the title bar had the generic Windows icon. | OWN | The shop icon. | `Product_windows_carry_the_shop_icon_and_show_an_item_as_active` (product window only) |
+| UR-13 (fixed) | Minor | A pop-up with a drop-down of long names (Batch, Which item?, supplier): the open list cut them. | OWN | The list widens to its longest entry, up to 700 px. | `A_long_choice_is_read_whole_in_the_open_list_of_a_pop_up` |
+| UR-14 (fixed) | Minor | "Shift actions" used U+25BE, which Windows 7's Segoe UI may not have (not seen on a Windows 7 PC). | OWN (Windows 7 counters) | U+25BC. | `Screen_words_use_only_symbols_Windows_7_can_draw` |
+| UR-15 (**open**) | Minor | Claim bills: the Saved claims search box is a bare bordered box, unlike every other input. Not edited. | OWN (consistency) | `InputBox`, as elsewhere. | none |
+| UR-16 (fixed) | Minor | Products > Edit: there was no Schedule III box (only New item had it), and the update request had no such field, so a wrong flag could not be corrected. | OWN (errorless) | The box is on Edit item, for the same people who may tick it on New item (owner, or a user allowed to manage stock). The change is in the item_update audit record. A request without the field leaves the flag as it is. | `Edit_item_can_correct_a_wrong_Schedule_III_flag_and_it_is_audited` |
+| UR-17 (fixed) | Minor | Cashier > Shift actions > Paid in / out: "Type" listed the stored codes paid_in, paid_out, petty, expense, and the status line repeated them. | R23 (plain words) | Paid in, Paid out, Petty cash, Expense. The stored codes are unchanged. | `The_cash_in_out_pop_up_names_its_kinds_in_words` |
+| UR-18 (fixed) | Minor | Cashier menu at 1024x768: the change read "Change Rs" on one line and "0.00" on the next. | OWN (money read whole) | A smaller size is chosen before the line may wrap `An_amount_is_not_parted_from_its_Rs` |
+| UR-19 (fixed) | Minor | Bills / reprint, "Paid by" showed the stored codes (cash, credit, lankaQR); reports called pay later "Credit". | R23 (plain words), OWN | Cash, Pay later, LankaQR, as on the cashier tiles. The printed bill is unchanged. | `Bills_and_reports_name_the_ways_of_paying_as_the_cashier_tiles_do` |
+| UR-20 (fixed) | Major | Reports and Medicine sales: Tab reached Refresh, two rows high, before Period and the other filters. Found by the reviewer; the Tab check only looked for upward jumps. | R23 (keyboard) | Captions no longer set where a row begins. The check now also catches a control reached before one above it or to its left in the same row. | `Tab_on_the_report_filters_reaches_Refresh_last`, `Sweep_Tab_goes_down_the_screen_as_it_is_read` |
+| UR-21 (fixed) | Minor | Products > Edit: the form scrolled a few pixels and "Active" fell to its own row. | OWN | The tick boxes share one short line under the stock fields. | `The_product_form_shows_every_field_without_scrolling` |
+| UR-22 (fixed) | Minor | 1280x720 at 125%: every page scrolled (508 px left, 520 asked). At 150% the last Settings section button was cut off. | OWN | Pages ask for 500 px; lower than that they scroll down only. Settings section buttons shorten to fit. Window sizes at 125% and 150% are worked out from the title bar and taskbar, not seen on a scaled PC. | `Pages_fit_or_scroll_one_way_when_title_bar_and_taskbar_are_scaled` |
+| UR-23 (fixed) | Minor | The status bar was not fitted again when the shift or connection words grew. | OWN | Fitted on both changes. | `The_status_bar_is_fitted_again_when_the_connection_or_shift_words_change` |
+| UR-24 (fixed) | Major (safety) | Every Yes/No question defaulted to Yes, and money pop-ups took Enter as OK, so a stray or scanner Enter could confirm. | Enter must never confirm what cannot be undone | Such questions focus No (Enter and Esc choose it); such pop-ups ignore Enter. Routine ones are unchanged. Cheques view pop-ups not changed (another developer). | `Enter_on_a_destructive_question_chooses_No_and_nothing_is_done`, `Enter_does_nothing_in_a_pop_up_whose_OK_cannot_be_undone` |
+
+Also looked at: every page of cashier, assistant, pharmacist and preparer at 1024 and 1366; the shift pop-ups, the bill,
+prescription and batch boxes, the payment tiles, card buttons and Expired filters; the message boxes. The Windows save and
+print dialogs were not captured.
+
+UA-18 stays open (28 entries cannot fit 768 high without folding groups: OQ-362). UA-19 stays open (verbs and typed versus
+picked dates need the owner's choice: OQ-360).

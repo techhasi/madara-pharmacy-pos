@@ -269,7 +269,7 @@ namespace Madara.Service.Handlers
             var item = conn.Rows(@"
                 SELECT i.id, i.code, i.name, i.generic_name, i.manufacturer, i.rack_location, i.unit_name, i.pack_size,
                        i.min_stock, i.max_stock, i.expiry_notice_days, i.is_non_returnable, i.active,
-                       ip.allowed_discount_pct, ip.selling_price_cents, ip.wholesale_price_cents, ip.cost_cents
+                       ip.allowed_discount_pct, ip.selling_price_cents, ip.wholesale_price_cents, ip.cost_cents, i.is_schedule3
                 FROM items i LEFT JOIN item_prices ip ON ip.id=(SELECT MAX(id) FROM item_prices WHERE item_id=i.id)
                 WHERE i.id=@id",
                 r => new ItemDetailDto
@@ -277,7 +277,8 @@ namespace Madara.Service.Handlers
                     Id = r.Int(0), Code = r.Str(1), Name = r.Str(2), GenericName = r.Str(3), Manufacturer = r.Str(4),
                     RackLocation = r.Str(5), UnitName = r.Str(6), PackSize = r.Int(7), MinStock = r.Int(8), MaxStock = r.Int(9),
                     ExpiryNoticeDays = r.Int(10), IsNonReturnable = r.Int(11) == 1, Active = r.Int(12) == 1,
-                    AllowedDiscountBps = r.Int(13), SellingPriceCents = r.Num(14), WholesalePriceCents = r.Num(15), CostCents = r.Num(16)
+                    AllowedDiscountBps = r.Int(13), SellingPriceCents = r.Num(14), WholesalePriceCents = r.Num(15), CostCents = r.Num(16),
+                    IsSchedule3 = r.Int(17) == 1
                 }, ("@id", id)).FirstOrDefault() ?? throw new HttpException(404, "item not found");
             item.Barcodes = conn.Rows("SELECT barcode FROM item_barcodes WHERE item_id=@id ORDER BY id", r => r.Str(0), ("@id", id));
             return item;
@@ -309,11 +310,11 @@ namespace Madara.Service.Handlers
                           unit_name=COALESCE(NULLIF(@u,''),unit_name), pack_size=COALESCE(@p,pack_size),
                           min_stock=COALESCE(@min,min_stock), max_stock=COALESCE(@max,max_stock),
                           expiry_notice_days=COALESCE(@e,expiry_notice_days), is_non_returnable=COALESCE(@nr,is_non_returnable),
-                          active=COALESCE(@a,active), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                          active=COALESCE(@a,active), is_schedule3=COALESCE(@s3,is_schedule3), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
                         WHERE id=@id",
                 ("@n", Text(req.Name)), ("@g", Text(req.GenericName)), ("@m", Text(req.Manufacturer)), ("@r", Text(req.RackLocation)),
                 ("@u", Text(req.UnitName)), ("@p", req.PackSize), ("@min", req.MinStock), ("@max", req.MaxStock),
-                ("@e", req.ExpiryNoticeDays), ("@nr", Flag(req.IsNonReturnable)), ("@a", Flag(req.Active)), ("@id", id));
+                ("@e", req.ExpiryNoticeDays), ("@nr", Flag(req.IsNonReturnable)), ("@a", Flag(req.Active)), ("@s3", Flag(req.IsSchedule3)), ("@id", id));
 
             if (req.Barcodes != null)
             {
@@ -372,6 +373,24 @@ namespace Madara.Service.Handlers
                 long id = 0;
                 Db.WithImmediate(conn, () =>
                 {
+                    // one the owner removed comes back, with its history, under the same name
+                    var removed = conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE AND active=0", ("@n", name));
+                    if (removed != null)
+                    {
+                        if (!info.HasRole("owner")) throw new HttpException(409, "this supplier was removed; the owner can add it again");
+                        id = Convert.ToInt64(removed);
+                        object Kept() => conn.Rows("SELECT phone,address,credit_days,cheque_payee,credit_limit_cents FROM suppliers WHERE id=@s",
+                            r => new { phone = r.Str(0), address = r.Str(1), credit_days = r.Int(2), cheque_payee = r.Str(3), credit_limit_cents = r.Num(4) }, ("@s", id)).First();
+                        var before = Kept();
+                        // a box left blank (or 0) in the New supplier form keeps what was there
+                        conn.Exec(@"UPDATE suppliers SET active=1, phone=COALESCE(NULLIF(@p,''),phone), address=COALESCE(NULLIF(@a,''),address),
+                                    credit_days=COALESCE(NULLIF(@c,0),credit_days), cheque_payee=COALESCE(NULLIF(@y,''),cheque_payee),
+                                    credit_limit_cents=COALESCE(NULLIF(@l,0),credit_limit_cents) WHERE id=@s",
+                            ("@p", req.Phone), ("@a", req.Address), ("@c", req.CreditDays), ("@y", req.ChequePayee?.Trim()),
+                            ("@l", req.CreditLimitCents), ("@s", id));
+                        Audit.Write(conn, info.UserId, "supplier_restore", "supplier", id, before: before, after: Kept());
+                        return;
+                    }
                     if (conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", name)) != null)
                         throw new HttpException(409, "supplier already exists");
                     id = conn.Insert("INSERT INTO suppliers(name,phone,address,credit_days,cheque_payee,credit_limit_cents) VALUES(@n,@p,@a,@c,@y,@l)",

@@ -62,7 +62,7 @@ namespace Madara.Shared
     }
     public class AccountEntry
     {
-        public string Date; public string Type; public string Number; public string Details;
+        public int Id; public string Date; public string Type; public string Number; public string Details;
         [JsonProperty("charge_cents")] public long ChargeCents; [JsonProperty("paid_cents")] public long PaidCents;
         [JsonProperty("balance_cents")] public long BalanceCents;
     }

@@ -42,6 +42,7 @@ namespace Madara.Client.Views
                 Theme.KeyHint(Make.Button("Print", () => Run(Print)), "F6"),
                 Theme.KeyHint(export, "F7"));
             if (api.Is("cashier", "owner")) bar.Controls.Add(Theme.KeyHint(Make.Button("Take payment", () => Run(TakePayment), Color.DarkGreen), "F5"));
+            if (api.Is("owner")) bar.Controls.Add(Theme.KeyHint(Make.Button("Reverse payment", () => Run(ReversePayment), Color.Firebrick), "F8"));
 
             Controls.Add(split);
             Controls.Add(bar);
@@ -62,6 +63,7 @@ namespace Madara.Client.Views
             if (key == Keys.Enter) Run(ShowStatement);
             else if (key == Keys.F5 && Api.Is("cashier", "owner")) Run(TakePayment);
             else if (key == Keys.F6) Run(Print);
+            else if (key == Keys.F8 && Api.Is("owner")) Run(ReversePayment);
             else if (key == Keys.F7) _export.PerformClick();
             else return false;
             return true;
@@ -129,7 +131,7 @@ namespace Madara.Client.Views
             c = await Api.Get<CustomerDto>("customers/" + c.Id);
             if (c.BalanceCents <= 0) { Ui.Info($"{c.Name} owes nothing."); return; }
             var companies = (await Api.Get<CardCompanyList>("card-companies")).Companies;
-            var v = Ui.Ask($"Payment from {c.Name} - owes Rs {Money.Format(c.BalanceCents)}", new[]
+            var v = Ui.AskDestructive($"Payment from {c.Name} - owes Rs {Money.Format(c.BalanceCents)}", new[]
             {
                 Field.Text("amount", "Amount (Rs)", Money.Format(c.BalanceCents).Replace(",", "")),
                 Field.Choice("method", "Paid by", new[] { "cash", "card", "cheque", "transfer" }),
@@ -162,6 +164,20 @@ namespace Madara.Client.Views
             Pick(c.Id);
             if (Accounts.Selected<CustomerDto>() != null) await ShowStatement();
             Ui.Info($"Payment {paid.Number}: Rs {Money.Format(paid.AmountCents)} by {method}.\nStill owed: Rs {Money.Format(paid.BalanceCents)}");
+        }
+
+        internal async Task ReversePayment()
+        {
+            var entry = Entries.Selected<AccountEntry>();
+            if (entry == null || entry.Type != "payment") { Ui.Error("Choose a payment in the statement first."); return; }
+            var account = Accounts.Selected<CustomerDto>();
+            if (!await OwnerRemove.Ask(Api, $"Reverse payment {entry.Number}",
+                                       "The customer owes the money again. Cash taken in a shift still open leaves its drawer figure.",
+                                       $"customer-payments/{entry.Id}/reverse")) return;
+            await LoadData();
+            if (account != null) Pick(account.Id);
+            if (Accounts.Selected<CustomerDto>() != null) await ShowStatement();
+            Say($"Payment {entry.Number} reversed.");
         }
 
         /// <summary>The statement on the receipt roll.</summary>

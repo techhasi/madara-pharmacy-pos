@@ -24,7 +24,7 @@ namespace Madara.Tests
     /// Defects are described in docs/qa/ui-audit.md.
     /// </summary>
     [Collection(UiTests.Screens)]
-    public sealed class UiAuditTests
+    public sealed partial class UiAuditTests
     {
         private static readonly string Shots = Environment.GetEnvironmentVariable("MADARA_SHOTS");
 
@@ -176,7 +176,7 @@ namespace Madara.Tests
             Ui.Confirm = _ => false;
             Ui.Warn = (m, a) => false;
             Ui.Ask = (title, fields) => { asked[title] = fields; return null; };
-            Printing.Print = (title, doc) => { };
+            Printing.Print = (title, doc) => true;
             var realProduct = ProductForm.Open;
             ProductForm.Open = _ => Task.CompletedTask;      // "New item" on Products opens a modal form
 
@@ -347,7 +347,7 @@ namespace Madara.Tests
             using (var form = new ProductForm(api, null)) Look(form, "product-new", true);
             var search = await api.Get<ItemSearchResponse>("items/search?limit=2&q=4790001");
             var item = search.Items.First();
-            var detail = await api.Get<ItemDetailDto>("items/" + item.Id);
+            var detail = await api.Get<ItemDetailDto>($"items/{item.Id}/details");
             using (var form = new ProductForm(api, detail)) Look(form, "product-edit", true);
             using (var form = new PurchaseOrderForm(api, null)) { Look(form, "purchase-order-new", false); await Task.Delay(300); Application.DoEvents(); Shot(form, "dialog-purchase-order-new"); }
             using (var form = new GrnLineForm(item, false, null, null)) Look(form, "grn-line-units", true);
@@ -426,6 +426,7 @@ namespace Madara.Tests
                         var room = p == form ? client : p.RectangleToScreen(p.ClientRectangle);
                         var over = new[] { room.Left - r.Left, room.Top - r.Top, r.Right - room.Right, r.Bottom - room.Bottom }.Max();
                         if (over > 2) { Note("outside", $"{Name(c)} is cut off by {over}px in {p.GetType().Name}"); break; }
+                        if (p == form) break;      // the window may itself sit in a test frame
                     }
                     if (scrolls && !client.IntersectsWith(r)) Note("scrolled", $"{Name(c)} needs scrolling to be seen");
                     if (!(c is Label) && !(c is CheckBox && c.Text == "") && (c.Width < 20 || c.Height < 14)) Note("squeezed", $"{Name(c)} is {c.Width}x{c.Height}");
@@ -477,6 +478,13 @@ namespace Madara.Tests
                 var size = TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.NoPadding);
                 if (nav && b.Icon != NavIcon.None) width = b.Width - 42;
                 else if (b.Icon != NavIcon.None) width = room - Math.Max(6, (room - size.Width - 32) / 2) - 32;
+                // a payment tile has its key in the corner above the picture and its name across the whole tile
+                if (b is Madara.Client.Views.PictureTile)
+                {
+                    var drawn = b.Height >= 60 && b.Width >= 88 ? Theme.Strong : Theme.Small;
+                    size = TextRenderer.MeasureText(b.Text, drawn);     // with the padding it is drawn with
+                    width = b.Width - 2;
+                }
                 if (size.Width > width + 10 || size.Height > b.Height + 1) note("clipped", $"{Name(c)} needs {size.Width}x{size.Height}, has {width}x{b.Height}");
             }
             else if (c is Button)

@@ -235,6 +235,7 @@ namespace Madara.Service
                             second = Db.GetSetting(conn, "backup_second_folder").Trim();
                             remote = Db.GetSetting(conn, "backup_rclone_remote");
                             keep = Math.Max(1, Db.GetIntSetting(conn, "backup_keep_days", DefaultKeepDays));
+                            conn.Exec("PRAGMA cache_size=-2000");   // the copy reads each page once; a large cache only costs memory
                             conn.Exec("VACUUM INTO @f", ("@f", plain));
                             keys = new BackupKeys { KeyId = Crypto.KeyId };
                             // a backup without PINs is still far better than none
@@ -337,43 +338,46 @@ namespace Madara.Service
             }
         }
 
+        /// <summary>Streamed from end to end, so memory does not grow with the database (a 32-bit PC has little to spare).</summary>
         private static void WriteEncrypted(string plain, string target, BackupKeys keys)
         {
-            byte[] packed;
-            using (var buffer = new MemoryStream())
-            {
-                using (var zip = new GZipStream(buffer, CompressionLevel.Optimal, true))
-                using (var source = System.IO.File.OpenRead(plain))
-                    source.CopyTo(zip);
-                packed = buffer.ToArray();
-            }
             using (var output = System.IO.File.Create(target + ".part"))
             {
                 output.Write(Magic, 0, Magic.Length);
                 var header = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(keys));
                 output.Write(BitConverter.GetBytes(header.Length), 0, 4);
                 output.Write(header, 0, header.Length);
-                var sealedBytes = Crypto.EncryptBytes(packed);
-                output.Write(sealedBytes, 0, sealedBytes.Length);
+                Crypto.EncryptTo(output, sealedStream =>
+                {
+                    using (var zip = new GZipStream(sealedStream, CompressionLevel.Optimal, true))
+                    using (var source = System.IO.File.OpenRead(plain))
+                        source.CopyTo(zip);
+                });
                 output.Flush(true);
             }
             System.IO.File.Move(target + ".part", target);
         }
 
-        /// <summary>Splits a backup file. A header that cannot be read gives no wraps; the data key may still open the rest.</summary>
-        private static byte[] Parse(string file, out BackupKeys keys)
+        /// <summary>
+        /// Reads the header of a backup file and returns where the encrypted database starts. A header that cannot
+        /// be read gives no wraps; the data key may still open the rest.
+        /// </summary>
+        private static long Parse(Stream source, string file, out BackupKeys keys)
         {
-            byte[] all = System.IO.File.ReadAllBytes(file);
             keys = new BackupKeys();
-            var magic = all.Take(Magic.Length).ToArray();
-            if (magic.SequenceEqual(OldMagic)) return all.Skip(OldMagic.Length).ToArray();
-            int start = Magic.Length + 4;
-            int length = magic.SequenceEqual(Magic) && all.Length >= start ? BitConverter.ToInt32(all, Magic.Length) : -1;
-            if (length < 0 || length > MaxHeader || length > all.Length - start)
+            var head = new byte[Magic.Length + 4];
+            int got = Read(source, head);
+            var magic = head.Take(Math.Min(got, Magic.Length)).ToArray();
+            if (magic.SequenceEqual(OldMagic)) return OldMagic.Length;
+            int start = head.Length;
+            int length = magic.SequenceEqual(Magic) && got == start ? BitConverter.ToInt32(head, Magic.Length) : -1;
+            if (length < 0 || length > MaxHeader || length > source.Length - start)
                 throw new InvalidDataException("not a Madara backup file (.mbak): " + file);
+            var header = new byte[length];
+            Read(source, header);
             try
             {
-                var read = JsonConvert.DeserializeObject<BackupKeys>(Encoding.UTF8.GetString(all, start, length));
+                var read = JsonConvert.DeserializeObject<BackupKeys>(Encoding.UTF8.GetString(header));
                 if (read?.Wraps != null)
                 {
                     read.Wraps = read.Wraps.Where(w => w != null).Take(MaxWraps).ToList();
@@ -381,19 +385,23 @@ namespace Madara.Service
                 }
             }
             catch (JsonException) { }
-            return all.Skip(start + length).ToArray();
+            return start + length;
+        }
+
+        private static int Read(Stream source, byte[] into)
+        {
+            int done = 0, n;
+            while (done < into.Length && (n = source.Read(into, done, into.Length - done)) > 0) done += n;
+            return done;
         }
 
         internal static BackupKeys ReadKeys(string file)
         {
-            Parse(file, out var keys);
-            return keys;
-        }
-
-        private static byte[] TryDecrypt(byte[] sealedBytes)
-        {
-            try { return Crypto.DecryptBytes(sealedBytes); }
-            catch (CryptographicException) { return null; }
+            using (var source = System.IO.File.OpenRead(file))
+            {
+                Parse(source, file, out var keys);
+                return keys;
+            }
         }
 
         /// <summary>Asks for an owner's PIN until one opens a wrap. <paramref name="askPin"/> gets the tries left.</summary>
@@ -421,14 +429,14 @@ namespace Madara.Service
         {
             if (!System.IO.File.Exists(backupFile)) throw new FileNotFoundException("backup file not found: " + backupFile);
             using (ServiceHost.LockData(dataDir))
+            using (var source = System.IO.File.OpenRead(backupFile))   // stays open: what was checked is what is read
             {
-                byte[] sealedBytes = Parse(backupFile, out var keys);
+                long start = Parse(source, backupFile, out var keys);
                 string key = Path.Combine(dataDir, "data.key");
                 // never make a new key here: it could not read the backup and would hide that the real one is missing
                 bool loaded = Crypto.TryLoad(key), recovered = false;
-                byte[] packed = loaded ? TryDecrypt(sealedBytes) : null;
                 const string Damaged = "cannot decrypt: the backup file is damaged";
-                if (packed == null)
+                if (!(loaded && Crypto.Authentic(source, start)))
                 {
                     if (loaded && keys.KeyId == Crypto.KeyId) throw new InvalidDataException(Damaged);
                     if (keys.Wraps.Count == 0 || askPin == null)
@@ -437,16 +445,21 @@ namespace Madara.Service
                         throw new InvalidDataException("cannot decrypt: the file is damaged, or this PC has a different data key (--import-key)");
                     }
                     AdoptFromPin(keys.Wraps, askPin);
-                    packed = TryDecrypt(sealedBytes) ?? throw new InvalidDataException(Damaged);
+                    if (!Crypto.Authentic(source, start)) throw new InvalidDataException(Damaged);
                     recovered = true;
                 }
 
                 string db = Path.Combine(dataDir, "madara.db"), temp = db + ".restore-tmp";
                 try
                 {
-                    using (var zip = new GZipStream(new MemoryStream(packed), CompressionMode.Decompress))
-                    using (var output = System.IO.File.Create(temp))
-                        zip.CopyTo(output);
+                    try
+                    {
+                        using (var plain = Crypto.DecryptFrom(source, start))
+                        using (var zip = new GZipStream(plain, CompressionMode.Decompress))
+                        using (var output = System.IO.File.Create(temp))
+                            zip.CopyTo(output);
+                    }
+                    catch (CryptographicException) { throw new InvalidDataException(Damaged); }
                     Verify(temp);
                     if (System.IO.File.Exists(db))       // fails if a command-line tool still has it open
                         using (System.IO.File.Open(db, FileMode.Open, FileAccess.Read, FileShare.None)) { }

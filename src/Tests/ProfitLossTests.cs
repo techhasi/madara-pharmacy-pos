@@ -143,7 +143,7 @@ namespace Madara.Tests
                 using (var conn = Db.Open())
                 {
                     sales = conn.Long("SELECT COALESCE(SUM(net_cents),0) " + Live);
-                    cost = conn.Long("SELECT SUM(l.qty*t.cost_cents) FROM bill_lines l JOIN bills b ON b.id=l.bill_id JOIN batches t ON t.id=l.batch_id WHERE b.status<>'cancelled'");
+                    cost = conn.Long("SELECT SUM((l.qty-l.free_qty)*t.cost_cents) FROM bill_lines l JOIN bills b ON b.id=l.bill_id JOIN batches t ON t.id=l.batch_id WHERE b.status<>'cancelled'");
                     Assert.Equal(conn.Long("SELECT COALESCE(SUM(c.total_cents),0) " + Returns), (long)p["returns_cents"]);
                 }
                 Assert.True(sales > 0);

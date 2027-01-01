@@ -95,8 +95,8 @@ namespace Madara.Client
             catch (ApiException ex)
             {
                 api.Dispose();
-                _status.Text = ex.Code == "locked" ? "Too many wrong PINs. The account is locked for 15 minutes."
-                             : ex.Status == 401 ? "Wrong username or PIN."
+                // "bad credentials" is the plain refusal; anything else the service says warns of the lock
+                _status.Text = ex.Status == 401 && ex.Message == "bad credentials" ? "Wrong username or PIN."
                              : ex.Message;
             }
             finally

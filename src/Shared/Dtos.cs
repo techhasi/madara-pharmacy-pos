@@ -129,6 +129,9 @@ namespace Madara.Shared
         [JsonProperty("discount_reason")] public string DiscountReason;
         public string Cashier;
         [JsonProperty("dispensed_at")] public string DispensedAt;
+        [JsonProperty("returned_in_full")] public bool ReturnedInFull;
+        [JsonProperty("fully_returned")] public bool FullyReturned;
+        [JsonProperty("prescription_deleted")] public bool PrescriptionDeleted;
         public string Type;
         [JsonProperty("buyer_name")] public string BuyerName;
         [JsonProperty("receipt_header")] public string ReceiptHeader;
@@ -154,6 +157,7 @@ namespace Madara.Shared
         [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("line_total_cents")] public long LineTotalCents;
         /// <summary>Printed retail price (MRP) of one unit of this batch; null when the delivery recorded none.</summary>
         [JsonProperty("mrp_cents")] public long? MrpCents;
+        public int Id;                      // the bill line, where a bill is read
     }
 
     // ── Credit notes ─────────────────────────────────────────────────────────
@@ -217,7 +221,7 @@ namespace Madara.Shared
         [JsonProperty("last_grn_no")] public int? LastGrnNo;
     }
     public class UserRequest { public string Username; [JsonProperty("display_name")] public string DisplayName; public string Pin; public string Role; public bool? Active; [JsonProperty("can_manage_stock")] public bool? CanManageStock; [JsonProperty("roles")] public List<string> Roles; }
-    public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; }
+    public class CashMovementRequest { public string Type; [JsonProperty("amount_cents")] public long AmountCents; public string Reason; [JsonProperty("request_id")] public string RequestId; }
 
     // ── Prescriptions ────────────────────────────────────────────────────────
     public class CreatePrescriptionRequest
@@ -441,6 +445,7 @@ namespace Madara.Shared
         [JsonProperty("min_stock")] public int MinStock; [JsonProperty("max_stock")] public int MaxStock;
         [JsonProperty("expiry_notice_days")] public int ExpiryNoticeDays;
         [JsonProperty("is_non_returnable")] public bool IsNonReturnable; public bool Active;
+        [JsonProperty("is_schedule3")] public bool IsSchedule3;
         [JsonProperty("allowed_discount_bps")] public int AllowedDiscountBps;
         [JsonProperty("selling_price_cents")] public long SellingPriceCents;
         [JsonProperty("wholesale_price_cents")] public long WholesalePriceCents;
@@ -456,6 +461,7 @@ namespace Madara.Shared
         [JsonProperty("min_stock")] public int? MinStock; [JsonProperty("max_stock")] public int? MaxStock;
         [JsonProperty("expiry_notice_days")] public int? ExpiryNoticeDays;
         [JsonProperty("is_non_returnable")] public bool? IsNonReturnable; public bool? Active;
+        [JsonProperty("is_schedule3")] public bool? IsSchedule3;
         [JsonProperty("allowed_discount_bps")] public int? AllowedDiscountBps;
         [JsonProperty("selling_price_cents")] public long? SellingPriceCents;
         [JsonProperty("wholesale_price_cents")] public long? WholesalePriceCents;
@@ -540,6 +546,8 @@ namespace Madara.Shared
         /// <summary>Who a cheque is made out to; left out it is the supplier's cheque payee.</summary>
         public string Payee;
         public List<PaymentAllocation> Allocations = new List<PaymentAllocation>();
+        /// <summary>A GUID made by the screen: sent again, it records nothing more.</summary>
+        [JsonProperty("request_id")] public string RequestId;
     }
     public class PaymentAllocation { [JsonProperty("grn_id")] public int GrnId; [JsonProperty("amount_cents")] public long AmountCents; }
     public class ReturnableBatch
@@ -547,6 +555,8 @@ namespace Madara.Shared
         [JsonProperty("batch_id")] public int BatchId; public string Name; [JsonProperty("batch_no")] public string BatchNo;
         [JsonProperty("expiry_date")] public string ExpiryDate; public int Remaining; public int Reserved;
         public int Damaged;
+        /// <summary>Free units among Remaining and Damaged; paid ones go back first and only they are credited.</summary>
+        public int Free; [JsonProperty("damaged_free")] public int DamagedFree;
         /// <summary>Null for staff who do not see cost, as are the prices and total on a return note.</summary>
         [JsonProperty("cost_cents")] public long? CostCents;
     }
@@ -569,6 +579,17 @@ namespace Madara.Shared
         public string Name; [JsonProperty("batch_no")] public string BatchNo; [JsonProperty("expiry_date")] public string ExpiryDate;
         public int Qty; [JsonProperty("unit_cost_cents")] public long? UnitCostCents;
         [JsonProperty("from_damaged")] public bool FromDamaged;
+        [JsonProperty("free_qty")] public int FreeQty;
+    }
+
+    // ── Print log ────────────────────────────────────────────────────────────
+    public class PrintLogRequest
+    {
+        public string Kind;                 // label, grn, quotation, supplier_return, purchase_order or day_summary
+        public string Reference;            // the document's number, or the date of a day summary; not for labels
+        [JsonProperty("item_id")] public int ItemId;            // a label from the product list
+        [JsonProperty("bill_line_id")] public int BillLineId;   // a label for a medicine on a bill
+        public string Medicine;             // a label typed without choosing a product
     }
 
     // ── Profit (owner only) ──────────────────────────────────────────────────

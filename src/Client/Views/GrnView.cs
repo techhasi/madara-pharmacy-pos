@@ -161,7 +161,7 @@ namespace Madara.Client.Views
             var order = await Api.Get<PurchaseOrderDto>("purchase-orders/" + id);
             if (Received.Count > 0 && _order?.Id != id)
             {
-                if (!Ui.Confirm($"There are lines not yet saved. Clear them and receive {order.PoNo}?")) return;
+                if (!Ui.ConfirmDestructive($"There are lines not yet saved. Clear them and receive {order.PoNo}?")) return;
                 Received.Clear();
                 Lines.Items.Clear();
             }
@@ -263,7 +263,7 @@ namespace Madara.Client.Views
             // a try whose answer was lost may already be part of what is owed
             if (_pendingGrn != null && (await Api.Get<EarlierGrnsDto>($"grns/check?supplier_id={supplier.Id}&invoice_no={Uri.EscapeDataString(invoiceNo)}"))
                     .Grns.Any(g => g.Id == _pendingGrn)) return true;
-            return Ui.Confirm($"CREDIT LIMIT PASSED\n\n{supplier.Name}\nCredit limit: Rs {Money.Format(c.CreditLimitCents)}\n" +
+            return Ui.ConfirmDestructive($"CREDIT LIMIT PASSED\n\n{supplier.Name}\nCredit limit: Rs {Money.Format(c.CreditLimitCents)}\n" +
                               $"Owed now: Rs {Money.Format(c.OutstandingCents)}\n" +
                               (paidNow ? "These goods are paid now." : $"With these goods: Rs {Money.Format(c.OutstandingCents + added)}") +
                               "\n\nSave the goods received anyway?");
@@ -278,7 +278,7 @@ namespace Madara.Client.Views
             _lineSupplier = now.Id;
             if (_order != null && _order.SupplierId != now.Id) LeaveOrder();
             if (!another) return;
-            if (Ui.Confirm("The lines were entered for another supplier. Clear them?\n\nNo keeps them, without the supplier's codes and names."))
+            if (Ui.ConfirmDestructive("The lines were entered for another supplier. Clear them?\n\nNo keeps them, without the supplier's codes and names."))
             {
                 Received.Clear();
                 Lines.Items.Clear();
@@ -502,7 +502,7 @@ namespace Madara.Client.Views
             if (_pendingGrn == null)
             {
                 var earlier = (await Api.Get<EarlierGrnsDto>($"grns/check?supplier_id={supplier.Id}&invoice_no={Uri.EscapeDataString(invoiceNo)}")).Grns;
-                if (earlier.Count > 0 && !Ui.Confirm($"Invoice {invoiceNo} of {supplier.Name} was already received as GRN " +
+                if (earlier.Count > 0 && !Ui.ConfirmDestructive($"Invoice {invoiceNo} of {supplier.Name} was already received as GRN " +
                         string.Join(", ", earlier.Select(e => $"{e.Id} (dated {e.InvoiceDate})")) + ". Receive it again?")) return;
 
                 var made = await Api.Post<JObject>("grns", new CreateGrnRequest
@@ -551,7 +551,11 @@ namespace Madara.Client.Views
             ShowTotals();
             Say($"Goods received note {grn} added to stock.");
             using (var saved = new GrnSavedForm(grn, added + note,
-                       () => Printing.Print("GRN " + grn, Printing.GrnSlip(grn, supplier.Name, invoiceNo, invoiceDate, net.Value, shop, vat, paidBy))))
+                       async () =>
+                       {
+                           if (Printing.TryPrint("GRN " + grn, Printing.GrnSlip(grn, supplier.Name, invoiceNo, invoiceDate, net.Value, shop, vat, paidBy)))
+                               await PrintLog.Add(Api, "grn", grn.ToString());
+                       }))
                 GrnSavedForm.Open(saved);
             await LoadSuppliers();      // the payee as the supplier has it now
         }

@@ -35,6 +35,7 @@ namespace Madara.Client.Views
             var top = Make.Row(DockStyle.Top, Make.Field("From", From), Make.Field("To", To),
                 Theme.KeyHint(Make.Button("Show", () => Run(LoadData), Theme.Accent), "F3"), Theme.KeyHint(Make.Button("Clock out", () => Run(ClockOut)), "F5"));
             if (api.Is("owner")) top.Controls.Add(Theme.KeyHint(Make.Button("Correct record", () => Run(Correct)), "Enter"));
+            if (api.Is("owner")) top.Controls.Add(Theme.KeyHint(Make.Button("Remove record", () => Run(Remove), Color.Firebrick), "Del"));
 
             _records = Make.Fill(Records);
             _totals = Make.Fill(Totals);
@@ -53,6 +54,7 @@ namespace Madara.Client.Views
         public override bool HandleKey(Keys key)
         {
             if (key == Keys.F5) { Run(ClockOut); return true; }
+            if (key == Keys.Delete && Records.Focused && Api.Is("owner")) { Run(Remove); return true; }
             return false;
         }
 
@@ -101,10 +103,19 @@ namespace Madara.Client.Views
 
         internal async Task ClockOut()
         {
-            if (!Ui.Confirm("Clock out now?")) return;
+            if (!Ui.ConfirmDestructive("Clock out now?")) return;
             await Api.Post<object>("attendance/clock-out", new { });
             Say("Clocked out.");
             await LoadData();
+        }
+
+        internal async Task Remove()
+        {
+            var a = Records.Selected<AttendanceRecord>();
+            if (a == null) { Ui.Error("Choose a record in the Records list first."); return; }
+            if (!await OwnerRemove.Ask(Api, $"Remove {a.Name}, {a.WorkDate}", "The day's hours are worked out without it.", $"attendance/{a.Id}/delete")) return;
+            await LoadData();
+            Say("Record removed.");
         }
 
         internal async Task Correct()

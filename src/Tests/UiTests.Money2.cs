@@ -119,6 +119,26 @@ namespace Madara.Tests
         });
 
         [Fact]
+        public void A_preparer_sees_the_cheques_and_can_only_mark_one_not_paid() => Sta(async () =>
+        {
+            _t.Login("owner").Ok("cheques", new { party = "A", cheque_no = "P77", due_date = TestService.Date(0), amount_cents = 100 });
+            var view = new ChequesView(await SignIn("preparer", "P1"));
+            var f = Host(view);
+            await view.LoadData();
+            Assert.Equal("Not paid", Assert.Single(Find<FlatButton>(view).Where(b => b.Key != null)).Text);
+            Assert.DoesNotContain(Find<FlatButton>(view), b => b.Text == "Reverse entry" || b.Text == "Bank accounts");
+            foreach (var key in new[] { Keys.F2, Keys.F4, Keys.F6, Keys.F7, Keys.F9 }) Assert.False(view.HandleKey(key));
+
+            view.Cheques.Items[0].Selected = true;
+            Answer(("note", "no funds"));
+            Assert.True(view.HandleKey(Keys.F8));
+            await view.Pending;
+            Assert.StartsWith("Not paid", view.Cheques.Items[0].SubItems[6].Text);
+            Shot(f, "wpc-cheques-preparer");
+            Assert.Empty(_errors);
+        });
+
+        [Fact]
         public void Cheques_and_banking_screen_records_deposits_and_bounces_by_key() => Sta(async () =>
         {
             var x = _t.Stock(qty: 5);
@@ -131,7 +151,7 @@ namespace Madara.Tests
             await view.LoadData();
             Assert.Equal("GIVEN1", Assert.Single(Column(view.Cheques, 3)));
             foreach (var (text, key) in new[] { ("Received cheque", "F2"), ("Deposit to bank", "F4"), ("Deposited", "F6"), ("Cleared", "F7"),
-                                                ("Bounced", "F8"), ("Cancel cheque", "F9"), ("New account", "F2"), ("Cash deposit", "F2") })
+                                                ("Not paid", "F8"), ("Cancel cheque", "F9"), ("New account", "F2"), ("Cash deposit", "F2") })
                 Assert.Equal(key, Find<FlatButton>(view).Single(b => b.Text == text).Key);
 
             async System.Threading.Tasks.Task Press(Keys key)
@@ -186,9 +206,10 @@ namespace Madara.Tests
             Answer();
             await Press(Keys.F7);       // cleared, so it is no longer due
             Choose("HAND1");
-            Answer();
+            Answer(("note", "no funds"));
             await Press(Keys.F8);
-            Assert.Contains("No balance or bill has been changed", _infos.Last());
+            Assert.Contains("no balance was changed", _infos.Last());
+            Assert.StartsWith("Not paid", view.Cheques.Items.Cast<ListViewItem>().Single(i => i.SubItems[3].Text == "HAND1").SubItems[6].Text);
             Shot(f, "wpc-cheques-bounced");
 
             view.DueOnly.Checked = true;

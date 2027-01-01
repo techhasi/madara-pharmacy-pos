@@ -8,7 +8,7 @@ namespace Madara.Service.Handlers
 {
     /// <summary>
     /// Gross profit (docs/specs/reports.md, "Profit"). Sold lines of bills that were not cancelled, each with its
-    /// share of the bill discount and the cost of the batch it came from, and the lines returned in the period.
+    /// share of the bill discount and the cost recorded for it at the sale (free units nothing), and the lines returned in the period.
     /// Integer cents throughout. Only owner endpoints may send any of this out.
     /// </summary>
     internal static class Profit
@@ -36,7 +36,7 @@ namespace Madara.Service.Handlers
         {
             var discounts = new Dictionary<long, long>();
             var lines = conn.Rows($@"SELECT b.id, date(b.paid_at,'localtime'), b.cashier_id, b.gross_cents-b.net_cents,
-                                            l.item_id, l.qty, l.line_total_cents, l.qty*t.cost_cents
+                                            l.item_id, l.qty, l.line_total_cents, COALESCE(l.cost_cents, l.qty*t.cost_cents)
                                      {from} ORDER BY b.id, l.id",
                 r =>
                 {
@@ -80,7 +80,7 @@ namespace Madara.Service.Handlers
         internal static List<Back> Returned(SQLiteConnection conn, (string, object)[] p)
             => conn.Rows(@"
                 SELECT date(c.issued_at,'localtime'), COALESCE(b.cashier_id, c.issued_by), l.item_id, l.qty, l.qty*l.unit_price_cents,
-                       CASE WHEN l.return_stock=1 THEN l.qty*COALESCE(t.cost_cents,0) ELSE 0 END
+                       CASE WHEN l.return_stock=1 THEN COALESCE(l.cost_cents, l.qty*t.cost_cents, 0) ELSE 0 END
                 FROM credit_notes c JOIN credit_note_lines l ON l.credit_note_id=c.id
                      LEFT JOIN batches t ON t.id=l.batch_id LEFT JOIN bills b ON b.id=c.original_bill_id
                 WHERE c.status<>'cancelled' AND COALESCE(b.status,'')<>'cancelled' AND date(c.issued_at,'localtime') BETWEEN @from AND @to

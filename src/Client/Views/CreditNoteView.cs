@@ -99,7 +99,7 @@ namespace Madara.Client.Views
             if (Note == null) await LoadNote();
             if (Note == null) { Ui.Error("Enter the credit note number."); return; }
             if (Note.CanApplyCents <= 0) { Ui.Error("Nothing on this note can be applied to an account."); return; }
-            if (!Ui.Confirm($"Take Rs {Money.Format(Note.CanApplyCents)} off the customer's pay later account?\nNo cash is given for this amount.")) return;
+            if (!Ui.ConfirmDestructive($"Take Rs {Money.Format(Note.CanApplyCents)} off the customer's pay later account?\nNo cash is given for this amount.")) return;
             long cents = Note.CanApplyCents;
             var after = await Api.Post<CreditNoteDetail>($"credit-notes/{Note.Id}/apply-to-account", new { });
             Show(after);
@@ -118,8 +118,8 @@ namespace Madara.Client.Views
             if (Note == null) await LoadNote();
             if (Note == null) { Ui.Error("Enter the credit note number."); return; }
             if (Note.BalanceCents > 0 && Note.RefundableCents == 0) { Ui.Error(Note.CapReason ?? Note.Warning); return; }
-            if (Note.Warning != null && !Ui.Confirm(Note.Warning + "\nRefund it?")) return;
-            var v = Ui.Ask($"Refund cash on {Note.CnNo} - up to Rs {Money.Format(Note.RefundableCents)}",
+            if (Note.Warning != null && !Ui.ConfirmDestructive(Note.Warning + "\nRefund it?")) return;
+            var v = Ui.AskDestructive($"Refund cash on {Note.CnNo} - up to Rs {Money.Format(Note.RefundableCents)}",
                 new[] { Field.Text("amount", "Cash given back (Rs)", Money.Format(Note.RefundableCents).Replace(",", "")) });
             if (v == null) return;
             if (!Money.TryParse(v["amount"], out long cents) || cents <= 0) { Ui.Error("Enter an amount above zero."); return; }

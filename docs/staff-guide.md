@@ -90,7 +90,8 @@ Menu **Customer return** (assistant, cashier, owner). The owner may have to allo
 shows the amount, what is already refunded and the balance. Press **Refund cash** and type what you give. Part of the
 balance is allowed, more is not. The cash counts against your drawer.
 
-To print a receipt again, use **Bills / reprint**; the copy is marked COPY.
+To print a receipt again, use **Bills / reprint**; the copy is marked COPY. Every print again (bill, claim, label, quotation, return note, order, day summary) is
+recorded and shows in the owner's exception report. A bill that comes to Rs 0 cannot be saved.
 
 <div style="page-break-after: always"></div>
 
@@ -128,7 +129,8 @@ Damaged, expired or recalled stock: the owner checks it, then the person who han
 - **Expired or recalled:** **Correct count** with that reason takes them off.
 
 **Sellable** is what can be sold, **Damaged** is kept apart, **Available** is sellable less what unpaid slips hold.
-**Free** is how many of the sellable units came free (bonus units and replacements); paid units are counted as sold first.
+**Free** is how many of the sellable units came free (bonus units and replacements); paid units are counted as sold first. Free units cost the shop nothing, so their whole price is
+profit, and they add nothing to stock value or to a supplier return.
 
 **Free replacement for expired stock** (owner, chosen staff), when a rep gives units and there is no invoice
 1. In **Stock adjustment**, find the item and press **Free replacement...** (F6).
@@ -202,16 +204,17 @@ and petty cash entries by reason, and net profit. Only the dates apply.
 retail, price changes, stock adjustments, returns without a bill, cash refunds, voided sales, refused actions, login
 lock-outs and cash differences. Choose dates, staff and type. **Export** works as on the other views.
 
-## Cheques and banking (owner)
+## Cheques and banking (owner; a preparer can mark Not paid)
 **Cheques** lists those you gave suppliers and those you received. Cheques from supplier payments and bills appear by
 themselves; press **F2** to enter another one you received. **Only due in the next** 7 days shows what needs attention.
-Choose a cheque, then **Deposited (F6)**, **Cleared (F7)**, **Bounced (F8)** or **Cancel cheque (F9)**. To bank received
+Choose a cheque, then **Deposited (F6)**, **Cleared (F7)**, **Not paid (F8)** or **Cancel cheque (F9)**. To bank received
 cheques, choose them (Ctrl+click for several) and press **Deposit to bank (F4)**; F6 on one received cheque asks for the
 bank account the same way. A cheque from a cancelled bill cannot be deposited.
 
-Marking a cheque bounced changes no balance or bill. Collect the money or correct the account yourself. A bounced
-cheque is taken out of the deposit total. **If you bounce or cancel a cheque you gave a supplier, the supplier dues
-still show it as paid: correct the supplier's account by hand.**
+**Not paid** (the bank returned it) asks for a reason and cannot be undone. The amount goes back onto what the customer
+owes, or onto what you owe the supplier, and the statement shows it. It is taken out of the deposit total. If the bill
+had no customer, collect the money by hand. **If you cancel a cheque you gave a supplier, the supplier dues still show
+it as paid: use Reverse entry instead.**
 
 **Bank accounts** (F2 adds one) and **Deposits** (F2 records a cash deposit). Cash taken from the drawer for the bank is
 still entered by the cashier as a paid-out.

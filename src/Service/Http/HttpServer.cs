@@ -45,7 +45,7 @@ namespace Madara.Service
         {
             try
             {
-                if (ctx.Request.ContentLength64 > 1024 * 1024) throw new HttpException(413, "request too large");
+                if (ctx.Request.ContentLength64 > MaxBody) throw new HttpException(413, "request too large");
                 _router.Dispatch(ctx);
             }
             catch (HttpException ex)
@@ -107,11 +107,18 @@ namespace Madara.Service
             resp.OutputStream.Close();
         }
 
+        private const int MaxBody = 1024 * 1024;
+
         public static T ReadJson<T>(HttpListenerRequest req)
         {
-            using (var reader = new System.IO.StreamReader(req.InputStream, System.Text.Encoding.UTF8))
+            using (var copy = new System.IO.MemoryStream())
             {
-                string body = reader.ReadToEnd();
+                // counted as it arrives: a chunked request states no length
+                var buffer = new byte[8192];
+                for (int n; (n = req.InputStream.Read(buffer, 0, buffer.Length)) > 0; copy.Write(buffer, 0, n))
+                    if (copy.Length + n > MaxBody) throw new HttpException(413, "request too large");
+                copy.Position = 0;
+                string body = new System.IO.StreamReader(copy, System.Text.Encoding.UTF8).ReadToEnd();
                 if (string.IsNullOrWhiteSpace(body)) return default;
                 return JsonConvert.DeserializeObject<T>(body,
                     new JsonSerializerSettings { MissingMemberHandling = MissingMemberHandling.Ignore });

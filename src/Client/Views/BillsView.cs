@@ -20,6 +20,10 @@ namespace Madara.Client.Views
         internal readonly FilterBar Filters;
         private readonly Label _none = EmptyNote.Make("No bills found. Change the dates or the invoice number, then press Show.");
 
+        /// <summary>"cash,credit" as the service sends it, in the words on the cashier's tiles.</summary>
+        internal static string PaidBy(string methods)
+            => string.Join(", ", (methods ?? "").Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries).Select(ReportView.MethodName));
+
         public BillsView(Api api) : base(api)
         {
             string today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -56,7 +60,7 @@ namespace Madara.Client.Views
             List.Items.Clear();
             foreach (var b in r.Bills)
             {
-                var row = List.Add(b, b.BillNo, b.OrderNo, Fmt.Time(b.PaidAt), b.Cashier, b.Units, b.Methods, Money.Format(b.NetCents), b.Status);
+                var row = List.Add(b, b.BillNo, b.OrderNo, Fmt.Time(b.PaidAt), b.Cashier, b.Units, PaidBy(b.Methods), Money.Format(b.NetCents), b.Status);
                 if (b.Status == "cancelled") row.ForeColor = Theme.Muted;
             }
             Theme.ApplySort(List);
@@ -97,9 +101,7 @@ namespace Madara.Client.Views
 
         private async Task PrintCopy(BillDetail bill)
         {
-            Printing.Failed = false;
-            Printing.Print("Copy of " + bill.BillNo, Printing.Receipt(bill, copy: true));
-            if (Printing.Failed) return;        // nothing came out, so there is no reprint to record
+            if (!Printing.TryPrint("Copy of " + bill.BillNo, Printing.Receipt(bill, copy: true))) return;   // nothing came out, so no reprint to record
             await Api.Post<object>($"bills/{bill.Id}/reprint", new { });
             Say($"Copy of {bill.BillNo} sent to the printer.");
         }

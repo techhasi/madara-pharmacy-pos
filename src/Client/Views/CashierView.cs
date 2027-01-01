@@ -209,7 +209,7 @@ namespace Madara.Client.Views
             menu.Items.Add("Close shift", null, (s, e) => Run(() => CloseShift()));
             Disposed += (s, e) => menu.Dispose();
             Button shiftButton = null;
-            shiftButton = Make.Button("Shift actions  \u25BE", () => menu.Show(shiftButton, new Point(0, shiftButton.Height)));
+            shiftButton = Make.Button("Shift actions  \u25BC", () => menu.Show(shiftButton, new Point(0, shiftButton.Height)));
             shiftButton.Dock = DockStyle.Bottom;
             shiftButton.AutoSize = false;
             shiftButton.Height = 38;
@@ -644,30 +644,40 @@ namespace Madara.Client.Views
 
         internal async Task OpenShift()
         {
-            var v = Ui.Ask("Open shift", new[] { Field.Text("float", "Cash in drawer (Rs)") });
+            var v = Ui.AskDestructive("Open shift", new[] { Field.Text("float", "Cash in drawer (Rs)") });
             if (v == null) return;
             if (!Money.TryParse(v["float"], out long cents)) { Ui.Error("Enter the amount, for example 5000 or 5000.50."); return; }
             await Api.Post<JObject>("shifts/open", new OpenShiftRequest { OpeningCashCents = cents });
             await RefreshShift();
         }
 
+        private static readonly (string Code, string Words)[] CashKinds =
+            { ("paid_in", "Paid in"), ("paid_out", "Paid out"), ("petty", "Petty cash"), ("expense", "Expense") };
+
         internal async Task CashMovement()
         {
             if (ShiftId == null) { Ui.Error("Open a shift first."); return; }
-            var v = Ui.Ask("Cash in / out", new[]
+            string done = null;
+            var made = await SendEntry("cash|" + ShiftId, "Cash in / out", new[]
             {
-                Field.Choice("type", "Type", new[] { "paid_in", "paid_out", "petty", "expense" }),
+                Field.Choice("type", "Type", CashKinds.Select(k => k.Words).ToArray()),
                 Field.Text("amount", "Amount (Rs)"), Field.Text("reason", "Reason")
-            });
-            if (v == null) return;
-            if (!Money.TryParse(v["amount"], out long cents) || cents == 0 || v["reason"].Trim() == "")
+            }, (v, last) =>
             {
-                Ui.Error("Enter an amount above zero and a reason.");
-                return;
-            }
-            await Api.Post<JObject>($"shifts/{ShiftId}/cash-movements",
-                new CashMovementRequest { Type = v["type"], AmountCents = cents, Reason = v["reason"] });
-            Say($"Recorded {v["type"]} Rs {Money.Format(cents)}");
+                string reason = v["reason"].Trim();
+                if (!Money.TryParse(v["amount"], out long cents) || cents == 0 || reason == "")
+                {
+                    Ui.Error("Enter an amount above zero and a reason.");
+                    return null;
+                }
+                done = $"Recorded {v["type"]} Rs {Money.Format(cents)}";
+                return new Unanswered
+                {
+                    What = string.Join("|", v["type"], cents, reason), Path = $"shifts/{ShiftId}/cash-movements",
+                    Body = new CashMovementRequest { Type = CashKinds.FirstOrDefault(k => k.Words == v["type"]).Code ?? v["type"], AmountCents = cents, Reason = reason, RequestId = Guid.NewGuid().ToString() }
+                };
+            });
+            if (made != null && !AlreadySaved(made, "cash movement")) Say(done);
         }
 
         internal async Task Summary()
@@ -685,7 +695,7 @@ namespace Madara.Client.Views
         internal async Task CloseShift(long? already = null)
         {
             if (ShiftId == null) { Ui.Error("No shift open."); return; }
-            var v = Ui.Ask("Close shift", new[] { Field.Text("counted", "Cash counted (Rs)", already == null ? "" : Money.Format(already.Value).Replace(",", "")), Field.Text("notes", "Notes") });
+            var v = Ui.AskDestructive("Close shift", new[] { Field.Text("counted", "Cash counted (Rs)", already == null ? "" : Money.Format(already.Value).Replace(",", "")), Field.Text("notes", "Notes") });
             if (v == null) return;
             if (!Money.TryParse(v["counted"], out long cents)) { Ui.Error("Enter the counted amount."); return; }
             var r = await Api.Post<ShiftCloseResponse>($"shifts/{ShiftId}/close", new CloseShiftRequest { CountedCashCents = cents, Notes = v["notes"] });
@@ -877,7 +887,12 @@ namespace Madara.Client.Views
                 request.OverrideUsername = v["user"];
                 request.OverridePin = v["pin"];
                 try { bill = await SaveBill(request); }
-                catch (ApiException bad) when (bad.Status == 401) { Ui.Error("The owner username or PIN is wrong."); return; }
+                catch (ApiException bad) when (bad.Status == 401)
+                {
+                    // the service's own words once a lock is near
+                    Ui.Error(bad.Message == "bad credentials" ? "The owner username or PIN is wrong." : bad.Message);
+                    return;
+                }
             }
 
             _approved = null;
@@ -986,7 +1001,7 @@ namespace Madara.Client.Views
                 result = await PaymentDevices.Guard(async () => { request = await link.Request(cents, billRef); return new TerminalResult { Status = TerminalStatus.Approved }; });
                 if (result.Status == TerminalStatus.Approved)
                 {
-                    if (!Ui.Confirm($"LankaQR Rs {Money.Format(cents)}, reference {request.Reference}\n{request.Payload}\n\nHas the customer paid?")) return null;
+                    if (!Ui.ConfirmDestructive($"LankaQR Rs {Money.Format(cents)}, reference {request.Reference}\n{request.Payload}\n\nHas the customer paid?")) return null;
                     result = await PaymentDevices.Guard(() => link.Check(request));
                 }
             }

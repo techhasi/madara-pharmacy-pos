@@ -90,6 +90,27 @@ namespace Madara.Service.Handlers
             }
         }
 
+        // ── POST /api/v1/attendance/{id}/delete ──────────────────────────────
+        /// <summary>The record goes; the audit row keeps what it said and why it was removed.</summary>
+        public static object Delete(RequestContext rc)
+        {
+            var info = rc.Auth("owner");
+            int id = rc.RouteId();
+            string reason = ReversalHandler.Reason(rc);
+            using (var conn = Db.Open())
+            {
+                Db.WithImmediate(conn, () =>
+                {
+                    var before = conn.Rows("SELECT user_id, work_date, clock_in, clock_out FROM attendance WHERE id=@id",
+                        r => new { user_id = r.Int(0), work_date = r.Str(1), clock_in = r.Str(2), clock_out = r.Str(3) }, ("@id", id)).FirstOrDefault()
+                        ?? throw new HttpException(404, "record not found");
+                    conn.Exec("DELETE FROM attendance WHERE id=@id", ("@id", id));
+                    Audit.Write(conn, info.UserId, "attendance_delete", "attendance", id, before: before, after: new { reason });
+                });
+                return new { id };
+            }
+        }
+
         // ── GET /api/v1/attendance?from=&to=&user_id= ────────────────────────
         /// <summary>Everyone sees their own records; the owner sees all.</summary>
         public static object List(RequestContext rc)

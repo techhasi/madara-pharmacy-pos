@@ -192,7 +192,7 @@ namespace Madara.Client.Views
         {
             if (_previewed == null || _previewCount == 0) { Ui.Info("Preview the new prices first."); return; }
             int below = Preview.Items.Cast<ListViewItem>().Count(r => ((BulkPriceRow)r.Tag).BelowCost);
-            if (!Ui.Confirm($"Change {_previewCount} price(s)?" + (below > 0 ? $"\n\n{below} of them would be BELOW COST." : ""))) return;
+            if (!Ui.ConfirmDestructive($"Change {_previewCount} price(s)?" + (below > 0 ? $"\n\n{below} of them would be BELOW COST." : ""))) return;
             BulkPriceResult done;
             try { done = await Api.Post<BulkPriceResult>("prices/bulk-apply", _previewed); }
             catch (ApiException ex) when (ex.Code == "preview_stale")

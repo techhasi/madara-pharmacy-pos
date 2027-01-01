@@ -45,7 +45,7 @@ namespace Madara.Client.Views
             {
                 if (Theme.Sorting(Items)) return;
                 var item = Items.Selected<ItemDto>();
-                if (item != null) Editor.Start(item.Name);
+                if (item != null) Editor.Start(item.Name, itemId: item.Id);
             };
             Disposed += (s, e) => _debounce.Dispose();
         }

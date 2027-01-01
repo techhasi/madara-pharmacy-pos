@@ -15,6 +15,7 @@ namespace Madara.Service.Handlers
             r.Add("GET", "/api/v1/attendance", AttendanceHandler.List);
             r.Add("POST", "/api/v1/attendance/clock-out", AttendanceHandler.ClockOut);
             r.Add("PUT", @"/api/v1/attendance/(?<id>\d+)", AttendanceHandler.Correct);
+            r.Add("POST", @"/api/v1/attendance/(?<id>\d+)/delete", AttendanceHandler.Delete);
 
             r.Add("GET", "/api/v1/targets", TargetHandler.Targets);
             r.Add("PUT", "/api/v1/targets", TargetHandler.PutTarget);
@@ -29,6 +30,7 @@ namespace Madara.Service.Handlers
             r.Add("POST", "/api/v1/claims", ClaimHandler.Create, 201);
             r.Add("GET", @"/api/v1/claims/(?<id>\d+)", ClaimHandler.Get);
             r.Add("POST", @"/api/v1/claims/(?<id>\d+)/print", ClaimHandler.Print);
+            r.Add("POST", @"/api/v1/claims/(?<id>\d+)/delete", ClaimHandler.Delete);
         }
     }
 }

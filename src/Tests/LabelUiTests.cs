@@ -27,7 +27,7 @@ namespace Madara.Tests
             var folder = Path.Combine(Path.GetTempPath(), "madara-label-" + Guid.NewGuid().ToString("N"));
             LabelChoice.FilePath = Path.Combine(folder, "label-printer.json");
             PrinterChoice.FilePath = Path.Combine(folder, "printer.txt");
-            Labels.Print = (data, size, copies) => _labels.Add((data, size, copies));
+            Labels.Print = (data, size, copies) => { _labels.Add((data, size, copies)); return true; };
             try { await body(); }
             finally
             {
@@ -73,6 +73,79 @@ namespace Madara.Tests
                 Assert.True(fit.Fits, size.Name + " does not fit the drops label");
             }
         }
+
+        /// <summary>The job itself, not only the picture: one page with ink on it, at the label's own size.</summary>
+        [Fact]
+        public void The_test_label_print_job_is_one_drawn_page() => Sta(() => WithLabels(() =>
+        {
+            foreach (var size in LabelSize.All)
+            {
+                var pages = new System.Drawing.Printing.PreviewPrintController();
+                using (var job = Labels.Document(Labels.TestLabel("Madara Pharmacy", "037-2281340"), size, 1))
+                {
+                    job.PrintController = pages;
+                    job.Print();
+                }
+                var page = Assert.Single(pages.GetPreviewPageInfo());
+                if (size.Height > 0) Assert.Equal(new Size(size.Width, size.Height), page.PhysicalSize);
+                using (var drawn = new Bitmap(size.Width, size.Height > 0 ? size.Height : 140))
+                using (var g = Graphics.FromImage(drawn))
+                {
+                    g.Clear(Color.White);
+                    g.DrawImage(page.Image, 0, 0, drawn.Width, drawn.Height);
+                    int ink = 0;
+                    for (int y = 0; y < drawn.Height; y++)
+                        for (int x = 0; x < drawn.Width; x++)
+                            if (drawn.GetPixel(x, y).R < 128) ink++;
+                    Assert.True(ink > 200, size.Name + " printed a blank page");
+                }
+            }
+            return Task.CompletedTask;
+        }));
+
+        [Fact]
+        public void A_cancelled_print_job_is_not_sent()
+        {
+            using (var job = new System.Drawing.Printing.PrintDocument())
+            {
+                job.BeginPrint += (s, e) => e.Cancel = true;        // as a closed Save box does: nothing reaches the printer
+                Assert.False(Printing.Send(job));
+                Assert.IsType<System.Drawing.Printing.StandardPrintController>(job.PrintController);
+            }
+        }
+
+        [Fact]
+        public void Nothing_is_called_printed_or_logged_when_the_printer_gets_nothing() => Sta(() => WithLabels(async () =>
+        {
+            Labels.Print = (data, size, copies) => false;
+            var editor = new LabelEditor();
+            editor.Medicine.Text = "Panadol";
+            Assert.False(editor.PrintLabel());
+
+            await SellOne();
+            Printing.Print = (title, doc) => false;
+            var view = new BillsView(await SignIn("owner", "O1"));
+            var f = Host(view);
+            await view.LoadData();
+            view.List.Items[0].Selected = true;
+            await view.Reprint();
+            Assert.Equal(0, _t.Count("SELECT COUNT(*) FROM audit_log WHERE action='bill_reprint'"));
+        }));
+
+        [Fact]
+        public void A_custom_label_size_is_kept_on_this_pc_and_printed_at_that_size() => Sta(() => WithLabels(() =>
+        {
+            Assert.Equal("50x30", new LabelChoice().Stock.Key);        // nothing set: the size as before
+            new LabelChoice { Size = LabelSize.CustomKey, WidthMm = 58, HeightMm = 40 }.Save();
+            var stock = LabelChoice.Load().Stock;
+            Assert.Equal((228, 157), (stock.Width, stock.Height));
+            using (var job = Labels.Document(Labels.TestLabel("Madara Pharmacy", ""), stock, 1))
+                Assert.Equal((228, 157), (job.DefaultPageSettings.PaperSize.Width, job.DefaultPageSettings.PaperSize.Height));
+            using (var editor = new LabelEditor()) Assert.Equal("Custom 58 x 40 mm", editor.Chosen.Name);
+            new LabelChoice { Size = LabelSize.CustomKey, WidthMm = 5000, HeightMm = 40 }.Save();
+            Assert.Equal("50x30", LabelChoice.Load().Stock.Key);
+            return Task.CompletedTask;
+        }));
 
         [Fact]
         public void Too_many_words_are_reported_not_cut_off()

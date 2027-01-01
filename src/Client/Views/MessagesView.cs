@@ -131,7 +131,8 @@ namespace Madara.Client.Views
             await ShowClosing();
             var doc = new List<PrintLine> { Printing.LogoLine(), new PrintLine("DAY SUMMARY", bold: true, center: true) };
             doc.AddRange(_closing.Text.Replace("\r", "").Split('\n').Select(line => new PrintLine(line)));
-            Printing.Print("Day summary " + _closing.Date, doc);
+            if (!Printing.TryPrint("Day summary " + _closing.Date, doc)) return;
+            await PrintLog.Add(Api, "day_summary", _closing.Date);
         }
 
         internal async Task SendClosing()

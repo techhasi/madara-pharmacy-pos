@@ -35,7 +35,8 @@ Owner only; the service refuses every other role, so no other role receives a co
 - Gross profit = sales for profit minus cost of goods sold.
 - Sales for profit = line totals of bills paid in the range, less each line's share of the bill discount, less the
   money refunded on credit notes dated in the range.
-- Cost of a sold line = quantity x cost of the batch it was sold from (`batches.cost_cents`).
+- Cost of a sold line = paid units in it x the batch's cost when sold (`bill_lines.cost_cents`); free units cost nothing.
+  Paid units of a batch are sold first; a returned line gives back its free units first.
 - The bill discount is shared over the bill's lines in proportion to line value, each share rounded down to the
   cent; the cents left over go to the largest line (the first when equal).
 - A return counts in the period of the credit note, not of the sale. The refund always comes off sales; the cost

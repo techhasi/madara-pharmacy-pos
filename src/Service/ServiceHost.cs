@@ -41,6 +41,7 @@ namespace Madara.Service
             RequireTls12();
             _lock = LockData(dataDir);
             OpenData(dataDir);
+            RefusalLog.Reset();
             Logger.ToFile(Path.Combine(dataDir, "service.log"));
             Backup.Current = _backups = new Backup(dataDir);
 
@@ -58,6 +59,7 @@ namespace Madara.Service
             {
                 int n = SlipHandler.ExpireDue();
                 if (n > 0) Logger.Info($"Expired {n} slips");
+                WriteRefusals(false);
             }), null, TimeSpan.FromSeconds(5), minute);
             _purge = new Timer(_ => Guard("token purge", TokenStore.PurgeExpired), null, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5));
             _backup = new Timer(_ => Guard("backup", Backup.Current.RunIfDue), null, TimeSpan.FromSeconds(30), minute);
@@ -75,6 +77,7 @@ namespace Madara.Service
 
         public void Dispose()
         {
+            if (_server != null) Guard("refusals", () => WriteRefusals(true));
             _expiry?.Dispose();
             _purge?.Dispose();
             _backup?.Dispose();
@@ -83,6 +86,11 @@ namespace Madara.Service
             _server = null;
             Guard("backup stop", () => _backups?.Stop(TimeSpan.FromSeconds(20)));
             _lock?.Dispose();
+        }
+
+        private static void WriteRefusals(bool now)
+        {
+            using (var conn = Db.Open()) RefusalLog.Flush(conn, now);
         }
 
         private static Router BuildRoutes()
@@ -119,6 +127,7 @@ namespace Madara.Service
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/dispense", BillHandler.Dispense);
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/cancel", BillHandler.Cancel);
             r.Add("POST", @"/api/v1/bills/(?<id>\d+)/reprint", BillHandler.Reprinted);
+            r.Add("POST", "/api/v1/print-log", PrintLogHandler.Post);
             r.Add("POST", "/api/v1/credit-notes", CreditNoteHandler.Create, 201);
             r.Add("GET", "/api/v1/credit-notes", CreditNoteHandler.Find);
             r.Add("POST", @"/api/v1/credit-notes/(?<id>\d+)/refunds", CreditNoteHandler.Refund, 201);
@@ -139,6 +148,7 @@ namespace Madara.Service
             r.Add("PATCH", @"/api/v1/users/(?<id>\d+)", UserHandler.Patch);
 
             r.Add("POST", "/api/v1/prescriptions", PrescriptionHandler.Create, 201);
+            r.Add("POST", @"/api/v1/prescriptions/(?<id>\d+)/delete", PrescriptionHandler.Delete);
             r.Add("GET", "/api/v1/prescriptions", PrescriptionHandler.List);
             r.Add("GET", @"/api/v1/prescriptions/(?<id>\d+)", PrescriptionHandler.Get);
 
@@ -158,6 +168,7 @@ namespace Madara.Service
 
             r.Add("GET", "/api/v1/supplier-accounts", SupplierHandler.Accounts);
             r.Add("PATCH", @"/api/v1/suppliers/(?<id>\d+)", SupplierHandler.Update);
+            r.Add("POST", @"/api/v1/suppliers/(?<id>\d+)/deactivate", SupplierHandler.Deactivate);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/statement", SupplierHandler.Statement);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/batches", SupplierHandler.Batches);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/credit", SupplierHandler.Credit);

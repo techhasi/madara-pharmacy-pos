@@ -144,7 +144,7 @@ namespace Madara.Service.Handlers
                                                || CASE WHEN s.damaged_change<>0 THEN ', damaged ' || printf('%+d', s.damaged_change) ELSE '' END
                                                || COALESCE(' - ' || NULLIF(s.note,''), ''),
                                                -- a write-off of units set aside as damaged changes only the damaged figure
-                                               CASE WHEN s.qty_change<>0 THEN s.qty_change ELSE s.damaged_change END * b.cost_cents
+                                               COALESCE(s.value_cents, CASE WHEN s.qty_change<>0 THEN s.qty_change ELSE s.damaged_change END * b.cost_cents)
                                         FROM stock_adjustments s JOIN batches b ON b.id=s.batch_id JOIN items i ON i.id=s.item_id
                                         WHERE " + In("s.adjusted_at"));
             Query("return_without_bill", @"SELECT issued_at, issued_by, cn_no, reason, total_cents FROM credit_notes
@@ -161,9 +161,12 @@ namespace Madara.Service.Handlers
                                FROM audit_log a JOIN bills b ON b.id=a.entity_id
                                WHERE a.action='bill_reprint' AND " + In("a.logged_at") + @"
                                UNION ALL
-                               SELECT a.logged_at, a.user_id, c.claim_no, 'Claim bill printed again (copy)', NULL
-                               FROM audit_log a JOIN insurance_claims c ON c.id=a.entity_id
+                               SELECT a.logged_at, a.user_id, COALESCE(c.claim_no, printf('CL%06d', a.entity_id)),
+                                      CASE WHEN c.id IS NULL THEN 'Claim bill printed again (copy) - claim deleted' ELSE 'Claim bill printed again (copy)' END, NULL
+                               FROM audit_log a LEFT JOIN insurance_claims c ON c.id=a.entity_id
                                WHERE a.action='claim_print' AND a.new_json LIKE '%""copy"":true%' AND " + In("a.logged_at"));
+            Query("reprint", @"SELECT logged_at, user_id, json_extract(new_json,'$.reference'), json_extract(new_json,'$.what'), NULL
+                               FROM audit_log WHERE action='print_again' AND " + In("logged_at"));
             Query("denied", @"SELECT logged_at, user_id, ip_or_station, new_json, NULL FROM audit_log
                               WHERE action='auth_denied' AND " + In("logged_at"),
                 r =>

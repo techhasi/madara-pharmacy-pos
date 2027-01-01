@@ -11,30 +11,30 @@ namespace Madara.Service.Handlers
         // value rules per key; keys not listed accept any text
         private static readonly Dictionary<string, string> Rules = new Dictionary<string, string>
         {
-            { "slip_expiry_minutes", @"^([1-9]\d{0,3})$" },
-            { "quote_valid_days", @"^([1-9]\d{0,2})$" },
-            { "expiry_alert_days", @"^([1-9]\d{0,3})$" },
-            { "expiry_alert_bands", @"^[1-9]\d{0,3}(,[1-9]\d{0,3}){0,7}$" },
-            { "max_discount_pct_bps", @"^(\d{1,4}|10000)$" },
+            { "slip_expiry_minutes", @"^([1-9][0-9]{0,3})$" },
+            { "quote_valid_days", @"^([1-9][0-9]{0,2})$" },
+            { "expiry_alert_days", @"^([1-9][0-9]{0,3})$" },
+            { "expiry_alert_bands", @"^[1-9][0-9]{0,3}(,[1-9][0-9]{0,3}){0,7}$" },
+            { "max_discount_pct_bps", @"^([0-9]{1,4}|10000)$" },
             { "assistant_can_create_credit_notes", "^[01]$" },
             // letters only, so a card number can never be put in the list
             { "card_companies", @"^(?=[\s\S]*[A-Za-z])[A-Za-z .&'\-\r\n]{1,300}$" },
             { "backup_rclone_remote", @"^$|^[A-Za-z0-9_][A-Za-z0-9_-]*:[A-Za-z0-9_./ -]*$" },
             { "backup_drive_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
             { "backup_second_folder", @"^$|^([A-Za-z]:\\|\\\\)[^<>""|?*]*$" },
-            { "backup_keep_days", @"^[1-9]\d{0,2}$" },
+            { "backup_keep_days", @"^[1-9][0-9]{0,2}$" },
             // WP-E
             { "owner_phone", @"^$|^\+?[0-9][0-9 \-]{8,14}$" },
-            { "non_moving_days", @"^[1-9]\d{0,3}$" },
-            { "backup_hours", @"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$" },
+            { "non_moving_days", @"^[1-9][0-9]{0,3}$" },
+            { "backup_hours", @"^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$" },
             // WP-B
-            { "reorder_sales_days", @"^[1-9]\d{0,2}$" },
-            { "reorder_cover_days", @"^[1-9]\d{0,2}$" },
+            { "reorder_sales_days", @"^[1-9][0-9]{0,2}$" },
+            { "reorder_cover_days", @"^[1-9][0-9]{0,2}$" },
             // WP-D
             { "phone_access_enabled", "^[01]$" },
             // WP-A
-            { "loyalty_cents_per_point", @"^\d{1,9}$" },
-            { "loyalty_point_value_cents", @"^\d{1,7}$" },
+            { "loyalty_cents_per_point", @"^[0-9]{1,9}$" },
+            { "loyalty_point_value_cents", @"^[0-9]{1,7}$" },
             { "receipt_show_customer", "^[01]$" },
         };
 
@@ -93,7 +93,8 @@ namespace Madara.Service.Handlers
             string key = rc.RouteParam("key");
             var req = rc.Required<UpdateSettingRequest>();
             if (req.Value == null) throw new HttpException(400, "value required");
-            if (Rules.TryGetValue(key, out var rule) && !Regex.IsMatch(req.Value, rule))
+            // the whole value: "$" alone lets a final line break through, and "1\n" is not "1" to whoever reads it
+            if (Rules.TryGetValue(key, out var rule) && Regex.Match(req.Value, rule) is var m && (!m.Success || m.Length != req.Value.Length))
                 throw new HttpException(400, "invalid value for " + key);
 
             using (var conn = Db.Open())

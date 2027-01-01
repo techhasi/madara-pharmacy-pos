@@ -150,6 +150,7 @@ namespace Madara.Client.Views
             if (order == null) return;
             var doc = PurchaseOrderPrint.Build(order, await Api.Get<ShopDto>("shop"));
             if (!PurchaseOrderPrint.Print(order.PoNo, doc)) return;
+            await PrintLog.Add(Api, "purchase_order", order.PoNo);
             await OfferSent(order);
         }
 
@@ -167,7 +168,7 @@ namespace Madara.Client.Views
 
         private async Task OfferSent(PurchaseOrderDto order)
         {
-            if (order.Status != "draft" || !Ui.Confirm($"Mark {order.PoNo} as sent to {order.Supplier}? It can then no longer be changed.")) return;
+            if (order.Status != "draft" || !Ui.ConfirmDestructive($"Mark {order.PoNo} as sent to {order.Supplier}? It can then no longer be changed.")) return;
             await Step(order.Id, "send", "marked as sent");
         }
 
@@ -203,7 +204,7 @@ namespace Madara.Client.Views
             var order = await Full();
             if (order == null) return;
             if (order.Status != "part_received") { Ui.Info("Only a part received order can be closed."); return; }
-            if (!Ui.Confirm($"Close {order.PoNo}? The goods not yet received will no longer be expected.")) return;
+            if (!Ui.ConfirmDestructive($"Close {order.PoNo}? The goods not yet received will no longer be expected.")) return;
             await Step(order.Id, "close", "closed");
         }
 
@@ -212,7 +213,7 @@ namespace Madara.Client.Views
             var order = await Full();
             if (order == null) return;
             if (order.Status != "draft" && order.Status != "sent") { Ui.Info("Only a draft or sent order can be cancelled."); return; }
-            if (!Ui.Confirm($"Cancel {order.PoNo} to {order.Supplier}?")) return;
+            if (!Ui.ConfirmDestructive($"Cancel {order.PoNo} to {order.Supplier}?")) return;
             await Step(order.Id, "cancel", "cancelled");
         }
     }
@@ -245,6 +246,7 @@ namespace Madara.Client.Views
             ClientSize = new Size(640, 480);
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
+            Icon = Brand.AppIcon;
             ShowInTaskbar = false;
             KeyPreview = true;
             Padding = new Padding(12);
@@ -458,11 +460,10 @@ namespace Madara.Client.Views
                         DrawPage(e.Graphics, renderer, ++page);
                         e.HasMorePages = page < renderer.FormattedDocument.PageCount;
                     };
-                    print.Print();
-                    return true;
+                    return Printing.Send(print);
                 }
             }
-            catch (System.Drawing.Printing.InvalidPrinterException ex)
+            catch (Exception ex)     // whatever went wrong, it must not pass for a printed order
             {
                 Ui.Error("Could not print: " + ex.Message);
                 return false;
