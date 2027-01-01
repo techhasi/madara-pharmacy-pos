@@ -411,8 +411,8 @@ namespace Madara.Client.Views
             _resumed = null;        // replaced by the new slip; nothing to release
             Printing.Print("Slip " + slip.SlipNo, Printing.Slip(slip));
             Clear();
+            // no pop-up: the customer takes the printed slip to the cashier, and the counter goes straight on (owner, 2027-01-01)
             Say($"Slip {slip.SlipNo} created. Pay before {Fmt.Time(slip.ExpiresAt)}.");
-            Ui.Info($"Slip {slip.SlipNo} created.\nHand the printed slip to the cashier.");
         }
     }
 }

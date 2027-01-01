@@ -43,6 +43,27 @@ namespace Madara.Client
 
         public bool LoggedOut { get; private set; }
 
+        /// <summary>
+        /// The screen opened after login (owner, 2027-01-01): owner the dashboard, cashier the cashier menu, preparer goods
+        /// received, assistant the sale. One person with several roles gets the first that fits in that order; anyone else,
+        /// or a preparer without stock rights, the first screen of the menu.
+        /// </summary>
+        internal static View StartPage(Api api, IList<View> views)
+        {
+            var wanted = new (string Role, Type View)[]
+            {
+                ("owner", typeof(DashboardView)), ("cashier", typeof(CashierView)),
+                ("preparer", typeof(GrnView)), ("assistant", typeof(SlipView)),
+            };
+            foreach (var (role, type) in wanted)
+            {
+                if (!api.Is(role)) continue;
+                var view = views.FirstOrDefault(v => v.GetType() == type);
+                if (view != null) return view;
+            }
+            return views.FirstOrDefault();
+        }
+
         internal static IEnumerable<View> ViewsFor(Api api)
         {
             bool Is(params string[] roles) => api.Is(roles);
@@ -198,7 +219,8 @@ namespace Madara.Client
             {
                 _tick.Start();
                 SizeMenu();
-                if (_pages.Count > 0) Open(_pages[0].View);
+                var start = StartPage(_api, _pages.Select(p => p.View).ToList());
+                if (start != null) Open(start);
                 CheckBackup();
                 await LoadShopName();
             };

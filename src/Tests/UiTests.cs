@@ -348,6 +348,26 @@ namespace Madara.Tests
         });
 
         [Fact]
+        public void Each_role_starts_on_its_own_screen() => Sta(async () =>
+        {
+            // owner, 2027-01-01: owner the dashboard, cashier the cashier menu, preparer goods received, assistant the sale
+            async Task<Type> Start(string user)
+            {
+                var api = await SignIn(user);
+                return MainForm.StartPage(api, MainForm.ViewsFor(api).ToList()).GetType();
+            }
+            Assert.Equal(typeof(DashboardView), await Start("owner"));
+            Assert.Equal(typeof(CashierView), await Start("cashier"));
+            Assert.Equal(typeof(SlipView), await Start("assistant"));
+            Assert.Equal(typeof(DispenseView), await Start("pharmacist"));        // unchanged: the first screen of the menu
+
+            // a preparer without stock rights has no goods received screen and gets the first screen of the menu
+            Assert.Equal(typeof(SlipView), await Start("preparer"));
+            _t.Sql("UPDATE users SET can_manage_stock=1 WHERE username='preparer'");
+            Assert.Equal(typeof(GrnView), await Start("preparer"));
+        });
+
+        [Fact]
         public void Schedule_III_slip_asks_for_no_prescription() => Sta(async () =>
         {
             _t.Stock(schedule3: true, barcode: "555");
@@ -358,8 +378,11 @@ namespace Madara.Tests
             await slips.ScanOrPick();
             Assert.DoesNotContain(Find<Button>(slips), b => b.Text.Contains("prescription"));
             Assert.False(slips.HandleKey(Keys.F1));
+            int infos = _infos.Count;
             await slips.Confirm();                      // an unexpected pop-up fails the test
             Assert.Equal(1, _t.Count("SELECT COUNT(*) FROM slips"));
+            // the printed slip goes to the cashier with the customer: saving it shows no message to click away (owner, 2027-01-01)
+            Assert.Equal(infos, _infos.Count);
 
             // the register stays as an optional record for the pharmacist and owner
             var register = new PrescriptionView(await SignIn("pharmacist", "P1"));
