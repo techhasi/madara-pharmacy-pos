@@ -2,6 +2,7 @@
 Builds the owner's demo package: a zip that runs on one Windows PC with sample data. Run on a developer PC.
 Holds program files, the .bat launchers, START HERE.txt and the owner guides. Never data, keys, backups or logs:
 only the file types listed in $allowed can go in, and the zip is checked again after it is written.
+The guides' pictures (docs\owner-guide\shots) go inside the HTML files, so the package has no loose images.
 
   powershell -ExecutionPolicy RemoteSigned -File infra\package\make-demo-package.ps1 [-OutDir C:\some\folder]
 #>
@@ -34,6 +35,23 @@ function Copy-Text([string]$name, [string]$to, [bool]$bom) {
     [IO.File]::WriteAllText((Join-Path $to $name), $text, (New-Object Text.UTF8Encoding($bom)))
 }
 
+# each picture goes inside the page, so the guide is one file that opens offline
+function Copy-Guide([string]$path, [string]$to) {
+    $folder = Split-Path $path -Parent
+    $html = [regex]::Replace([IO.File]::ReadAllText($path), 'src="(shots/[^"]+\.png)"', {
+        param($found)
+        $picture = Join-Path $folder $found.Groups[1].Value
+        if (-not (Test-Path -LiteralPath $picture)) { throw "Missing picture in $(Split-Path $path -Leaf): $($found.Groups[1].Value) (run infra\package\retake-guide-shots.ps1)" }
+        'src="data:image/png;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($picture)) + '"'
+    })
+    if ($html -match '<img[^>]+src="(?!data:)') { throw "A picture is not inside $(Split-Path $path -Leaf)" }
+    $target = Join-Path $to (Split-Path $path -Leaf)
+    [IO.File]::WriteAllText($target, $html, (New-Object Text.UTF8Encoding($false)))
+    $size = (Get-Item -LiteralPath $target).Length / 1MB
+    Write-Host ('{0}: {1:N1} MB' -f (Split-Path $path -Leaf), $size)
+    if ($size -gt 6) { Write-Warning "$(Split-Path $path -Leaf) is over 6 MB." }
+}
+
 try {
     Copy-Program (Join-Path $root 'src\Service\bin\Release\net48') (Join-Path $stage 'app\service')
     Copy-Program (Join-Path $root 'src\Client\bin\Release\net48') (Join-Path $stage 'app\client')
@@ -43,7 +61,7 @@ try {
 
     foreach ($guide in 'README-English.html', 'README-Sinhala.html') {
         $path = Join-Path $root "docs\owner-guide\$guide"
-        if (Test-Path $path) { Copy-Item -LiteralPath $path -Destination $stage }
+        if (Test-Path $path) { Copy-Guide $path $stage }
         else { Write-Warning "$guide is not written yet: the package does not have it." }
     }
 

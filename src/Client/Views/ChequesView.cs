@@ -14,6 +14,7 @@ namespace Madara.Client.Views
     public class ChequesView : View
     {
         public override string Title => "Cheques and banking";
+        public override string MenuText => "Cheques / bank";      // the full name does not fit the side menu
 
         internal readonly FilterBar Tabs;
         internal readonly ComboBox Direction, Status;

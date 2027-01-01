@@ -22,6 +22,9 @@
   .toc ol { margin: 2px 0; padding-left: 22px; }
   .group { font-size: 9pt; color: #66757f; letter-spacing: 1px; margin: 16px 0 0; }
   a { color: #0b5d6b; }
+  figure { margin: 8px 0 12px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+  figcaption { font-size: 9pt; color: #66757f; }
+  @media print { figure img { max-height: 120mm; } }
   @media print { a { color: inherit; text-decoration: none; } body { padding: 0; } }
 </style>
 </head>
@@ -69,7 +72,7 @@ touches the shop. Try anything: you can start again with fresh sample data at an
 <div class="group">RECORDS, MONEY, STAFF</div>
 <ol start="23">
 <li><a href="#rx">Prescriptions</a></li>
-<li><a href="#cheques">Cheques and banking</a></li>
+<li><a href="#cheques">Cheques / bank</a></li>
 <li><a href="#attendance">Attendance</a></li>
 <li><a href="#targets">Targets</a></li>
 </ol>
@@ -88,6 +91,7 @@ touches the shop. Try anything: you can start again with fresh sample data at an
 </div>
 
 <h2 id="start">1. Start, log in, stop</h2>
+<figure><img src="shots/01-login.png" alt="The login screen" style="max-width:100%;border:1px solid #ccc"><figcaption>The login screen</figcaption></figure>
 <table>
 <tr><th>To do this</th><th>Do this</th></tr>
 <tr><td>Start the demo</td><td>Double-click <b>Start Madara POS demo.bat</b>. The very first start makes the sample data and can take a few minutes: do not close the black window. Then the login screen opens.</td></tr>
@@ -117,7 +121,7 @@ touches the shop. Try anything: you can start again with fresh sample data at an
 <tr><td>assistant</td><td>Sale, Customer return, Labels, Customers, Attendance.</td></tr>
 <tr><td>cashier</td><td>Sale, Cashier menu, Customer return, Bills / reprint, Claim bills, Customers, Pay later accounts, Attendance.</td></tr>
 <tr><td>pharmacist</td><td>Dispense, Bills / reprint, Claim bills, Labels, Customers, Pay later accounts, Products, Stock count, Expiry notices, Prescriptions, Attendance.</td></tr>
-<tr><td>preparer (demo, with stock rights)</td><td>Sale, Labels, Products, Stock adjustment, Stock count, Purchase / GRN, Purchase orders, Reorder, Price update, Suppliers / dues, Expiry notices, Cheques and banking (can only mark a cheque <b>Not paid</b>), Attendance.</td></tr>
+<tr><td>preparer (demo, with stock rights)</td><td>Sale, Labels, Products, Stock adjustment, Stock count, Purchase / GRN, Purchase orders, Reorder, Price update, Suppliers / dues, Expiry notices, Cheques / bank (can only mark a cheque <b>Not paid</b>), Attendance.</td></tr>
 </table>
 <p>Only the owner sees Dashboard, Targets, Reports, Medicine sales, Users, Settings and Messages. The owner decides who
 else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Price update) by ticking
@@ -140,6 +144,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">OVERVIEW</div>
 <h2 id="dashboard">4. Dashboard <span class="own">Owner only</span></h2>
 <p>The day at a glance: today's sales and bills, low and expired stock, last 7 days, top sellers, non-moving items and the sales target.</p>
+<figure><img src="shots/04-dashboard.png" alt="Dashboard" style="max-width:100%;border:1px solid #ccc"><figcaption>Dashboard</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><b>Take payment</b></td><td>Opens the Cashier menu.</td></tr>
@@ -154,6 +159,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">SALES</div>
 <h2 id="sale">5. Sale</h2>
 <p>The counter makes the sale slip here. The customer takes the printed slip to the cashier to pay. An unpaid slip holds the stock for 30 minutes (Settings &gt; Sales rules).</p>
+<figure><img src="shots/05-sale.png" alt="Sale, with two items on the slip (assistant login)" style="max-width:100%;border:1px solid #ccc"><figcaption>Sale, with two items on the slip (assistant login)</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td>Search box <b class="k">F3</b></td><td>Scan a barcode or type a code or name.</td></tr>
@@ -177,6 +183,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="cashier">6. Cashier menu</h2>
 <p>The cashier takes payment for a slip and prints the receipt. A shift must be open first.</p>
+<figure><img src="shots/06-cashier.png" alt="Cashier menu with a slip loaded (cashier login, shift open)" style="max-width:100%;border:1px solid #ccc"><figcaption>Cashier menu with a slip loaded (cashier login, shift open)</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Opening</b></td><td>Opens the shift: type the cash in the drawer.</td></tr>
@@ -186,7 +193,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Closes the shift and prints the close slip. Closing the last shift starts a backup.</td></tr>
 <tr><td><b>Bill no</b> <b class="k">F2</b> and <b>Load slip</b></td><td>Type or scan the slip number and load it. Or pick it from the waiting list.</td></tr>
 <tr><td><b>Refresh</b> <b class="k">F3</b></td><td>Reloads the list of slips waiting to pay.</td></tr>
-<tr><td><b>Cash</b> <b class="k">F4</b>, <b>Card</b> <b class="k">F6</b>, <b>Pay later</b> <b class="k">F7</b>, <b>Cheque</b>, <b>LankaQR</b>, <b>Transfer</b>, <b>Wallet</b>, <b>Voucher</b></td><td>How the customer pays. For card, pick the card company.</td></tr>
+<tr><td><b>Cash</b> <b class="k">F4</b>, <b>Card</b> <b class="k">F6</b>, <b>Pay later</b> <b class="k">F7</b>, <b>Cheque</b>, <b>LankaQR</b>, <b>Transfer</b>, <b>Wallet</b>, <b>Voucher</b></td><td>How the customer pays. For card, pick the card company.<figure><img src="shots/06-cashier-card.png" alt="After choosing Card: the card companies" style="max-width:100%;border:1px solid #ccc"><figcaption>After choosing Card: the card companies</figcaption></figure></td></tr>
 <tr><td>Keypad, <b>Exact</b>, <b>+ Rs 500</b> / <b>1000</b> / <b>2000</b> / <b>5000</b></td><td>Fill in the cash received. The screen shows the change.</td></tr>
 <tr><td><b>Discount</b> and <b>Reason</b></td><td>Percent or rupees. Above the allowed limit the owner types a PIN.</td></tr>
 <tr><td><b>Save bill</b> <b class="k">F5</b></td><td>Saves the bill and prints the receipt with order and invoice numbers.</td></tr>
@@ -199,6 +206,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="dispense">7. Dispense</h2>
 <p>The pharmacist checks each medicine, batch and expiry on a paid bill before handing it over.</p>
+<figure><img src="shots/07-dispense.png" alt="Dispense, with a paid bill loaded" style="max-width:100%;border:1px solid #ccc"><figcaption>Dispense, with a paid bill loaded</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Load</b> <b class="k">Enter</b></td><td>Loads the paid bill (scan or type its number).</td></tr>
@@ -208,6 +216,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="return">8. Customer return</h2>
 <p>Take back medicine, with or without the bill, and give a credit note. Cash back is paid against the credit note.</p>
+<figure><img src="shots/08-return.png" alt="Customer return, with a bill loaded" style="max-width:100%;border:1px solid #ccc"><figcaption>Customer return, with a bill loaded</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Invoice no</b> and <b>Load</b></td><td>Loads the original bill.</td></tr>
@@ -223,17 +232,19 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="bills">9. Bills / reprint</h2>
 <p>Find any bill, see its details and print a copy.</p>
+<figure><img src="shots/09-bills.png" alt="Bills / reprint" style="max-width:100%;border:1px solid #ccc"><figcaption>Bills / reprint</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><b>All</b> / <b>To dispense</b> / <b>Dispensed</b> / <b>Cancelled</b></td><td>Filters the list.</td></tr>
 <tr><td><b>Show</b></td><td>Loads the list for the chosen filters.</td></tr>
-<tr><td><b>Details</b></td><td>Opens the bill. The pop-up has <b>Print copy</b> (cashier and owner).</td></tr>
+<tr><td><b>Details</b></td><td>Opens the bill. The pop-up has <b>Print copy</b> (cashier and owner).<figure><img src="shots/09-bills-details.png" alt="The Details pop-up of a bill" style="max-width:100%;border:1px solid #ccc"><figcaption>The Details pop-up of a bill</figcaption></figure></td></tr>
 <tr><td><b>Reprint</b></td><td>Prints the receipt again, marked COPY. Every reprint is recorded in Reports &gt; Exceptions.</td></tr>
 <tr><td><b>Cancel bill</b> <span class="own">Owner only</span></td><td>Same as in the Cashier menu (under 24 hours, reason, credit note).</td></tr>
 </table>
 
 <h2 id="claims">10. Claim bills</h2>
 <p>An insurance claim copy of a bill, on A4, with the patient's name, age and doctor.</p>
+<figure><img src="shots/10-claims.png" alt="Claim bills, with made-up patient details" style="max-width:100%;border:1px solid #ccc"><figcaption>Claim bills, with made-up patient details</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Find bill</b> <b class="k">Enter</b></td><td>Loads the bill from its invoice number.</td></tr>
@@ -245,6 +256,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="labels">11. Labels</h2>
 <p>Print a dosage label for the bottle or pack.</p>
+<figure><img src="shots/11-labels.png" alt="Labels, with the preview of one label" style="max-width:100%;border:1px solid #ccc"><figcaption>Labels, with the preview of one label</figcaption></figure>
 <table>
 <tr><th>Button or field</th><th>What it does</th></tr>
 <tr><td><b>Search medicine</b></td><td>Find the medicine, or type its name in the form.</td></tr>
@@ -257,6 +269,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="customers">12. Customers</h2>
 <p>Regular customers, what they agreed to (history, reminders, offers), and their past bills.</p>
+<figure><img src="shots/12-customers.png" alt="Customers and the chosen customer's past bills" style="max-width:100%;border:1px solid #ccc"><figcaption>Customers and the chosen customer's past bills</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Find</b> <b class="k">Enter</b></td><td>Search by phone number or name.</td></tr>
@@ -270,6 +283,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="paylater">13. Pay later accounts</h2>
 <p>Customers who pay later: what each owes, the statement, and payments received.</p>
+<figure><img src="shots/13-paylater.png" alt="Pay later accounts with one statement" style="max-width:100%;border:1px solid #ccc"><figcaption>Pay later accounts with one statement</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Show</b> <b class="k">Enter</b></td><td>Shows the chosen account's statement.</td></tr>
@@ -282,6 +296,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">STOCK</div>
 <h2 id="products">14. Products</h2>
 <p>The list of all medicines and items, with stock, batches and prices.</p>
+<figure><img src="shots/14-products.png" alt="Products" style="max-width:100%;border:1px solid #ccc"><figcaption>Products</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td>Search box</td><td>Find by name, code or barcode.</td></tr>
@@ -289,12 +304,13 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Inactive</b> (owner and chosen staff)</td><td>Shows items that are switched off.</td></tr>
 <tr><td><b>Previous</b> / <b>Next</b></td><td>Pages through a long list.</td></tr>
 <tr><td><b>New item</b> / <b>Edit</b></td><td>Opens the item form: <b>Add barcode</b>, <b>Remove</b> (barcode), <b>Save</b> <b class="k">Enter</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
-<tr><td><b>Batches</b> <b class="k">Enter</b></td><td>Each batch with expiry and units: <b>Sellable</b>, <b>Damaged</b>, <b>Free</b>.</td></tr>
+<tr><td><b>Batches</b> <b class="k">Enter</b></td><td>Each batch with expiry and units: <b>Sellable</b>, <b>Damaged</b>, <b>Free</b>.<figure><img src="shots/14-products-batches.png" alt="The Batches pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The Batches pop-up</figcaption></figure></td></tr>
 <tr><td><b>Print label</b></td><td>Opens the dosage label for this item.</td></tr>
 </table>
 
 <h2 id="adjust">15. Stock adjustment</h2>
 <p>Correct the stock of one batch: damaged, expired, recalled or a wrong count. Also free replacements from a rep.</p>
+<figure><img src="shots/15-adjust.png" alt="Stock adjustment" style="max-width:100%;border:1px solid #ccc"><figcaption>Stock adjustment</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Find</b> <b class="k">Enter</b></td><td>Finds the item and its batches.</td></tr>
@@ -307,6 +323,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="count">16. Stock count</h2>
 <p>Count the shelves, then see and post the differences.</p>
+<figure><img src="shots/16-count.png" alt="Stock count with an open count" style="max-width:100%;border:1px solid #ccc"><figcaption>Stock count with an open count</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>New count</b> <b class="k">Ctrl+N</b></td><td>Name it and choose everything, one rack or one supplier.</td></tr>
@@ -320,13 +337,15 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="grn">17. Purchase / GRN</h2>
 <p>Enter a supplier invoice when goods arrive. Saving adds the stock.</p>
+<figure><img src="shots/17-grn.png" alt="Purchase / GRN" style="max-width:100%;border:1px solid #ccc"><figcaption>Purchase / GRN</figcaption></figure>
 <table>
 <tr><th>Button or field</th><th>What it does</th></tr>
 <tr><td><b>Supplier</b>, <b>Invoice no</b>, <b>Invoice date</b></td><td>From the invoice. <b>New supplier</b> adds one.</td></tr>
 <tr><td><b>Invoice gross</b>, <b>Discount</b>, <b>VAT</b>, <b>Invoice net</b></td><td>Totals printed on the invoice, to check the lines against.</td></tr>
 <tr><td><b>Cash bill</b></td><td>Only records that the supplier marked it cash. It pays nothing.</td></tr>
-<tr><td><b>Item / supplier's code / barcode</b> and <b>Enter line</b> <b class="k">F2</b></td><td>Opens the line pop-up for that item. <b>New item</b> if it is not known.</td></tr>
-<tr><td>Line pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, expiry, quantity, <b>Bonus units</b> (free goods), price, discount %, printed retail per pack or per unit.</td></tr>
+<tr><td><b>Item / supplier's code / barcode</b> and <b>Add line</b></td><td>Opens the line pop-up for that item. <b>New item</b> if it is not known.</td></tr>
+<tr><td><b>Enter line</b> <b class="k">F2</b> (when the invoice is for a purchase order)</td><td>Pick an item still to come on that order, then press it to enter its line.</td></tr>
+<tr><td>Line pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, expiry, quantity, <b>Bonus units</b> (free goods), price, discount %, printed retail per pack or per unit.<figure><img src="shots/17-grn-line.png" alt="The line pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The line pop-up</figcaption></figure></td></tr>
 <tr><td><b>Remove line</b></td><td>Takes the selected line off.</td></tr>
 <tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>Stops linking this invoice to a purchase order.</td></tr>
 <tr><td><b>Paid now</b></td><td>Tick if paying now: cash or cheque (cheque no). Leave unticked for credit.</td></tr>
@@ -336,6 +355,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="po">18. Purchase orders</h2>
 <p>Orders to suppliers, printed or saved as PDF, then received against the GRN.</p>
+<figure><img src="shots/18-po.png" alt="Purchase orders" style="max-width:100%;border:1px solid #ccc"><figcaption>Purchase orders</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Open</b> / <b>All</b></td><td>Filters the list.</td></tr>
@@ -350,6 +370,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="reorder">19. Reorder</h2>
 <p>What is running short, from the last 30 days' sales and the minimum levels.</p>
+<figure><img src="shots/19-reorder.png" alt="Reorder" style="max-width:100%;border:1px solid #ccc"><figcaption>Reorder</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Refresh</b> <b class="k">F5</b></td><td>Works out the list again.</td></tr>
@@ -358,6 +379,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="price">20. Price update</h2>
 <p>Change many selling prices at once, and compare what suppliers charge.</p>
+<figure><img src="shots/20-price.png" alt="Price update: a preview of +5% (nothing saved)" style="max-width:100%;border:1px solid #ccc"><figcaption>Price update: a preview of +5% (nothing saved)</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Bulk update</b> tab</td><td>Choose items by supplier, manufacturer, category, name, or all, and a percentage (e.g. +5, -2.5 or margin over cost).</td></tr>
@@ -368,6 +390,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="suppliers">21. Suppliers / dues</h2>
 <p>Suppliers, what you owe them, payments, and stock returned to them.</p>
+<figure><img src="shots/21-suppliers.png" alt="Suppliers / dues" style="max-width:100%;border:1px solid #ccc"><figcaption>Suppliers / dues</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><b>Suppliers</b> / <b>Statement</b> / <b>Open invoices</b> / <b>Return stock</b></td><td>The four tabs of this screen.</td></tr>
@@ -381,6 +404,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="expiry">22. Expiry notices</h2>
 <p>Stock that is near its expiry date or already expired.</p>
+<figure><img src="shots/22-expiry.png" alt="Expiry notices" style="max-width:100%;border:1px solid #ccc"><figcaption>Expiry notices</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>All</b>, <b>Expired</b> and the day bands (e.g. <b>0-30 days</b>)</td><td>Shows stock in that band. The bands are set in Settings &gt; Stock.</td></tr>
@@ -390,6 +414,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">RECORDS</div>
 <h2 id="rx">23. Prescriptions</h2>
 <p>A register of prescriptions: patient, age, doctor, SLMC number, notes. Patient details are stored encrypted.</p>
+<figure><img src="shots/23-rx.png" alt="Prescriptions" style="max-width:100%;border:1px solid #ccc"><figcaption>Prescriptions</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><b>New prescription</b></td><td>Adds one.</td></tr>
@@ -398,8 +423,9 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 </table>
 
 <div class="group">MONEY</div>
-<h2 id="cheques">24. Cheques and banking</h2>
+<h2 id="cheques">24. Cheques / bank</h2>
 <p>Cheques given and received, bank accounts and deposits.</p>
+<figure><img src="shots/24-cheques.png" alt="Cheques / bank" style="max-width:100%;border:1px solid #ccc"><figcaption>Cheques / bank</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Cheques</b> / <b>Bank accounts</b> / <b>Deposits</b></td><td>The three tabs (only the owner sees the last two).</td></tr>
@@ -417,6 +443,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">STAFF</div>
 <h2 id="attendance">25. Attendance</h2>
 <p>The first log in of the day at a counter clocks the person in. Everyone sees their own hours; the owner sees everyone's.</p>
+<figure><img src="shots/25-attendance.png" alt="Attendance" style="max-width:100%;border:1px solid #ccc"><figcaption>Attendance</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Records</b> / <b>Hours per day</b> / <b>Hours per month</b></td><td>The three views.</td></tr>
@@ -428,6 +455,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="targets">26. Targets <span class="own">Owner only</span></h2>
 <p>Each person's sales for the month (less returns), their target and commission. Commission is only a report.</p>
+<figure><img src="shots/26-targets.png" alt="Targets" style="max-width:100%;border:1px solid #ccc"><figcaption>Targets</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Month (yyyy-MM)</b> and <b>Show</b> <b class="k">F5</b></td><td>Loads that month.</td></tr>
@@ -439,6 +467,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <div class="group">ADMIN (owner only)</div>
 <h2 id="reports">27. Reports <span class="own">Owner only</span></h2>
 <p>Sales, profit, stock, purchases and things to check, for any dates.</p>
+<figure><img src="shots/27-reports.png" alt="Reports" style="max-width:100%;border:1px solid #ccc"><figcaption>Reports</figcaption></figure>
 <table>
 <tr><th>Button or tab</th><th>What it does</th></tr>
 <tr><td>Dates, grouping (<b>Day</b> / <b>Week</b> / <b>Month</b>), staff, payment method</td><td>Choose what to look at, then <b>Refresh</b> or <b>Show</b> <b class="k">Enter</b>.</td></tr>
@@ -453,6 +482,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="medsales">28. Medicine sales <span class="own">Owner only</span></h2>
 <p>Units and value sold per medicine, by day, week or month.</p>
+<figure><img src="shots/28-medsales.png" alt="Medicine sales" style="max-width:100%;border:1px solid #ccc"><figcaption>Medicine sales</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td>Filters and <b>Refresh</b></td><td>Loads the list for the chosen dates and filters.</td></tr>
@@ -462,14 +492,16 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="users">29. Users <span class="own">Owner only</span></h2>
 <p>Staff logins, their jobs (roles) and PINs.</p>
+<figure><img src="shots/29-users.png" alt="Users" style="max-width:100%;border:1px solid #ccc"><figcaption>Users</figcaption></figure>
 <table>
 <tr><th>Button</th><th>What it does</th></tr>
-<tr><td><b>New user</b></td><td><b>Username</b>, <b>Full name</b>, <b>PIN (4-6 digits)</b>, the roles (tick one or more), and <b>Chosen staff: products, goods received, stock, cost, wholesale</b>.</td></tr>
+<tr><td><b>New user</b></td><td><b>Username</b>, <b>Full name</b>, <b>PIN (4-6 digits)</b>, the roles (tick one or more), and <b>Chosen staff: products, goods received, stock, cost, wholesale</b>.<figure><img src="shots/29-users-new.png" alt="The New user pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The New user pop-up</figcaption></figure></td></tr>
 <tr><td><b>Edit / reset PIN</b> <b class="k">Enter</b></td><td>Change name, roles, <b>Active</b>, or give a new PIN (blank keeps the old one). The person logs in again after a change.</td></tr>
 </table>
 
 <h2 id="settings">30. Settings <span class="own">Owner only</span></h2>
 <p>The shop's rules. Choose a section on the left, change the values, then press <b>Save</b>.</p>
+<figure><img src="shots/30-settings.png" alt="Settings, section Sales rules" style="max-width:100%;border:1px solid #ccc"><figcaption>Settings, section Sales rules</figcaption></figure>
 <table>
 <tr><th>Section</th><th>What is in it</th></tr>
 <tr><td><b>Sales rules</b></td><td>Minutes an unpaid slip holds stock; days a quotation is valid; discount allowed without owner approval (%); whether assistants may make credit notes; card companies; owner's mobile for the closing message.</td></tr>
@@ -479,7 +511,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Backup</b></td><td>Google Drive folder, second PC or disk folder, days of daily backups kept, hours for hourly backups. Shows <b>Last backup</b>.</td></tr>
 <tr><td><b>Phone</b></td><td>Turns on the phone pages for counting stock on the shop Wi-Fi. Off at first.</td></tr>
 <tr><td><b>Customers</b></td><td>Loyalty points (rupees per point, value of a point; 0 = off); customer name on the receipt.</td></tr>
-<tr><td><b>SMS (Bloomwire)</b></td><td><b>Send messages by SMS</b> (tick), <b>Sender ID</b>, <b>Sender ID for offers</b> (blank = no offers), <b>API token</b>. <b>Test connection</b> checks the account; <b>Send test SMS</b> sends one to the mobile you type. If older messages are waiting: <b>Send them</b> or <b>Don't send</b>. Each SMS is charged.</td></tr>
+<tr><td><b>SMS (Bloomwire)</b></td><td><b>Send messages by SMS</b> (tick), <b>Sender ID</b>, <b>Sender ID for offers</b> (blank = no offers), <b>API token</b>. <b>Test connection</b> checks the account; <b>Send test SMS</b> sends one to the mobile you type. If older messages are waiting: <b>Send them</b> or <b>Don't send</b>. Each SMS is charged.<figure><img src="shots/30-settings-sms.png" alt="The SMS (Bloomwire) section" style="max-width:100%;border:1px solid #ccc"><figcaption>The SMS (Bloomwire) section</figcaption></figure></td></tr>
 <tr><td><b>Other</b></td><td>Saved settings that do not belong to any of the sections above. It is usually empty.</td></tr>
 <tr><td><b>Printer</b></td><td>Receipt printer for this counter, <b>Print test page</b>; label printer, label size (or width and height in mm), <b>Print test label</b>. Saved for this PC only.</td></tr>
 <tr><td><b>Favourite items</b></td><td>The quick buttons on the Sale screen: <b>Search</b> <b class="k">Enter</b>, <b>Add</b>, <b>Move up</b>, <b>Remove</b>.</td></tr>
@@ -488,6 +520,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 
 <h2 id="messages">31. Messages <span class="own">Owner only</span></h2>
 <p>SMS waiting to go or already sent: refill reminders, offers, and the owner's closing summary.</p>
+<figure><img src="shots/31-messages.png" alt="Messages" style="max-width:100%;border:1px solid #ccc"><figcaption>Messages</figcaption></figure>
 <table>
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>New message</b> <b class="k">F2</b></td><td>Send by (sms / whatsapp), kind (message, promotion, refill), phone number, text. Promotions and refill reminders only go to customers who agreed.</td></tr>
@@ -509,7 +542,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td>6</td><td><b>Receive goods.</b> As owner: <b>Purchase / GRN</b>, choose a supplier, invoice number and date, add a line with batch and expiry, <b>Save and add to stock</b>. Check the stock in <b>Products</b> &gt; <b>Batches</b>.</td></tr>
 <tr><td>7</td><td><b>Expiry.</b> Open <b>Expiry notices</b> and click each band. On the <b>Dashboard</b>, click <b>Expired items on shelf</b>.</td></tr>
 <tr><td>8</td><td><b>Reports.</b> <b>Reports</b>: look at <b>Sales over time</b>, <b>P &amp; L</b> and <b>Exceptions</b> for last month. <b>Export</b> one to Excel.</td></tr>
-<tr><td>9</td><td><b>Cheques.</b> <b>Cheques and banking</b>: tick <b>Only due in the next</b> 7 days, pick a received cheque, <b>Deposit to bank</b> <b class="k">F4</b>, later <b>Cleared</b> <b class="k">F7</b>.</td></tr>
+<tr><td>9</td><td><b>Cheques.</b> <b>Cheques / bank</b>: tick <b>Only due in the next</b> 7 days, pick a received cheque, <b>Deposit to bank</b> <b class="k">F4</b>, later <b>Cleared</b> <b class="k">F7</b>.</td></tr>
 <tr><td>10</td><td><b>End of day.</b> As cashier: <b>Shift actions</b> &gt; <b>Count cash</b>, then <b>Close shift</b>. As owner, see the day in <b>Messages</b> &gt; Closing summary and in <b>Reports</b> &gt; <b>Daily summary</b>.</td></tr>
 </table>
 
