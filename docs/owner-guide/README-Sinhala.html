@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<title>Madara Pharmacy POS - හිමිකරු සඳහා මාර්ගෝපදේශය</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm; }
+  body { font-family: "Iskoola Pota", "Nirmala UI", "Noto Sans Sinhala", sans-serif; font-size: 11.5pt; line-height: 1.6; color: #1d2b36; max-width: 190mm; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 20pt; margin: 0 0 4px; color: #0b5d6b; }
+  h2 { font-size: 14pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #0b5d6b; color: #0b5d6b; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 14px 0 4px; page-break-after: avoid; }
+  p { margin: 4px 0 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 4px 0 10px; font-size: 10.5pt; }
+  th, td { border: 1px solid #b9c6cf; padding: 4px 6px; vertical-align: top; text-align: left; }
+  th { background: #e6f0f3; }
+  tr { page-break-inside: avoid; }
+  td:first-child { width: 32%; }
+  b.k, .k { font-family: Consolas, "Courier New", monospace; background: #eef2f4; border: 1px solid #c6d1d8; border-radius: 3px; padding: 0 4px; font-weight: normal; white-space: nowrap; }
+  .own { color: #a12b2b; font-weight: bold; white-space: nowrap; }
+  .note { background: #fff7e0; border-left: 4px solid #e0a800; padding: 6px 10px; margin: 8px 0; }
+  .toc { columns: 2; column-gap: 24px; font-size: 10.5pt; }
+  .toc ol { margin: 2px 0; padding-left: 22px; }
+  .group { font-size: 9pt; color: #66757f; letter-spacing: 1px; margin: 16px 0 0; }
+  a { color: #0b5d6b; }
+  @media print { a { color: inherit; text-decoration: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+
+<h1>Madara Pharmacy POS - හිමිකරු සඳහා මාර්ගෝපදේශය</h1>
+<p>මේ demo එක එක පරිගණකයක ධාවනය වෙන්නේ <b>නියැදි දත්ත (sample data) පමණක්</b> සමගයි - හිතලා හදපු බෙහෙත්, පාරිභෝගිකයන් සහ බිල්පත්.
+මෙහි කරන කිසිම දෙයක් සාප්පුවට බලපාන්නේ නැහැ. ඕනෑම දෙයක් කරලා බලන්න: ඕනෑම වෙලාවක අලුත් නියැදි දත්ත එක්ක මුල ඉඳන් පටන් ගන්න පුළුවන්.</p>
+<p><b>තද අකුරින්</b> ඇති ඉංග්‍රීසි වචන තිරයේ පෙනෙන විදිහටම දාලා තියෙනවා. යතුරු (keys) පෙනෙන්නේ <b class="k">F5</b> වගේ.
+<span class="own">Owner only</span> කියන්නේ owner login එකට පමණක් කළ හැකි දේවල්.</p>
+
+<h2 id="contents">පටුන</h2>
+<div class="toc">
+<ol>
+<li><a href="#start">ආරම්භ කිරීම, login වීම, නවත්වීම</a></li>
+<li><a href="#roles">කාටද මොන tabs පෙනෙන්නේ</a></li>
+<li><a href="#common">හැම තිරයකම තියෙන දේවල්</a></li>
+</ol>
+<div class="group">OVERVIEW</div>
+<ol start="4"><li><a href="#dashboard">Dashboard</a></li></ol>
+<div class="group">SALES</div>
+<ol start="5">
+<li><a href="#sale">Sale</a></li>
+<li><a href="#cashier">Cashier menu</a></li>
+<li><a href="#dispense">Dispense</a></li>
+<li><a href="#return">Customer return</a></li>
+<li><a href="#bills">Bills / reprint</a></li>
+<li><a href="#claims">Claim bills</a></li>
+<li><a href="#labels">Labels</a></li>
+<li><a href="#customers">Customers</a></li>
+<li><a href="#paylater">Pay later accounts</a></li>
+</ol>
+<div class="group">STOCK</div>
+<ol start="14">
+<li><a href="#products">Products</a></li>
+<li><a href="#adjust">Stock adjustment</a></li>
+<li><a href="#count">Stock count</a></li>
+<li><a href="#grn">Purchase / GRN</a></li>
+<li><a href="#po">Purchase orders</a></li>
+<li><a href="#reorder">Reorder</a></li>
+<li><a href="#price">Price update</a></li>
+<li><a href="#suppliers">Suppliers / dues</a></li>
+<li><a href="#expiry">Expiry notices</a></li>
+</ol>
+<div class="group">RECORDS, MONEY, STAFF</div>
+<ol start="23">
+<li><a href="#rx">Prescriptions</a></li>
+<li><a href="#cheques">Cheques and banking</a></li>
+<li><a href="#attendance">Attendance</a></li>
+<li><a href="#targets">Targets</a></li>
+</ol>
+<div class="group">ADMIN</div>
+<ol start="27">
+<li><a href="#reports">Reports</a></li>
+<li><a href="#medsales">Medicine sales</a></li>
+<li><a href="#users">Users</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#messages">Messages</a></li>
+</ol>
+<ol start="32">
+<li><a href="#try">මේවා කරලා බලන්න</a></li>
+<li><a href="#tell">අපට කියන්න</a></li>
+</ol>
+</div>
+
+<h2 id="start">1. ආරම්භ කිරීම, login වීම, නවත්වීම</h2>
+<table>
+<tr><th>කරන්න ඕන දේ</th><th>කරන විදිහ</th></tr>
+<tr><td>Demo එක පටන් ගන්න</td><td><b>Start Madara POS demo.bat</b> මත double-click කරන්න. පළමු වතාවේ නියැදි දත්ත හදන්න විනාඩි කිහිපයක් යනවා: කළු පාට window එක වහන්න එපා. ඊට පස්සේ login තිරය ඇරෙනවා.</td></tr>
+<tr><td>Login වෙන්න</td><td><b>Service URL</b> සහ <b>Station</b> තියෙන විදිහටම තියන්න. පහත වගුවේ <b>Username</b> සහ <b>PIN</b> එක type කරලා <b>Log in</b> ඔබන්න.</td></tr>
+<tr><td>වෙන කෙනෙක් විදිහට බලන්න</td><td>උඩ දකුණු පැත්තේ <b>Log out</b> ඔබලා, වෙන username එකකින් login වෙන්න.</td></tr>
+<tr><td>Demo එක නවත්වන්න</td><td>Program window එක වහලා, <b>Stop Madara POS demo.bat</b> මත double-click කරන්න.</td></tr>
+<tr><td>අලුත් නියැදි දත්ත එක්ක මුල ඉඳන්</td><td>මුලින්ම demo එක නවත්වන්න, ඊට පස්සේ <b>Reset sample data.bat</b> මත double-click කරන්න. පරණ දත්ත මකන්නේ නැහැ, වෙනම folder එකක තියනවා.</td></tr>
+<tr><td>පටන් ගන්නේ නැත්නම්</td><td><b>Start Madara POS demo.bat</b> මත right-click කරලා <b>Run as administrator</b> තෝරන්න. පරිගණකයේ Microsoft .NET Framework 4.8 තියෙන්න ඕන.</td></tr>
+</table>
+
+<h3>නියැදි login</h3>
+<table>
+<tr><th>Username</th><th>PIN</th><th>කවුද</th></tr>
+<tr><td>owner</td><td>1111</td><td>හිමිකරු: හැම tab එකක්ම පෙනෙනවා</td></tr>
+<tr><td>assistant</td><td>2222</td><td>විකුණුම් slip එක හදන කවුන්ටර සහායක</td></tr>
+<tr><td>cashier</td><td>3333</td><td>සල්ලි ගන්න කෙනා</td></tr>
+<tr><td>pharmacist</td><td>4444</td><td>බෙහෙත් පරීක්ෂා කරලා පාරිභෝගිකයාට දෙන කෙනා</td></tr>
+<tr><td>preparer</td><td>5555</td><td>තොග බලාගන්න කෙනා. Demo එකේ මේ කෙනාට තොග සඳහා "chosen staff" අයිතියත් දීලා තියෙනවා</td></tr>
+</table>
+<div class="note">මේ PIN අංක demo එකට පමණයි, හැමෝම දන්නවා. සාප්පුවේදී හැම කෙනෙකුටම තමන්ගේම PIN එකක් ලැබෙනවා.</div>
+
+<h2 id="roles">2. කාටද මොන tabs පෙනෙන්නේ</h2>
+<p>වම් පැත්තේ menu එකේ පෙනෙන්නේ ඒ කෙනාගේ රාජකාරියට අදාළ දේවල් පමණයි. රාජකාරි දෙකක් තියෙන කෙනෙකුට දෙකේම tabs පෙනෙනවා.</p>
+<table>
+<tr><th>Login</th><th>Menu එකේ tabs</th></tr>
+<tr><td>owner</td><td>මේ මාර්ගෝපදේශයේ තියෙන tabs 28ම.</td></tr>
+<tr><td>assistant</td><td>Sale, Customer return, Labels, Customers, Attendance.</td></tr>
+<tr><td>cashier</td><td>Sale, Cashier menu, Customer return, Bills / reprint, Claim bills, Customers, Pay later accounts, Attendance.</td></tr>
+<tr><td>pharmacist</td><td>Dispense, Bills / reprint, Claim bills, Labels, Customers, Pay later accounts, Products, Stock count, Expiry notices, Prescriptions, Attendance.</td></tr>
+<tr><td>preparer (demo, තොග අයිතිය සමග)</td><td>Sale, Labels, Products, Stock adjustment, Stock count, Purchase / GRN, Purchase orders, Reorder, Price update, Suppliers / dues, Expiry notices, Cheques and banking (චෙක්පතක් <b>Not paid</b> ලෙස සලකුණු කරන්න පමණයි), Attendance.</td></tr>
+</table>
+<p>Dashboard, Targets, Reports, Medicine sales, Users, Settings සහ Messages පෙනෙන්නේ හිමිකරුට පමණයි. තොග tabs
+(Stock adjustment, Purchase / GRN, Purchase orders, Price update) වෙන කාටද දෙන්නේ කියලා හිමිකරු තීරණය කරන්නේ
+<a href="#users">Users</a> තිරයේ <b>Chosen staff</b> tick කරලා.</p>
+
+<h2 id="common">3. හැම තිරයකම තියෙන දේවල්</h2>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td>Menu බොත්තම (ඉරි තුනයි, උඩ වම්)</td><td>පැති menu එක පොඩි කරනවා, නැවත ඔබුවොත් අරිනවා.</td></tr>
+<tr><td>Full screen බොත්තම (උඩ දකුණ)</td><td>මුළු තිරයම පුරවනවා; නැවත ඔබුවොත් කලින් විදිහට.</td></tr>
+<tr><td><b>Log out</b></td><td>ඉවත් වෙලා login තිරයට යනවා.</td></tr>
+<tr><td>බොත්තමක පොඩි කොටුවක යතුරක්, උදා. <b>Save slip</b> <b class="k">F5</b></td><td>ඒ යතුර එබුවත් බොත්තම click කළා වගේමයි.</td></tr>
+<tr><td>Pop-up එකක <b class="k">Enter</b> / <b class="k">Esc</b></td><td>OK / Cancel.</td></tr>
+<tr><td>පහළ status bar එක</td><td>අන්තිම පණිවිඩය, සාප්පුවේ නම, login වෙලා ඉන්න කෙනා, shift එක (කීයේ ඉඳන් ඇරලා, orders කීයක්ද), <b>Connected</b> හෝ <b>Reconnecting...</b>, දිනය සහ වේලාව, version එක.</td></tr>
+<tr><td>ලැයිස්තුවක පේළියක් double-click</td><td>බොහෝ ලැයිස්තු වල ඒ පේළියේ විස්තර අරිනවා.</td></tr>
+</table>
+<p>විස්තර පෙන්වන pop-up වල <b>Close</b> <b class="k">Esc</b>, <b>Copy</b> (අකුරු copy කරනවා) සහ සමහර විට print බොත්තමක් තියෙනවා.</p>
+
+<div class="group">OVERVIEW</div>
+<h2 id="dashboard">4. Dashboard <span class="own">Owner only</span></h2>
+<p>දවසේ තත්ත්වය එක බැල්මෙන්: අද විකුණුම් සහ බිල්, අඩු තොග සහ කල් ඉකුත් තොග, පසුගිය දින 7, වැඩියෙන්ම විකිණෙන ඒවා, විකිණෙන්නේ නැති බඩු සහ විකුණුම් ඉලක්කය.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td><b>Take payment</b></td><td>Cashier menu එක අරිනවා.</td></tr>
+<tr><td><b>Receive goods</b></td><td>Purchase / GRN අරිනවා.</td></tr>
+<tr><td><b>Find an item</b></td><td>Products අරිනවා.</td></tr>
+<tr><td><b>Day report</b></td><td>Reports අරිනවා.</td></tr>
+<tr><td><b>Refresh</b></td><td>සංඛ්‍යා නැවත ගේනවා.</td></tr>
+<tr><td>කොටු: <b>Sales today, Rs</b> / <b>Bills today</b> / <b>Low stock items</b> / <b>Expired items on shelf</b></td><td>කොටුවක් click කළොත් ඊට අදාළ තිරය ඇරෙනවා (Reports, Bills, අඩු තොග හෝ කල් ඉකුත් ඒවා පමණක් පෙන්වන Products).</td></tr>
+<tr><td><b>Show the full list</b> (Non-moving items)</td><td>දින 90ක් තිස්සේ විකිණිලා නැති, තොගයේ තියෙන හැම බඩුවක්ම පෙන්වනවා (දින ගණන Settings &gt; Stock එකේ).</td></tr>
+</table>
+
+<div class="group">SALES</div>
+<h2 id="sale">5. Sale</h2>
+<p>කවුන්ටරයේදී විකුණුම් slip එක හදන්නේ මෙතන. පාරිභෝගිකයා print කරපු slip එක අරන් cashier ළඟට ගිහින් සල්ලි ගෙවනවා. ගෙවලා නැති slip එකක් විනාඩි 30ක් තොගය වෙන් කරලා තියනවා (Settings &gt; Sales rules).</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td>සෙවුම් කොටුව <b class="k">F3</b></td><td>Barcode එක scan කරන්න, නැත්නම් code එක හෝ නම type කරන්න.</td></tr>
+<tr><td><b>Add</b> <b class="k">F2</b></td><td>තෝරපු බෙහෙත සහ ප්‍රමාණය slip එකට දානවා.</td></tr>
+<tr><td>පේළියේ - / +, හෝ <b class="k">-</b> <b class="k">+</b></td><td>ඒ පේළියෙන් එකක් අඩු / එකක් වැඩි.</td></tr>
+<tr><td><b>Remove</b> <b class="k">Del</b></td><td>තෝරපු පේළිය අයින් කරනවා.</td></tr>
+<tr><td><b>Save slip</b> <b class="k">F5</b></td><td>Slip එක save කරලා cashier සඳහා print කරනවා.</td></tr>
+<tr><td><b>New sale</b> <b class="k">Esc</b></td><td>තිරය හිස් කරලා අලුතින් පටන් ගන්නවා.</td></tr>
+<tr><td><b>Return</b> <b class="k">F9</b></td><td>Customer return අරිනවා.</td></tr>
+<tr><td><b>Batch</b> <b class="k">F8</b></td><td>තෝරපු පේළියට වෙන batch එකක් තෝරන්න. කල් ඉකුත් batch විකුණන්න බැහැ.</td></tr>
+<tr><td><b>Alternatives</b> <b class="k">F4</b></td><td>එකම generic එකේ වෙනත් brands පෙන්වනවා.</td></tr>
+<tr><td><b>Hold</b> <b class="k">F6</b></td><td>විකුණුම නමකට හෝ අංකයකට පැත්තකින් තියනවා.</td></tr>
+<tr><td><b>Held sales</b> <b class="k">F7</b></td><td>පැත්තකින් තියපු විකුණුම් - ආයෙත් පටන් ගන්න හෝ ඉවත් කරන්න.</td></tr>
+<tr><td><b>Quotation</b></td><td>මිල ගණන් quotation එකක් print කරනවා. ඒකට තොගය වෙන් කරන්නේ නැහැ.</td></tr>
+<tr><td><b>Quote list</b></td><td>කලින් quotations: <b>Reprint</b> හෝ <b>Convert to slip</b>.</td></tr>
+<tr><td><b>Wholesale</b> (හිමිකරු සහ chosen staff)</td><td>තොග මිලට මාරු කරනවා; ගන්නා කෙනා (ව්‍යාපාරය හෝ clinic එක) අහනවා.</td></tr>
+<tr><td>පාරිභෝගික කොටුව <b class="k">Ctrl+U</b></td><td>දුරකථන අංකය හෝ නම type කරලා පාරිභෝගිකයා විකුණුමට දාන්න.</td></tr>
+<tr><td>Favourite බොත්තම් <b class="k">Alt+1</b>...<b class="k">Alt+9</b>, <b class="k">F10</b>-<b class="k">F12</b></td><td>එක ඔබීමකින් නිතර විකිණෙන බඩුවක් දානවා. ඒවා තෝරන්නේ හිමිකරු, Settings &gt; Favourite items එකෙන්.</td></tr>
+</table>
+<p>පේළි වලට පහළින් තියෙන පාට තීරුවෙන් ළඟම කල් ඉකුත් වීම පෙන්වනවා, උදා. "Expires ... - 5 days". රතු කියන්නේ දින 7ට අඩුයි.</p>
+
+<h2 id="cashier">6. Cashier menu</h2>
+<p>Cashier slip එකට සල්ලි අරන් receipt එක print කරනවා. මුලින්ම shift එකක් අරින්න ඕන.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Opening</b></td><td>Shift එක අරිනවා: drawer එකේ තියෙන මුදල type කරන්න.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Paid in / out</b></td><td>දවස පුරා drawer එකට දාපු හෝ ගත්ත මුදල්, හේතුවත් එක්ක.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Summary</b></td><td>මේ වෙනකම් බිල්, ශුද්ධ විකුණුම්, cash, card company අනුව card, ආපසු දුන් මුදල්.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Count cash</b></td><td>එක් එක් නෝට්ටු සහ කාසි කීයද කියලා type කරන්න.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Shift එක වහලා close slip එක print කරනවා. අන්තිම shift එක වැහුවම backup එකක් පටන් ගන්නවා.</td></tr>
+<tr><td><b>Bill no</b> <b class="k">F2</b> සහ <b>Load slip</b></td><td>Slip අංකය type හෝ scan කරලා load කරන්න. නැත්නම් බලාගෙන ඉන්න ලැයිස්තුවෙන් තෝරන්න.</td></tr>
+<tr><td><b>Refresh</b> <b class="k">F3</b></td><td>ගෙවන්න බලාගෙන ඉන්න slips ලැයිස්තුව නැවත ගේනවා.</td></tr>
+<tr><td><b>Cash</b> <b class="k">F4</b>, <b>Card</b> <b class="k">F6</b>, <b>Pay later</b> <b class="k">F7</b>, <b>Cheque</b>, <b>LankaQR</b>, <b>Transfer</b>, <b>Wallet</b>, <b>Voucher</b></td><td>පාරිභෝගිකයා ගෙවන විදිහ. Card නම් card company එක තෝරන්න.</td></tr>
+<tr><td>Keypad, <b>Exact</b>, <b>+ Rs 500</b> / <b>1000</b> / <b>2000</b> / <b>5000</b></td><td>ලැබුණු cash මුදල දාන්න. ඉතිරි මුදල තිරයේ පෙන්වනවා.</td></tr>
+<tr><td><b>Discount</b> සහ <b>Reason</b></td><td>ප්‍රතිශතයක් හෝ රුපියල් වලින්. අවසර තියෙන සීමාවට වඩා නම් හිමිකරු PIN එක type කරන්න ඕන.</td></tr>
+<tr><td><b>Save bill</b> <b class="k">F5</b></td><td>බිල save කරලා order අංකය සහ invoice අංකය එක්ක receipt එක print කරනවා.</td></tr>
+<tr><td><b>Clear</b> <b class="k">Esc</b></td><td>Save නොකර තිරය හිස් කරනවා.</td></tr>
+<tr><td><b>Send to terminal</b> <b class="k">F8</b></td><td>Card machine එකක් සම්බන්ධ කරලා තියෙනවා නම් පමණයි. Demo එකේ පාවිච්චි වෙන්නේ නැහැ.</td></tr>
+<tr><td><b>Return</b> / <b>Reprint</b></td><td>Customer return / Bills / reprint අරිනවා.</td></tr>
+<tr><td><b>Bill inquiry</b></td><td>Invoice අංකයෙන්, නැත්නම් order අංකය සහ දිනයෙන් බිලක් බලන්න. කිසිම දෙයක් වෙනස් කරන්න බැහැ.</td></tr>
+<tr><td><b>Cancel bill</b> <span class="own">Owner only</span></td><td>පැය 24කට අඩු බිලකට. හේතුව type කරලා, බඩු ආපහු තොගයට යනවද කියලා කියන්න. පාරිභෝගිකයාට credit note එකක් ලැබෙනවා.</td></tr>
+</table>
+
+<h2 id="dispense">7. Dispense</h2>
+<p>ගෙවපු බිලක බෙහෙත්, batch සහ කල් ඉකුත් දිනය pharmacist පරීක්ෂා කරලා පාරිභෝගිකයාට දෙනවා.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Load</b> <b class="k">Enter</b></td><td>ගෙවපු බිල load කරනවා (අංකය scan හෝ type කරන්න).</td></tr>
+<tr><td><b>Label</b></td><td>තෝරපු පේළියට dosage label එක අරිනවා.</td></tr>
+<tr><td><b>Dispense</b> <b class="k">F5</b></td><td>තහවුරු කළාට පස්සේ බිල "දුන්නා" ලෙස සලකුණු කරනවා.</td></tr>
+</table>
+
+<h2 id="return">8. Customer return</h2>
+<p>බිලත් එක්ක හෝ බිල නැතුව බෙහෙත් ආපහු අරන් credit note එකක් දෙන්න. Cash ආපහු දෙන්නේ credit note එකට එරෙහිව.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Invoice no</b> සහ <b>Load</b></td><td>මුල් බිල load කරනවා.</td></tr>
+<tr><td><b>Return selected line</b></td><td>ප්‍රමාණය සහ ආපහු තොගයට යනවද කියලා අහනවා.</td></tr>
+<tr><td><b>No bill? Code / barcode</b> සහ <b>Add</b></td><td>බිල නැති return එකක්: ප්‍රමාණය සහ ආපසු දෙන මිල.</td></tr>
+<tr><td><b>Issue credit note</b></td><td>Return එක (හේතුවත් එක්ක) save කරලා credit note එක print කරනවා.</td></tr>
+<tr><td><b>Clear</b></td><td>අලුතින් පටන් ගන්නවා.</td></tr>
+<tr><td><b>Credit note no</b> සහ <b>Find</b></td><td>Credit note එක පෙන්වනවා: මුදල, දැනටමත් ආපහු දුන් මුදල, ඉතිරිය.</td></tr>
+<tr><td><b>Refund cash</b></td><td>Cash ආපහු දෙනවා (cashier හෝ හිමිකරු, shift එක ඇරලා). ඉතිරියෙන් කොටසක් දෙන්න පුළුවන්, ඊට වැඩිය බැහැ.</td></tr>
+<tr><td><b>Apply to account</b> <b class="k">F8</b></td><td>Pay later බිලකට: පාරිභෝගිකයා ගෙවන්න තියෙන මුදලෙන් අඩු කරනවා. Cash දෙන්නේ නැහැ.</td></tr>
+</table>
+<p>Card එකෙන් හෝ pay later එකෙන් ගෙවපු බිලකට, සහ බිල නැති return එකකට cash ආපහු දෙන්නේ නැහැ.</p>
+
+<h2 id="bills">9. Bills / reprint</h2>
+<p>ඕනෑම බිලක් හොයලා, විස්තර බලලා, පිටපතක් print කරන්න.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td><b>All</b> / <b>To dispense</b> / <b>Dispensed</b> / <b>Cancelled</b></td><td>ලැයිස්තුව පෙරනවා.</td></tr>
+<tr><td><b>Show</b></td><td>තෝරපු පෙරහන් අනුව ලැයිස්තුව ගේනවා.</td></tr>
+<tr><td><b>Details</b></td><td>බිල අරිනවා. Pop-up එකේ <b>Print copy</b> තියෙනවා (cashier සහ හිමිකරු).</td></tr>
+<tr><td><b>Reprint</b></td><td>Receipt එක ආයෙත් print කරනවා, COPY කියලා සලකුණු කරලා. හැම reprint එකක්ම Reports &gt; Exceptions එකේ සටහන් වෙනවා.</td></tr>
+<tr><td><b>Cancel bill</b> <span class="own">Owner only</span></td><td>Cashier menu එකේ වගේමයි (පැය 24ට අඩු, හේතුව, credit note).</td></tr>
+</table>
+
+<h2 id="claims">10. Claim bills</h2>
+<p>රක්ෂණ claim එකක් සඳහා බිලේ A4 පිටපතක්, රෝගියාගේ නම, වයස සහ වෛද්‍යවරයාගේ නම එක්ක.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Find bill</b> <b class="k">Enter</b></td><td>Invoice අංකයෙන් බිල load කරනවා.</td></tr>
+<tr><td><b>Make claim and print</b> <b class="k">F5</b></td><td>රෝගියාගේ නම, වයස සහ වෛද්‍යවරයා ඕන. Claim එක print කරනවා. එක බිලකට එක claim එකයි.</td></tr>
+<tr><td><b>Search</b> <b class="k">F3</b> (Saved claims)</td><td>කලින් claims හොයනවා.</td></tr>
+<tr><td><b>Reprint</b> <b class="k">Enter</b></td><td>තෝරපු claim එක ආයෙත් print කරනවා, COPY කියලා.</td></tr>
+<tr><td><b>Delete</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>හේතුවක් දීලා තහවුරු කළාට පස්සේ claim එක සහ රෝගියාගේ විස්තර මකනවා. විකුණුම වෙනස් වෙන්නේ නැහැ.</td></tr>
+</table>
+
+<h2 id="labels">11. Labels</h2>
+<p>බෝතලයට හෝ පැකට් එකට dosage label එකක් print කරන්න.</p>
+<table>
+<tr><th>බොත්තම හෝ කොටුව</th><th>කරන දේ</th></tr>
+<tr><td><b>Search medicine</b></td><td>බෙහෙත හොයන්න, නැත්නම් form එකේ නම type කරන්න.</td></tr>
+<tr><td><b>Syrup / liquid</b> / <b>Eye / ear drops</b></td><td>ඒ වර්ගයට සාමාන්‍යයෙන් ලියන වචන පුරවනවා.</td></tr>
+<tr><td><b>Dose amount</b>, <b>Unit</b>, <b>How often</b>, <b>Meals</b>, <b>For how many days</b>, <b>Eye / ear side</b></td><td>මාත්‍රාවේ විස්තර. ලැයිස්තු එන්නේ Settings &gt; Labels එකෙන්.</td></tr>
+<tr><td><b>Add a phrase</b>, <b>Extra instructions</b></td><td>Label එකට අමතර පේළි.</td></tr>
+<tr><td><b>Patient name (optional, not saved)</b></td><td>Print වෙනවා විතරයි; කවදාවත් save වෙන්නේ නැහැ.</td></tr>
+<tr><td><b>Copies</b> සහ <b>Print label</b></td><td>Preview එක බලලා print කරන්න.</td></tr>
+</table>
+
+<h2 id="customers">12. Customers</h2>
+<p>නිතර එන පාරිභෝගිකයන්, ඔවුන් එකඟ වුණ දේවල් (මිලදී ගැනීම් ඉතිහාසය, සිහිකැඳවීම්, offers), සහ ඔවුන්ගේ පරණ බිල්.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>දුරකථන අංකයෙන් හෝ නමින් හොයනවා.</td></tr>
+<tr><td><b>New</b> <b class="k">F2</b></td><td>පාරිභෝගිකයෙක් එකතු කරනවා. ඔවුන් එකඟ වෙන දේ පමණක් tick කරන්න.</td></tr>
+<tr><td><b>Edit</b> <b class="k">F4</b></td><td>විස්තර හෝ එකඟතාව වෙනස් කරනවා.</td></tr>
+<tr><td><b>History</b> <b class="k">F5</b></td><td>ඔවුන්ගේ මෑත බිල්.</td></tr>
+<tr><td><b>Older bills</b> <b class="k">F7</b></td><td>ඉතිහාසයේ තවත් පරණ බිල් ගේනවා.</td></tr>
+<tr><td><b>Owner settings</b> <b class="k">F6</b> <span class="own">Owner only</span></td><td>Pay later අවසරය, සීමාව සහ tier එක (උදා. Preferred) දාන්න.</td></tr>
+<tr><td><b>Remove data</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>ගෙවන්න කිසිවක් නැති වුණාම පාරිභෝගිකයාගේ පුද්ගලික විස්තර මකනවා.</td></tr>
+</table>
+
+<h2 id="paylater">13. Pay later accounts</h2>
+<p>පස්සේ ගෙවන පාරිභෝගිකයන්: එක් එක් කෙනා ගෙවන්න තියෙන මුදල, statement එක, සහ ලැබුණු ගෙවීම්.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Show</b> <b class="k">Enter</b></td><td>තෝරපු ගිණුමේ statement එක පෙන්වනවා.</td></tr>
+<tr><td><b>Take payment</b> <b class="k">F5</b></td><td>ගෙවීමක් සටහන් කරනවා. Cash ඇරලා තියෙන shift එකට යනවා.</td></tr>
+<tr><td><b>Print</b> <b class="k">F6</b></td><td>Statement එක print කරනවා.</td></tr>
+<tr><td><b>Export</b> <b class="k">F7</b></td><td>Statement එක Excel, PDF හෝ CSV ලෙස save කරනවා.</td></tr>
+<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>වැරදීමකින් දාපු ගෙවීමක් හේතුවක් එක්ක ආපහු හරවනවා. Statement එකේ "reversed" කියලා පෙනෙනවා.</td></tr>
+</table>
+
+<div class="group">STOCK</div>
+<h2 id="products">14. Products</h2>
+<p>හැම බෙහෙතක්ම සහ බඩුවක්ම, තොගය, batches සහ මිල එක්ක.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td>සෙවුම් කොටුව</td><td>නම, code එක හෝ barcode එකෙන් හොයන්න.</td></tr>
+<tr><td><b>All</b> / <b>Low stock</b> / <b>Out of stock</b> / <b>Expiring</b> / <b>Expired</b></td><td>ලැයිස්තුව පෙරනවා.</td></tr>
+<tr><td><b>Inactive</b> (හිමිකරු සහ chosen staff)</td><td>නවත්වලා තියෙන බඩු පෙන්වනවා.</td></tr>
+<tr><td><b>Previous</b> / <b>Next</b></td><td>දිග ලැයිස්තුවක පිටු මාරු කරනවා.</td></tr>
+<tr><td><b>New item</b> / <b>Edit</b></td><td>බඩුවේ form එක අරිනවා: <b>Add barcode</b>, <b>Remove</b> (barcode), <b>Save</b> <b class="k">Enter</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>Batches</b> <b class="k">Enter</b></td><td>එක් එක් batch එක, කල් ඉකුත් දිනය සහ ඒකක: <b>Sellable</b> (විකුණන්න පුළුවන්), <b>Damaged</b> (හානි වූ), <b>Free</b> (නොමිලේ ලැබුණු).</td></tr>
+<tr><td><b>Print label</b></td><td>මේ බඩුවට dosage label එක අරිනවා.</td></tr>
+</table>
+
+<h2 id="adjust">15. Stock adjustment</h2>
+<p>එක batch එකක තොගය නිවැරදි කරන්න: හානි වූ, කල් ඉකුත්, ආපසු කැඳවූ (recall) හෝ වැරදි ගණන. Rep කෙනෙක් නොමිලේ දෙන replacement බඩුත් මෙතනින්.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>බඩුව සහ එහි batches හොයනවා.</td></tr>
+<tr><td><b>Correct count</b></td><td>ඇත්ත ගණන type කරන්න. හේතුව: <b>Counted</b>, <b>Damaged</b>, <b>Expired</b>, <b>Recalled</b> හෝ <b>Other</b>.</td></tr>
+<tr><td><b>Move to damaged</b></td><td>ඒකක හානි වූ ඒවා ලෙස පැත්තකින් තියනවා; ඒවා තවදුරටත් විකුණන්න බැහැ.</td></tr>
+<tr><td><b>Write off damaged</b></td><td>හානි වූ ඒකක සාප්පුවෙන් අයින් කරනවා.</td></tr>
+<tr><td><b>Save adjustment</b> <b class="k">Enter</b></td><td>වෙනස save කරනවා. ඒක Reports &gt; Exceptions එකේ පෙනෙනවා.</td></tr>
+<tr><td><b>Free replacement...</b> <b class="k">F6</b></td><td>කල් ඉකුත් තොගයට rep කෙනෙක් නොමිලේ දෙන ඒකක: supplier, batch, කල් ඉකුත් දිනය, ඒකක. ඒවා වියදමක් නැතුව තොගයට එනවා.</td></tr>
+</table>
+
+<h2 id="count">16. Stock count</h2>
+<p>රාක්ක වල තොගය ගණන් කරලා, වෙනස්කම් බලලා post කරන්න.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>New count</b> <b class="k">Ctrl+N</b></td><td>නමක් දීලා, හැම දේම, එක රාක්කයක් හෝ එක supplier කෙනෙක් තෝරන්න.</td></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>Code එක scan හෝ type කරලා batch එක තෝරන්න.</td></tr>
+<tr><td><b>Save count</b> <b class="k">Enter</b></td><td>ගණන් කරපු ප්‍රමාණය save කරලා ඊළඟ batch එකට යනවා.</td></tr>
+<tr><td><b>Not in the system</b> <b class="k">F7</b></td><td>රාක්කයේ තියෙන, ලැයිස්තුවේ නැති දෙයක් සටහන් කරනවා. සටහනක් විතරයි.</td></tr>
+<tr><td><b>Review differences</b> <b class="k">F6</b></td><td>ගණන් කළ ප්‍රමාණය system එකේ ප්‍රමාණයත් එක්ක සසඳනවා (හිමිකරු සහ chosen staff).</td></tr>
+<tr><td><b>Post differences</b> <b class="k">F9</b></td><td>තොගය ගණන් කරපු ප්‍රමාණයට වෙනස් කරනවා. ගණන් නොකළ batches එහෙමම තියෙනවා.</td></tr>
+<tr><td><b>Cancel count</b></td><td>තොගය වෙනස් නොකර ගණන් කිරීම අත්හරිනවා.</td></tr>
+</table>
+
+<h2 id="grn">17. Purchase / GRN</h2>
+<p>බඩු ආවම supplier invoice එක ඇතුළත් කරන්න. Save කළාම තොගයට එකතු වෙනවා.</p>
+<table>
+<tr><th>බොත්තම හෝ කොටුව</th><th>කරන දේ</th></tr>
+<tr><td><b>Supplier</b>, <b>Invoice no</b>, <b>Invoice date</b></td><td>Invoice එකෙන්. <b>New supplier</b> එකෙන් අලුත් කෙනෙක් එකතු කරන්න.</td></tr>
+<tr><td><b>Invoice gross</b>, <b>Discount</b>, <b>VAT</b>, <b>Invoice net</b></td><td>Invoice එකේ print කරලා තියෙන එකතු; පේළි එක්ක සසඳන්න.</td></tr>
+<tr><td><b>Cash bill</b></td><td>Supplier එය cash බිලක් කියලා සලකුණු කළා කියලා සටහන් කරනවා විතරයි. කිසිවක් ගෙවන්නේ නැහැ.</td></tr>
+<tr><td><b>Item / supplier's code / barcode</b> සහ <b>Enter line</b> <b class="k">F2</b></td><td>ඒ බඩුවට පේළි pop-up එක අරිනවා. නොදන්න බඩුවක් නම් <b>New item</b>.</td></tr>
+<tr><td>පේළි pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, කල් ඉකුත් දිනය, ප්‍රමාණය, <b>Bonus units</b> (නොමිලේ ලැබුණු), මිල, discount %, පැකට් එකකට හෝ ඒකකයකට print කළ සිල්ලර මිල.</td></tr>
+<tr><td><b>Remove line</b></td><td>තෝරපු පේළිය අයින් කරනවා.</td></tr>
+<tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>මේ invoice එක purchase order එකකට සම්බන්ධ කිරීම නවත්වනවා.</td></tr>
+<tr><td><b>Paid now</b></td><td>දැන් ගෙවනවා නම් tick කරන්න: cash හෝ cheque (cheque අංකය). ණයට නම් tick කරන්න එපා.</td></tr>
+<tr><td><b>Save and add to stock</b></td><td>GRN එක save කරනවා. Pop-up එකක GRN අංකය පෙන්වනවා: <b>Print GRN number</b>, <b>Close</b>.</td></tr>
+</table>
+<p>Supplier ට ගෙවන්න තියෙන මුදල ණය සීමාව ඉක්මවනවා නම් තිරය අනතුරු අඟවනවා (ඒත් save කරන්න පුළුවන්).</p>
+
+<h2 id="po">18. Purchase orders</h2>
+<p>Suppliers ලට යවන orders - print කරලා හෝ PDF ලෙස save කරලා, බඩු ආවම GRN එකෙන් ලබාගන්නවා.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Open</b> / <b>All</b></td><td>ලැයිස්තුව පෙරනවා.</td></tr>
+<tr><td><b>New order</b> <b class="k">F2</b></td><td>Supplier, ඊට පස්සේ බඩු සහ ඒකක. Pop-up එකේ: <b>Add</b> <b class="k">Enter</b>, <b>Remove</b> <b class="k">Del</b>, <b>Save</b> <b class="k">F5</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>Edit</b> <b class="k">F4</b></td><td>කෙටුම්පත් (draft) order එකක් වෙනස් කරනවා.</td></tr>
+<tr><td><b>Print</b> <b class="k">F9</b> / <b>Save PDF</b> <b class="k">F10</b></td><td>Order එක print හෝ save කරනවා. පෙන්වන මිල ඇස්තමේන්තු පමණයි.</td></tr>
+<tr><td><b>Mark sent</b> <b class="k">F5</b></td><td>Order එක supplier ට යැව්වා කියලා සලකුණු කරනවා.</td></tr>
+<tr><td><b>Receive</b> <b class="k">F6</b></td><td>මේ order එකෙන් තවම එන්න තියෙන බඩු එක්ක Purchase / GRN අරිනවා.</td></tr>
+<tr><td><b>Close order</b> <b class="k">F8</b></td><td>ඉතිරි බඩු එන්නේ නැත්නම් order එක වහනවා.</td></tr>
+<tr><td><b>Cancel order</b> <b class="k">Del</b></td><td>Order එක අවලංගු කරනවා.</td></tr>
+</table>
+
+<h2 id="reorder">19. Reorder</h2>
+<p>අඩු වෙමින් තියෙන බඩු - පසුගිය දින 30 විකුණුම් සහ අවම මට්ටම් අනුව.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Refresh</b> <b class="k">F5</b></td><td>ලැයිස්තුව නැවත ගණනය කරනවා.</td></tr>
+<tr><td><b>Add to PO</b> <b class="k">F2</b></td><td>තෝරපු පේළි ඒ supplier ගේ draft purchase order එකට දානවා.</td></tr>
+</table>
+
+<h2 id="price">20. Price update</h2>
+<p>විකුණුම් මිල ගොඩක් එකවර වෙනස් කරන්න, සහ suppliers අය කරන මිල සසඳන්න.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Bulk update</b> tab එක</td><td>Supplier, නිෂ්පාදකයා, වර්ගය, නම හෝ හැම දේම අනුව බඩු තෝරලා ප්‍රතිශතයක් දෙන්න (උදා. +5, -2.5 හෝ cost එකට උඩින් margin).</td></tr>
+<tr><td><b>Preview</b> <b class="k">F5</b></td><td>පරණ සහ අලුත් මිල පෙන්වනවා. රතු = cost එකට අඩුයි, තැඹිලි = print කළ සිල්ලර මිල නොවේ.</td></tr>
+<tr><td><b>Apply</b> <b class="k">F9</b></td><td>අලුත් මිල save කරනවා. Save කරපු බිල් සහ slips වල පරණ මිලම තියෙනවා.</td></tr>
+<tr><td><b>Price comparison</b> tab එක සහ <b>Show</b> <b class="k">Enter</b></td><td>එක් එක් supplier අන්තිමට අය කළ මිල; අඩුම මිල සලකුණු කරලා.</td></tr>
+</table>
+
+<h2 id="suppliers">21. Suppliers / dues</h2>
+<p>Suppliers, ඔවුන්ට ගෙවන්න තියෙන මුදල, ගෙවීම්, සහ ඔවුන්ට ආපහු යවන තොග.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td><b>Suppliers</b> / <b>Statement</b> / <b>Open invoices</b> / <b>Return stock</b></td><td>මේ තිරයේ tabs හතර.</td></tr>
+<tr><td><b>New supplier</b> / <b>Edit supplier</b></td><td>නම, සම්බන්ධතා, කොන්දේසි සහ ණය සීමාව. සීමාව ඉක්මවූ suppliers අඳුරු කරලා පෙන්වනවා.</td></tr>
+<tr><td><b>Record payment</b></td><td>ගෙවන්න තියෙන මුදලට ගෙවීමක් (cash හෝ cheque) සටහන් කරනවා.</td></tr>
+<tr><td><b>Export statement</b></td><td>Supplier statement එක file එකක් ලෙස save කරනවා.</td></tr>
+<tr><td><b>Reverse payment</b> <span class="own">Owner only</span></td><td>ගෙවීමක් හේතුවක් එක්ක ආපහු හරවනවා. ඒ මුදල ආයෙත් ගෙවන්න තියෙනවා.</td></tr>
+<tr><td><b>Remove supplier</b> <span class="own">Owner only</span></td><td>තහවුරු කළාට පස්සේ supplier ලැයිස්තු වලින් අයින් කරනවා. පරණ invoices සහ ගෙවීම් තියෙනවා; එකම නම ආයෙත් එකතු කළොත් ආපහු එනවා.</td></tr>
+<tr><td>Return stock: <b>Set quantity</b>, <b>Issue return</b>, <b>Print return note</b></td><td>ආපහු යවන batches සහ ඒකක තෝරලා (හානි වූ ඒකකත් ඇතුළුව), return එක save කරලා note එක print කරනවා.</td></tr>
+</table>
+
+<h2 id="expiry">22. Expiry notices</h2>
+<p>කල් ඉකුත් වෙන්න ළඟ හෝ දැනටමත් කල් ඉකුත් වූ තොග.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>All</b>, <b>Expired</b> සහ දින කාණ්ඩ (උදා. <b>0-30 days</b>)</td><td>ඒ කාණ්ඩයේ තොග පෙන්වනවා. කාණ්ඩ සකසන්නේ Settings &gt; Stock එකෙන්.</td></tr>
+<tr><td><b>Expiring within (days)</b> සහ <b>Show</b> <b class="k">Enter</b></td><td>ඔබ කැමති දින ගණනක්.</td></tr>
+</table>
+
+<div class="group">RECORDS</div>
+<h2 id="rx">23. Prescriptions</h2>
+<p>බෙහෙත් වට්ටෝරු ලේඛනය: රෝගියා, වයස, වෛද්‍යවරයා, SLMC අංකය, සටහන්. රෝගීන්ගේ විස්තර සංකේතනය (encrypt) කරලා ගබඩා කරනවා.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td><b>New prescription</b></td><td>අලුත් එකක් එකතු කරනවා.</td></tr>
+<tr><td><b>Search</b> / <b>Open</b></td><td>සටහනක් හොයලා අරිනවා.</td></tr>
+<tr><td><b>Delete</b> <span class="own">Owner only</span></td><td>හේතුවක් එක්ක ඒ සටහනේ රෝගියා, වෛද්‍යවරයා සහ බෙහෙත් මකනවා. විකුණුම් වෙනස් වෙන්නේ නැහැ.</td></tr>
+</table>
+
+<div class="group">MONEY</div>
+<h2 id="cheques">24. Cheques and banking</h2>
+<p>දුන් සහ ලැබුණු චෙක්පත්, බැංකු ගිණුම් සහ තැන්පතු.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Cheques</b> / <b>Bank accounts</b> / <b>Deposits</b></td><td>Tabs තුන (අන්තිම දෙක පෙනෙන්නේ හිමිකරුට පමණයි).</td></tr>
+<tr><td><b>Type</b>, <b>Status</b>, <b>Only due in the next ... days</b></td><td>පෙරහන්, උදා. ඉදිරි දින 7 ඇතුළත ගෙවිය යුතු චෙක්පත්.</td></tr>
+<tr><td><b>Received cheque</b> <b class="k">F2</b></td><td>ලැබුණු චෙක්පතක් ඇතුළත් කරන්න.</td></tr>
+<tr><td><b>Deposit to bank</b> <b class="k">F4</b></td><td>තෝරපු ලැබුණු චෙක්පත් බැංකුවට දානවා (කිහිපයක් නම් Ctrl+click).</td></tr>
+<tr><td><b>Deposited</b> <b class="k">F6</b> / <b>Cleared</b> <b class="k">F7</b></td><td>චෙක්පතේ තත්ත්වය වෙනස් කරනවා.</td></tr>
+<tr><td><b>Not paid</b> <b class="k">F8</b></td><td>බැංකුව ආපහු එව්වා. හේතුවක් අහනවා; ආපහු හරවන්න බැහැ. මුදල ආයෙත් ගෙවන්න තියෙනවා. (Preparer ට කළ හැක්කේ මේක විතරයි.)</td></tr>
+<tr><td><b>Cancel cheque</b> <b class="k">F9</b></td><td>චෙක්පතක් අවලංගු කරනවා.</td></tr>
+<tr><td><b>Reverse entry</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>වැරදීමකින් දාපු චෙක්පතක් හේතුවක් එක්ක ආපහු හරවනවා. Supplier කෙනෙකුට වැරදීමකින් දුන් චෙක්පතකට Cancel නොවේ, මේක පාවිච්චි කරන්න.</td></tr>
+<tr><td><b>New account</b> <b class="k">F2</b> / <b>Remove account</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>බැංකු ගිණුමක් එකතු කරනවා, හෝ අයින් කරනවා (ඒකේ තැන්පතු තියෙනවා).</td></tr>
+<tr><td><b>Cash deposit</b> <b class="k">F2</b> / <b>Reverse deposit</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>බැංකුවට cash තැන්පතුවක් සටහන් කරනවා, හෝ ආපහු හරවනවා.</td></tr>
+</table>
+
+<div class="group">STAFF</div>
+<h2 id="attendance">25. Attendance</h2>
+<p>දවසේ පළමු වතාවට කවුන්ටරයකින් login වුණාම පැමිණීම සටහන් වෙනවා. හැමෝටම තමන්ගේ පැය පෙනෙනවා; හිමිකරුට හැමෝගෙම.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Records</b> / <b>Hours per day</b> / <b>Hours per month</b></td><td>බලන විදිහ තුන.</td></tr>
+<tr><td><b>Show</b> <b class="k">F3</b></td><td>ලැයිස්තුව ගේනවා.</td></tr>
+<tr><td><b>Clock out</b> <b class="k">F5</b></td><td>ගෙදර යන්න කලින්.</td></tr>
+<tr><td><b>Correct record</b> <b class="k">Enter</b> <span class="own">Owner only</span></td><td>සටහනක වේලාවන් හේතුවක් එක්ක නිවැරදි කරන්න (උදා. මැදියමෙන් පස්සෙත් ඇරලා තියෙන තැඹිලි පාට එකක්).</td></tr>
+<tr><td><b>Remove record</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>වැරදි සටහනක් හේතුවක් එක්ක අයින් කරනවා.</td></tr>
+</table>
+
+<h2 id="targets">26. Targets <span class="own">Owner only</span></h2>
+<p>මාසයට එක් එක් කෙනාගේ විකුණුම් (returns අඩු කරලා), ඉලක්කය සහ කොමිස් මුදල. කොමිස් කියන්නේ report එකක් පමණයි.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>Month (yyyy-MM)</b> සහ <b>Show</b> <b class="k">F5</b></td><td>ඒ මාසය ගේනවා.</td></tr>
+<tr><td><b>Shop target</b> <b class="k">F2</b></td><td>මාසයට මුළු සාප්පුවේම ඉලක්කය.</td></tr>
+<tr><td><b>Staff target</b> <b class="k">Enter</b></td><td>තෝරපු කෙනාගේ ඉලක්කය.</td></tr>
+<tr><td><b>Commission rate</b> <b class="k">F4</b></td><td>කොමිස් ප්‍රතිශතය.</td></tr>
+</table>
+
+<div class="group">ADMIN (හිමිකරුට පමණයි)</div>
+<h2 id="reports">27. Reports <span class="own">Owner only</span></h2>
+<p>ඕනෑම දින පරාසයකට විකුණුම්, ලාභය, තොගය, මිලදී ගැනීම් සහ පරීක්ෂා කළ යුතු දේවල්.</p>
+<table>
+<tr><th>බොත්තම හෝ tab එක</th><th>කරන දේ</th></tr>
+<tr><td>දින, කාණ්ඩ කිරීම (<b>Day</b> / <b>Week</b> / <b>Month</b>), සේවකයා, ගෙවීම් ක්‍රමය</td><td>බලන්න ඕන දේ තෝරලා <b>Refresh</b> හෝ <b>Show</b> <b class="k">Enter</b>.</td></tr>
+<tr><td><b>Sales over time</b></td><td>ශුද්ධ විකුණුම්, බිල් ගණන, සාමාන්‍ය බිල, discounts, returns, දළ ලාභය, margin.</td></tr>
+<tr><td><b>By payment</b> / <b>By staff</b> / <b>Top items</b></td><td>ගෙවීම් ක්‍රමය අනුව (card, company අනුව), සේවකයා අනුව, වැඩියෙන්ම විකිණෙන ඒවා.</td></tr>
+<tr><td><b>Profit</b> / <b>P &amp; L</b></td><td>ලාභය, සහ ලාභ අලාභ: විකුණුම්, returns, cost, වියදම් සහ petty cash, ශුද්ධ ලාභය.</td></tr>
+<tr><td><b>Exceptions</b></td><td>පරීක්ෂා කළ යුතු දේ: අවලංගු කළ බිල්, හිමිකරු අනුමත කළ දේ, cost එකට අඩුවෙන් විකුණුම්, print කළ සිල්ලර මිලට වෙනස්, මිල වෙනස්කම්, stock adjustments, බිල නැති returns, cash refunds, අවලංගු කළ විකුණුම්, reprints, ප්‍රතික්ෂේප වූ ක්‍රියා, lock-outs, cash වෙනස්කම්.</td></tr>
+<tr><td><b>Stock</b> / <b>Purchases</b></td><td>තොගයේ වටිනාකම; invoice දිනය අනුව ලැබුණු බඩු, VAT එකතුවත් එක්ක.</td></tr>
+<tr><td><b>Daily summary</b></td><td>දවසේ සංඛ්‍යා. <b>Back up now</b> සහ <b>Cancel bill</b> <b class="k">Enter</b> ත් මෙතන.</td></tr>
+<tr><td><b>Export</b></td><td>පෙනෙන දේ Excel, PDF හෝ CSV ලෙස save කරනවා.</td></tr>
+</table>
+
+<h2 id="medsales">28. Medicine sales <span class="own">Owner only</span></h2>
+<p>දිනය, සතිය හෝ මාසය අනුව එක් එක් බෙහෙත විකුණපු ඒකක සහ වටිනාකම.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td>පෙරහන් සහ <b>Refresh</b></td><td>තෝරපු දින සහ පෙරහන් අනුව ලැයිස්තුව ගේනවා.</td></tr>
+<tr><td><b>Export</b></td><td>ලැයිස්තුව file එකක් ලෙස save කරනවා.</td></tr>
+<tr><td><b>Export by day</b> (හෝ week / month)</td><td>කාල පරිච්ඡේදය අනුව ඒකක save කරනවා.</td></tr>
+</table>
+
+<h2 id="users">29. Users <span class="own">Owner only</span></h2>
+<p>සේවකයන්ගේ login, ඔවුන්ගේ රාජකාරි (roles) සහ PIN.</p>
+<table>
+<tr><th>බොත්තම</th><th>කරන දේ</th></tr>
+<tr><td><b>New user</b></td><td><b>Username</b>, <b>Full name</b>, <b>PIN (4-6 digits)</b>, රාජකාරි (එකක් හෝ කිහිපයක් tick කරන්න), සහ <b>Chosen staff: products, goods received, stock, cost, wholesale</b>.</td></tr>
+<tr><td><b>Edit / reset PIN</b> <b class="k">Enter</b></td><td>නම, රාජකාරි, <b>Active</b> වෙනස් කරන්න, හෝ අලුත් PIN එකක් දෙන්න (හිස්ව තිබ්බොත් පරණ එකම). වෙනසකට පස්සේ ඒ කෙනා ආයෙත් login වෙන්න ඕන.</td></tr>
+</table>
+
+<h2 id="settings">30. Settings <span class="own">Owner only</span></h2>
+<p>සාප්පුවේ නීති. වම් පැත්තෙන් කොටසක් තෝරලා අගයන් වෙනස් කරලා <b>Save</b> ඔබන්න.</p>
+<table>
+<tr><th>කොටස</th><th>ඇතුළේ තියෙන දේ</th></tr>
+<tr><td><b>Sales rules</b></td><td>ගෙවලා නැති slip එකක් තොගය වෙන් කරන විනාඩි; quotation එකක් වලංගු දින; හිමිකරු අනුමැතියක් නැතුව දෙන්න පුළුවන් discount (%); assistants ලට credit notes හදන්න පුළුවන්ද; card companies; closing message එකට හිමිකරුගේ ජංගම අංකය.</td></tr>
+<tr><td><b>Stock</b></td><td>කල් ඉකුත් වීමට කලින් අනතුරු අඟවන දින; expiry කාණ්ඩ (උදා. 30,60,90); reorder දින; බඩුවක් "non-moving" වෙන්න කලින් දින.</td></tr>
+<tr><td><b>Receipt</b></td><td>සාප්පුවේ නම, ලිපිනය, දුරකථනය, email, receipt එකේ ශීර්ෂය සහ අන්තිම පේළිය.</td></tr>
+<tr><td><b>Labels</b></td><td>Dosage label වල තෝරන ලැයිස්තු: කොච්චර වාරයක්, ඇස / කන පැත්ත, කෑම වේලාවන්, ඉක්මන් වාක්‍ය, syrup සහ drops templates.</td></tr>
+<tr><td><b>Backup</b></td><td>Google Drive folder එක, දෙවැනි PC එකක හෝ disk එකක folder එක, දෛනික backups තියාගන්න දින, පැයෙන් පැයට backup වෙන වේලාවන්. <b>Last backup</b> පෙන්වනවා.</td></tr>
+<tr><td><b>Phone</b></td><td>සාප්පුවේ Wi-Fi එකෙන් phone එකෙන් තොග ගණන් කරන පිටු on කරනවා. මුලින් off.</td></tr>
+<tr><td><b>Customers</b></td><td>Loyalty points (point එකකට රුපියල්, point එකක වටිනාකම; 0 = off); receipt එකේ පාරිභෝගිකයාගේ නම.</td></tr>
+<tr><td><b>SMS (Bloomwire)</b></td><td><b>Send messages by SMS</b> (tick), <b>Sender ID</b>, <b>Sender ID for offers</b> (හිස් = offers නැහැ), <b>API token</b>. <b>Test connection</b> ගිණුම පරීක්ෂා කරනවා; <b>Send test SMS</b> ඔබ type කරන ජංගම අංකයට එකක් යවනවා. පරණ පණිවිඩ බලාගෙන ඉන්නවා නම්: <b>Send them</b> හෝ <b>Don't send</b>. හැම SMS එකකටම ගාස්තුවක් යනවා.</td></tr>
+<tr><td><b>Other</b></td><td>උඩ තියෙන කිසිම කොටසකට අයිති නැති, save කරපු settings. සාමාන්‍යයෙන් මේක හිස්.</td></tr>
+<tr><td><b>Printer</b></td><td>මේ කවුන්ටරයේ receipt printer එක, <b>Print test page</b>; label printer එක, label ප්‍රමාණය (නැත්නම් පළල සහ උස mm වලින්), <b>Print test label</b>. Save වෙන්නේ මේ PC එකට පමණයි.</td></tr>
+<tr><td><b>Favourite items</b></td><td>Sale තිරයේ ඉක්මන් බොත්තම්: <b>Search</b> <b class="k">Enter</b>, <b>Add</b>, <b>Move up</b>, <b>Remove</b>.</td></tr>
+</table>
+<div class="note">Demo එකේ SMS ගිණුමක් සකසලා නැහැ, ඒ නිසා ඇත්තටම කිසිවක් යවන්නේ නැහැ. Demo එකට ඇත්ත API token එකක් type කරන්න එපා.</div>
+
+<h2 id="messages">31. Messages <span class="own">Owner only</span></h2>
+<p>යවන්න බලාගෙන ඉන්න හෝ දැනටමත් යැවූ SMS: බෙහෙත් නැවත ගන්න සිහිකැඳවීම් (refill), offers, සහ හිමිකරුට යන දවසේ අවසන් සාරාංශය.</p>
+<table>
+<tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
+<tr><td><b>New message</b> <b class="k">F2</b></td><td>යවන විදිහ (sms / whatsapp), වර්ගය (message, promotion, refill), දුරකථන අංකය, පණිවිඩය. Promotions සහ refill සිහිකැඳවීම් යන්නේ එකඟ වුණ පාරිභෝගිකයන්ට පමණයි.</td></tr>
+<tr><td><b>Cancel message</b> <b class="k">F8</b></td><td>තවම නොගිය පණිවිඩයක් නවත්වනවා.</td></tr>
+<tr><td><b>Try again</b> <b class="k">F4</b></td><td>අසාර්ථක වුණ පණිවිඩයක් ආයෙත් යවනවා.</td></tr>
+<tr><td><b>Refresh</b> <b class="k">F5</b></td><td>ලැයිස්තුව නැවත ගේනවා.</td></tr>
+<tr><td>Closing summary: <b>Date</b>, <b>Show</b> <b class="k">F3</b>, <b>Print</b> <b class="k">F9</b>, <b>Send to owner</b> <b class="k">F6</b></td><td>ඕනෑම දිනයක සාරාංශය; print කරන්න හෝ හිමිකරුගේ ජංගම දුරකථනයට යවන්න.</td></tr>
+</table>
+<p>SMS ගිණුමක් සකසලා නැත්නම් (demo එකේ වගේ) උඩ පේළියේ <b>Provider not set</b> කියලා පෙනෙනවා: එතකොට පණිවිඩ ලැයිස්තුවේ බලාගෙන ඉන්නවා විතරයි.</p>
+
+<h2 id="try">32. මේවා කරලා බලන්න</h2>
+<table>
+<tr><th>#</th><th>කරලා බලන්න</th></tr>
+<tr><td>1</td><td><b>විකුණුමක්, පියවර 1.</b> <b>assistant</b> (2222) ලෙස login වෙන්න. <b>Sale</b>: බෙහෙතක නම type කරලා <b>Add</b> <b class="k">F2</b>, <b>Save slip</b> <b class="k">F5</b>. Slip අංකය මතක තියාගන්න. <b>Log out</b>.</td></tr>
+<tr><td>2</td><td><b>විකුණුමක්, පියවර 2.</b> <b>cashier</b> (3333) ලෙස login වෙන්න. <b>Cashier menu</b> &gt; <b>Shift actions</b> &gt; <b>Opening</b>, drawer එකේ මුදල type කරන්න. Slip එක load කරලා <b>Cash</b>, <b>Exact</b>, <b>Save bill</b> <b class="k">F5</b>.</td></tr>
+<tr><td>3</td><td><b>බෙහෙත් දීම.</b> <b>pharmacist</b> (4444) ලෙස login වෙන්න. <b>Dispense</b>: ඒ බිල load කරලා <b>Dispense</b> <b class="k">F5</b>.</td></tr>
+<tr><td>4</td><td><b>Return එකක්.</b> Cashier ලෙස: <b>Customer return</b>, invoice අංකය type කරලා <b>Load</b>, <b>Return selected line</b>, <b>Issue credit note</b>. ඊට පස්සේ credit note එක <b>Find</b> කරලා <b>Refund cash</b>.</td></tr>
+<tr><td>5</td><td><b>සීමාවට වඩා discount එකක්.</b> Cashier තිරයේ හේතුවක් එක්ක ලොකු discount එකක් දෙන්න: හිමිකරුගේ PIN එක අහනවා.</td></tr>
+<tr><td>6</td><td><b>බඩු ලැබීම.</b> Owner ලෙස: <b>Purchase / GRN</b>, supplier, invoice අංකය සහ දිනය තෝරලා, batch සහ කල් ඉකුත් දිනය එක්ක පේළියක් දාලා <b>Save and add to stock</b>. <b>Products</b> &gt; <b>Batches</b> එකේ තොගය බලන්න.</td></tr>
+<tr><td>7</td><td><b>කල් ඉකුත් වීම.</b> <b>Expiry notices</b> අරලා හැම කාණ්ඩයක්ම click කරන්න. <b>Dashboard</b> එකේ <b>Expired items on shelf</b> click කරන්න.</td></tr>
+<tr><td>8</td><td><b>Reports.</b> <b>Reports</b>: පසුගිය මාසයට <b>Sales over time</b>, <b>P &amp; L</b> සහ <b>Exceptions</b> බලන්න. එකක් Excel වලට <b>Export</b> කරන්න.</td></tr>
+<tr><td>9</td><td><b>චෙක්පත්.</b> <b>Cheques and banking</b>: <b>Only due in the next</b> දින 7 tick කරලා, ලැබුණු චෙක්පතක් තෝරලා <b>Deposit to bank</b> <b class="k">F4</b>, පස්සේ <b>Cleared</b> <b class="k">F7</b>.</td></tr>
+<tr><td>10</td><td><b>දවස අවසානය.</b> Cashier ලෙස: <b>Shift actions</b> &gt; <b>Count cash</b>, ඊට පස්සේ <b>Close shift</b>. Owner ලෙස දවස <b>Messages</b> &gt; Closing summary සහ <b>Reports</b> &gt; <b>Daily summary</b> එකේ බලන්න.</td></tr>
+</table>
+
+<h2 id="tell">33. අපට කියන්න</h2>
+<p>හරි නැහැ කියලා හිතෙන ඕනෑම දෙයක් tab එකේ නමත් එක්ක ලියලා තියන්න. පුළුවන් නම් තිරයේ photo එකකුත් ගන්න.</p>
+<table>
+<tr><th>අපට කියන්න වටින දේ</th><th>උදාහරණ</th></tr>
+<tr><td>වැරදි වචන, නැත්නම් සාප්පුවේ පාවිච්චි නොකරන වචන</td><td>"අපි කියන්නේ <i>return note</i>, <i>credit note</i> නොවේ."</td></tr>
+<tr><td>අඩු පියවර, නැත්නම් වැරදි පිළිවෙළට තියෙන පියවර</td><td>"Cashier ළඟදී අපි ගෙවීමට කලින් පාරිභෝගිකයාගේ නම බලනවා."</td></tr>
+<tr><td>සාප්පුවේ වැඩ කරන විදිහට නොගැළපෙන ඕනෑම දෙයක්</td><td>"Assistants ලට cost මිල පෙනෙන්න හොඳ නැහැ." "මේ වගේ අවස්ථාවක card බිලකටත් අපි cash ආපහු දෙනවා..."</td></tr>
+<tr><td>වැරදි වගේ පෙනෙන සංඛ්‍යා</td><td>ඔබ එකඟ නොවන එකතුවක්, discount එකක්, තොග ගණනක් හෝ report සංඛ්‍යාවක්.</td></tr>
+<tr><td>හෙමින් යන හෝ පාවිච්චියට අමාරු දේවල්</td><td>අරින්න වෙලා යන තිරයක්, නැත්නම් නිතර කරන වැඩකට click ගොඩක් ඕන වෙන එකක්.</td></tr>
+<tr><td>Print වෙන දේවල්</td><td>Receipt, slip, label හෝ claim එකේ තියෙන්න ඕන දේ, පෙනෙන්න ඕන විදිහ.</td></tr>
+<tr><td>ඕන වුණාට නැති දේවල්</td><td>ඔබ හැමදාම පාවිච්චි කරන report එකක්, බොත්තමක් හෝ නීතියක්.</td></tr>
+</table>
+
+</body>
+</html>

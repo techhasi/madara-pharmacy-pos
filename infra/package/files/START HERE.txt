@@ -1,0 +1,77 @@
+MADARA PHARMACY POS - DEMO
+==========================
+
+This is a demo with SAMPLE DATA ONLY. Do not use it for real sales, real
+patients or real stock. The PINs below are known to everyone.
+
+You need
+  - One Windows PC: Windows 7 with Service Pack 1, Windows 8.1 or newer.
+  - Microsoft .NET Framework 4.8. Download:
+    https://dotnet.microsoft.com/download/dotnet-framework/net48
+  - On Windows 7 only: if .NET 4.8 will not install, first install the
+    Windows updates KB4474419 and KB4490628 (from Windows Update or the
+    Microsoft Update Catalog), then try again.
+  - Please do not use a shop counter that is already set up for Madara POS.
+
+How to start
+  1. If the zip came by e-mail or download: right-click it, Properties, tick
+     "Unblock" if you see it, OK.
+  2. Unzip the whole package to a folder such as C:\Madara-demo
+     (right-click, "Extract All"). Do not run it from inside the zip viewer.
+  3. Double-click "Start Madara POS demo.bat". The first start makes the
+     sample data and can take a few minutes. If Windows warns about the file,
+     choose "Run" (on newer Windows: "More info", then "Run anyway").
+  4. When the login screen appears, type a username and PIN.
+
+Logins (username / PIN)
+  owner       1111   (sees everything)
+  assistant   2222
+  cashier     3333
+  pharmacist  4444
+  preparer    5555
+
+To close:             "Stop Madara POS demo.bat"
+To start over:        stop first, then "Reset sample data.bat"
+If it will not start: right-click "Start Madara POS demo.bat" and choose
+                      "Run as administrator".
+Guide to the screens: open README-English.html or README-Sinhala.html
+
+
+මදාරා ෆාමසි POS - ආදර්ශන පිටපත (DEMO)
+=====================================
+
+මෙහි ඇත්තේ නියැදි දත්ත (sample data) පමණි. සැබෑ විකිණීම්, සැබෑ රෝගීන් හෝ
+සැබෑ තොග සඳහා භාවිත නොකරන්න. පහත PIN අංක සැමට දන්නා ඒවායි.
+
+අවශ්‍ය දේ
+  - එක් Windows පරිගණකයක්: Windows 7 (Service Pack 1 සමග), Windows 8.1 හෝ
+    ඊට අලුත්.
+  - Microsoft .NET Framework 4.8. බාගත කිරීම:
+    https://dotnet.microsoft.com/download/dotnet-framework/net48
+  - Windows 7 සඳහා පමණි: .NET 4.8 install නොවේ නම්, පළමුව Windows updates
+    KB4474419 සහ KB4490628 (Windows Update හෝ Microsoft Update Catalog මගින්)
+    install කර, නැවත උත්සාහ කරන්න.
+  - Madara POS දැනටමත් සකසා ඇති සාප්පුවේ කවුන්ටර පරිගණකයක් භාවිත නොකරන්න.
+
+ආරම්භ කරන ආකාරය
+  1. zip ගොනුව e-mail හෝ download මගින් ලැබුණේ නම්: එය මත right-click කර
+     Properties තෝරා, "Unblock" තිබේ නම් එය සලකුණු කර OK ඔබන්න.
+  2. සම්පූර්ණ zip ගොනුව C:\Madara-demo වැනි ෆෝල්ඩරයකට unzip කරන්න
+     (right-click, "Extract All"). zip එක ඇතුළෙන් ක්‍රියාත්මක නොකරන්න.
+  3. "Start Madara POS demo.bat" මත double-click කරන්න. පළමු වර නියැදි දත්ත
+     සෑදීමට මිනිත්තු කිහිපයක් ගත විය හැක. Windows අනතුරු ඇඟවීමක් පෙන්වුවහොත්
+     "Run" තෝරන්න (අලුත් Windows වල: "More info", පසුව "Run anyway").
+  4. login තිරය පෙනුණු පසු username සහ PIN ඇතුළත් කරන්න.
+
+Login (username / PIN)
+  owner       1111   (සියල්ල පෙනේ)
+  assistant   2222
+  cashier     3333
+  pharmacist  4444
+  preparer    5555
+
+වසා දැමීමට:          "Stop Madara POS demo.bat"
+මුල සිට ආරම්භ කිරීමට: පළමුව නවත්වා, පසුව "Reset sample data.bat"
+ආරම්භ නොවේ නම්:       "Start Madara POS demo.bat" මත right-click කර
+                      "Run as administrator" තෝරන්න.
+තිර පිළිබඳ මාර්ගෝපදේශය: README-English.html හෝ README-Sinhala.html විවෘත කරන්න.

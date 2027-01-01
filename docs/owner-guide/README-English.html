@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Madara Pharmacy POS - Owner's guide to the demo</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm; }
+  body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 11pt; line-height: 1.45; color: #1d2b36; max-width: 190mm; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 20pt; margin: 0 0 4px; color: #0b5d6b; }
+  h2 { font-size: 14pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #0b5d6b; color: #0b5d6b; page-break-after: avoid; }
+  h3 { font-size: 12pt; margin: 14px 0 4px; page-break-after: avoid; }
+  p { margin: 4px 0 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 4px 0 10px; font-size: 10pt; }
+  th, td { border: 1px solid #b9c6cf; padding: 4px 6px; vertical-align: top; text-align: left; }
+  th { background: #e6f0f3; }
+  tr { page-break-inside: avoid; }
+  td:first-child { width: 32%; }
+  b.k, .k { font-family: Consolas, "Courier New", monospace; background: #eef2f4; border: 1px solid #c6d1d8; border-radius: 3px; padding: 0 4px; font-weight: normal; white-space: nowrap; }
+  .own { color: #a12b2b; font-weight: bold; white-space: nowrap; }
+  .note { background: #fff7e0; border-left: 4px solid #e0a800; padding: 6px 10px; margin: 8px 0; }
+  .toc { columns: 2; column-gap: 24px; font-size: 10.5pt; }
+  .toc ol { margin: 2px 0; padding-left: 22px; }
+  .group { font-size: 9pt; color: #66757f; letter-spacing: 1px; margin: 16px 0 0; }
+  a { color: #0b5d6b; }
+  @media print { a { color: inherit; text-decoration: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+
+<h1>Madara Pharmacy POS - guide for the owner</h1>
+<p>This demo runs on one PC with <b>sample data only</b> (made-up medicines, customers and bills). Nothing you do in it
+touches the shop. Try anything: you can start again with fresh sample data at any time.</p>
+<p>Words in <b>bold</b> are exactly what the screen shows. Keys look like <b class="k">F5</b>.
+<span class="own">Owner only</span> marks things only the owner login can do.</p>
+
+<h2 id="contents">Contents</h2>
+<div class="toc">
+<ol>
+<li><a href="#start">Start, log in, stop</a></li>
+<li><a href="#roles">Who sees which tabs</a></li>
+<li><a href="#common">Things on every screen</a></li>
+</ol>
+<div class="group">OVERVIEW</div>
+<ol start="4"><li><a href="#dashboard">Dashboard</a></li></ol>
+<div class="group">SALES</div>
+<ol start="5">
+<li><a href="#sale">Sale</a></li>
+<li><a href="#cashier">Cashier menu</a></li>
+<li><a href="#dispense">Dispense</a></li>
+<li><a href="#return">Customer return</a></li>
+<li><a href="#bills">Bills / reprint</a></li>
+<li><a href="#claims">Claim bills</a></li>
+<li><a href="#labels">Labels</a></li>
+<li><a href="#customers">Customers</a></li>
+<li><a href="#paylater">Pay later accounts</a></li>
+</ol>
+<div class="group">STOCK</div>
+<ol start="14">
+<li><a href="#products">Products</a></li>
+<li><a href="#adjust">Stock adjustment</a></li>
+<li><a href="#count">Stock count</a></li>
+<li><a href="#grn">Purchase / GRN</a></li>
+<li><a href="#po">Purchase orders</a></li>
+<li><a href="#reorder">Reorder</a></li>
+<li><a href="#price">Price update</a></li>
+<li><a href="#suppliers">Suppliers / dues</a></li>
+<li><a href="#expiry">Expiry notices</a></li>
+</ol>
+<div class="group">RECORDS, MONEY, STAFF</div>
+<ol start="23">
+<li><a href="#rx">Prescriptions</a></li>
+<li><a href="#cheques">Cheques and banking</a></li>
+<li><a href="#attendance">Attendance</a></li>
+<li><a href="#targets">Targets</a></li>
+</ol>
+<div class="group">ADMIN</div>
+<ol start="27">
+<li><a href="#reports">Reports</a></li>
+<li><a href="#medsales">Medicine sales</a></li>
+<li><a href="#users">Users</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#messages">Messages</a></li>
+</ol>
+<ol start="32">
+<li><a href="#try">Try this</a></li>
+<li><a href="#tell">Tell us</a></li>
+</ol>
+</div>
+
+<h2 id="start">1. Start, log in, stop</h2>
+<table>
+<tr><th>To do this</th><th>Do this</th></tr>
+<tr><td>Start the demo</td><td>Double-click <b>Start Madara POS demo.bat</b>. The very first start makes the sample data and can take a few minutes: do not close the black window. Then the login screen opens.</td></tr>
+<tr><td>Log in</td><td>Leave <b>Service URL</b> and <b>Station</b> as they are. Type the <b>Username</b> and <b>PIN</b> from the table below and press <b>Log in</b>.</td></tr>
+<tr><td>Change person</td><td>Press <b>Log out</b> (top right), then log in with another username.</td></tr>
+<tr><td>Stop the demo</td><td>Close the program window, then double-click <b>Stop Madara POS demo.bat</b>.</td></tr>
+<tr><td>Start again with fresh sample data</td><td>Stop the demo first, then double-click <b>Reset sample data.bat</b>. The old data is kept in a folder, not deleted.</td></tr>
+<tr><td>It will not start</td><td>Right-click <b>Start Madara POS demo.bat</b> and choose <b>Run as administrator</b>. The PC needs Microsoft .NET Framework 4.8.</td></tr>
+</table>
+
+<h3>Sample logins</h3>
+<table>
+<tr><th>Username</th><th>PIN</th><th>Who</th></tr>
+<tr><td>owner</td><td>1111</td><td>The owner: sees every tab</td></tr>
+<tr><td>assistant</td><td>2222</td><td>Counter assistant who makes the sale slip</td></tr>
+<tr><td>cashier</td><td>3333</td><td>Takes the payment</td></tr>
+<tr><td>pharmacist</td><td>4444</td><td>Checks and hands over medicines</td></tr>
+<tr><td>preparer</td><td>5555</td><td>Handles stock. In the demo this person is also ticked as "chosen staff" for stock</td></tr>
+</table>
+<div class="note">These PINs are for the demo only and everyone knows them. In the shop each person gets their own PIN.</div>
+
+<h2 id="roles">2. Who sees which tabs</h2>
+<p>The menu on the left shows only what the person's job allows. Someone with two jobs sees the tabs of both.</p>
+<table>
+<tr><th>Login</th><th>Tabs in the menu</th></tr>
+<tr><td>owner</td><td>All 28 tabs in this guide.</td></tr>
+<tr><td>assistant</td><td>Sale, Customer return, Labels, Customers, Attendance.</td></tr>
+<tr><td>cashier</td><td>Sale, Cashier menu, Customer return, Bills / reprint, Claim bills, Customers, Pay later accounts, Attendance.</td></tr>
+<tr><td>pharmacist</td><td>Dispense, Bills / reprint, Claim bills, Labels, Customers, Pay later accounts, Products, Stock count, Expiry notices, Prescriptions, Attendance.</td></tr>
+<tr><td>preparer (demo, with stock rights)</td><td>Sale, Labels, Products, Stock adjustment, Stock count, Purchase / GRN, Purchase orders, Reorder, Price update, Suppliers / dues, Expiry notices, Cheques and banking (can only mark a cheque <b>Not paid</b>), Attendance.</td></tr>
+</table>
+<p>Only the owner sees Dashboard, Targets, Reports, Medicine sales, Users, Settings and Messages. The owner decides who
+else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Price update) by ticking
+<b>Chosen staff</b> in <a href="#users">Users</a>.</p>
+
+<h2 id="common">3. Things on every screen</h2>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td>Menu button (three lines, top left)</td><td>Folds the side menu small, or opens it again.</td></tr>
+<tr><td>Full screen button (top right)</td><td>Fills the whole screen; press again to go back.</td></tr>
+<tr><td><b>Log out</b></td><td>Signs out, back to the login screen.</td></tr>
+<tr><td>Key in a small box on a button, e.g. <b>Save slip</b> <b class="k">F5</b></td><td>Pressing that key does the same as clicking the button.</td></tr>
+<tr><td><b class="k">Enter</b> / <b class="k">Esc</b> in a pop-up</td><td>OK / Cancel.</td></tr>
+<tr><td>Status bar (bottom)</td><td>Last message, shop name, who is logged in, shift (open since when, how many orders), <b>Connected</b> or <b>Reconnecting...</b>, date and time, version.</td></tr>
+<tr><td>Double-click a row in a list</td><td>On most lists, opens the details of that row.</td></tr>
+</table>
+<p>Pop-ups that show details have <b>Close</b> <b class="k">Esc</b>, <b>Copy</b> (copies the text) and sometimes a print button.</p>
+
+<div class="group">OVERVIEW</div>
+<h2 id="dashboard">4. Dashboard <span class="own">Owner only</span></h2>
+<p>The day at a glance: today's sales and bills, low and expired stock, last 7 days, top sellers, non-moving items and the sales target.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td><b>Take payment</b></td><td>Opens the Cashier menu.</td></tr>
+<tr><td><b>Receive goods</b></td><td>Opens Purchase / GRN.</td></tr>
+<tr><td><b>Find an item</b></td><td>Opens Products.</td></tr>
+<tr><td><b>Day report</b></td><td>Opens Reports.</td></tr>
+<tr><td><b>Refresh</b></td><td>Loads the figures again.</td></tr>
+<tr><td>Tiles: <b>Sales today, Rs</b> / <b>Bills today</b> / <b>Low stock items</b> / <b>Expired items on shelf</b></td><td>Click a tile to open the screen behind it (Reports, Bills, Products filtered to low stock or expired).</td></tr>
+<tr><td><b>Show the full list</b> (Non-moving items)</td><td>Opens every item in stock that has not sold for 90 days (the number of days is in Settings &gt; Stock).</td></tr>
+</table>
+
+<div class="group">SALES</div>
+<h2 id="sale">5. Sale</h2>
+<p>The counter makes the sale slip here. The customer takes the printed slip to the cashier to pay. An unpaid slip holds the stock for 30 minutes (Settings &gt; Sales rules).</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td>Search box <b class="k">F3</b></td><td>Scan a barcode or type a code or name.</td></tr>
+<tr><td><b>Add</b> <b class="k">F2</b></td><td>Puts the chosen medicine and quantity on the slip.</td></tr>
+<tr><td>- / + on a line, or <b class="k">-</b> <b class="k">+</b></td><td>One fewer / one more of that line.</td></tr>
+<tr><td><b>Remove</b> <b class="k">Del</b></td><td>Takes the selected line off.</td></tr>
+<tr><td><b>Save slip</b> <b class="k">F5</b></td><td>Saves and prints the slip for the cashier.</td></tr>
+<tr><td><b>New sale</b> <b class="k">Esc</b></td><td>Clears the screen to start again.</td></tr>
+<tr><td><b>Return</b> <b class="k">F9</b></td><td>Opens Customer return.</td></tr>
+<tr><td><b>Batch</b> <b class="k">F8</b></td><td>Choose a different batch for the selected line. Expired batches cannot be sold.</td></tr>
+<tr><td><b>Alternatives</b> <b class="k">F4</b></td><td>Shows other brands with the same generic.</td></tr>
+<tr><td><b>Hold</b> <b class="k">F6</b></td><td>Puts the sale aside under a name or number.</td></tr>
+<tr><td><b>Held sales</b> <b class="k">F7</b></td><td>Lists held sales to carry on with or discard.</td></tr>
+<tr><td><b>Quotation</b></td><td>Prints a price quotation. No stock is kept for it.</td></tr>
+<tr><td><b>Quote list</b></td><td>Earlier quotations: <b>Reprint</b> or <b>Convert to slip</b>.</td></tr>
+<tr><td><b>Wholesale</b> (owner and chosen staff)</td><td>Switches to wholesale prices; asks the buyer (business or clinic).</td></tr>
+<tr><td>Customer box <b class="k">Ctrl+U</b></td><td>Type a phone number or name to put a customer on the sale.</td></tr>
+<tr><td>Favourite buttons <b class="k">Alt+1</b>...<b class="k">Alt+9</b>, <b class="k">F10</b>-<b class="k">F12</b></td><td>One press adds a fast-moving item. The owner picks them in Settings &gt; Favourite items.</td></tr>
+</table>
+<p>The coloured bar under the lines shows the nearest expiry, e.g. "Expires ... - 5 days". Red means under 7 days.</p>
+
+<h2 id="cashier">6. Cashier menu</h2>
+<p>The cashier takes payment for a slip and prints the receipt. A shift must be open first.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Opening</b></td><td>Opens the shift: type the cash in the drawer.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Paid in / out</b></td><td>Cash put in or taken out during the day, with a reason.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Summary</b></td><td>Bills, net sales, cash, card by company and refunds so far.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Count cash</b></td><td>Type how many of each note and coin.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Closes the shift and prints the close slip. Closing the last shift starts a backup.</td></tr>
+<tr><td><b>Bill no</b> <b class="k">F2</b> and <b>Load slip</b></td><td>Type or scan the slip number and load it. Or pick it from the waiting list.</td></tr>
+<tr><td><b>Refresh</b> <b class="k">F3</b></td><td>Reloads the list of slips waiting to pay.</td></tr>
+<tr><td><b>Cash</b> <b class="k">F4</b>, <b>Card</b> <b class="k">F6</b>, <b>Pay later</b> <b class="k">F7</b>, <b>Cheque</b>, <b>LankaQR</b>, <b>Transfer</b>, <b>Wallet</b>, <b>Voucher</b></td><td>How the customer pays. For card, pick the card company.</td></tr>
+<tr><td>Keypad, <b>Exact</b>, <b>+ Rs 500</b> / <b>1000</b> / <b>2000</b> / <b>5000</b></td><td>Fill in the cash received. The screen shows the change.</td></tr>
+<tr><td><b>Discount</b> and <b>Reason</b></td><td>Percent or rupees. Above the allowed limit the owner types a PIN.</td></tr>
+<tr><td><b>Save bill</b> <b class="k">F5</b></td><td>Saves the bill and prints the receipt with order and invoice numbers.</td></tr>
+<tr><td><b>Clear</b> <b class="k">Esc</b></td><td>Clears the screen without saving.</td></tr>
+<tr><td><b>Send to terminal</b> <b class="k">F8</b></td><td>Only when a card machine is connected. Not used in the demo.</td></tr>
+<tr><td><b>Return</b> / <b>Reprint</b></td><td>Open Customer return / Bills / reprint.</td></tr>
+<tr><td><b>Bill inquiry</b></td><td>Look at a bill by invoice number, or order number and day. Nothing can be changed.</td></tr>
+<tr><td><b>Cancel bill</b> <span class="own">Owner only</span></td><td>For a bill under 24 hours old. Type the reason and say if the items go back to stock. The customer gets a credit note.</td></tr>
+</table>
+
+<h2 id="dispense">7. Dispense</h2>
+<p>The pharmacist checks each medicine, batch and expiry on a paid bill before handing it over.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Load</b> <b class="k">Enter</b></td><td>Loads the paid bill (scan or type its number).</td></tr>
+<tr><td><b>Label</b></td><td>Opens the dosage label for the selected line.</td></tr>
+<tr><td><b>Dispense</b> <b class="k">F5</b></td><td>Marks the bill as handed over, after a confirm.</td></tr>
+</table>
+
+<h2 id="return">8. Customer return</h2>
+<p>Take back medicine, with or without the bill, and give a credit note. Cash back is paid against the credit note.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Invoice no</b> and <b>Load</b></td><td>Loads the original bill.</td></tr>
+<tr><td><b>Return selected line</b></td><td>Asks the quantity and whether it goes back into stock.</td></tr>
+<tr><td><b>No bill? Code / barcode</b> and <b>Add</b></td><td>Return without a bill: quantity and refund price.</td></tr>
+<tr><td><b>Issue credit note</b></td><td>Saves the return (with a reason) and prints the credit note.</td></tr>
+<tr><td><b>Clear</b></td><td>Starts again.</td></tr>
+<tr><td><b>Credit note no</b> and <b>Find</b></td><td>Shows the credit note: amount, already refunded, balance.</td></tr>
+<tr><td><b>Refund cash</b></td><td>Gives cash back (cashier or owner, shift open). Part of the balance is allowed, more is not.</td></tr>
+<tr><td><b>Apply to account</b> <b class="k">F8</b></td><td>For a pay later bill: takes it off what the customer owes. No cash.</td></tr>
+</table>
+<p>Cash is not refunded for a bill paid by card or pay later, or for a return without a bill.</p>
+
+<h2 id="bills">9. Bills / reprint</h2>
+<p>Find any bill, see its details and print a copy.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td><b>All</b> / <b>To dispense</b> / <b>Dispensed</b> / <b>Cancelled</b></td><td>Filters the list.</td></tr>
+<tr><td><b>Show</b></td><td>Loads the list for the chosen filters.</td></tr>
+<tr><td><b>Details</b></td><td>Opens the bill. The pop-up has <b>Print copy</b> (cashier and owner).</td></tr>
+<tr><td><b>Reprint</b></td><td>Prints the receipt again, marked COPY. Every reprint is recorded in Reports &gt; Exceptions.</td></tr>
+<tr><td><b>Cancel bill</b> <span class="own">Owner only</span></td><td>Same as in the Cashier menu (under 24 hours, reason, credit note).</td></tr>
+</table>
+
+<h2 id="claims">10. Claim bills</h2>
+<p>An insurance claim copy of a bill, on A4, with the patient's name, age and doctor.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Find bill</b> <b class="k">Enter</b></td><td>Loads the bill from its invoice number.</td></tr>
+<tr><td><b>Make claim and print</b> <b class="k">F5</b></td><td>Needs patient name, age and doctor. Prints the claim. One claim per bill.</td></tr>
+<tr><td><b>Search</b> <b class="k">F3</b> (Saved claims)</td><td>Finds earlier claims.</td></tr>
+<tr><td><b>Reprint</b> <b class="k">Enter</b></td><td>Prints the chosen claim again, marked COPY.</td></tr>
+<tr><td><b>Delete</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Erases a claim and its patient details, after a reason and a confirm. The sale is not changed.</td></tr>
+</table>
+
+<h2 id="labels">11. Labels</h2>
+<p>Print a dosage label for the bottle or pack.</p>
+<table>
+<tr><th>Button or field</th><th>What it does</th></tr>
+<tr><td><b>Search medicine</b></td><td>Find the medicine, or type its name in the form.</td></tr>
+<tr><td><b>Syrup / liquid</b> / <b>Eye / ear drops</b></td><td>Fills in the usual wording for that kind.</td></tr>
+<tr><td><b>Dose amount</b>, <b>Unit</b>, <b>How often</b>, <b>Meals</b>, <b>For how many days</b>, <b>Eye / ear side</b></td><td>The dose details. The lists come from Settings &gt; Labels.</td></tr>
+<tr><td><b>Add a phrase</b>, <b>Extra instructions</b></td><td>Extra lines on the label.</td></tr>
+<tr><td><b>Patient name (optional, not saved)</b></td><td>Printed only; never stored.</td></tr>
+<tr><td><b>Copies</b> and <b>Print label</b></td><td>Check the preview, then print.</td></tr>
+</table>
+
+<h2 id="customers">12. Customers</h2>
+<p>Regular customers, what they agreed to (history, reminders, offers), and their past bills.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>Search by phone number or name.</td></tr>
+<tr><td><b>New</b> <b class="k">F2</b></td><td>Adds a customer. Tick only what they agree to.</td></tr>
+<tr><td><b>Edit</b> <b class="k">F4</b></td><td>Changes their details or consent.</td></tr>
+<tr><td><b>History</b> <b class="k">F5</b></td><td>Their recent bills.</td></tr>
+<tr><td><b>Older bills</b> <b class="k">F7</b></td><td>Loads older bills in the history.</td></tr>
+<tr><td><b>Owner settings</b> <b class="k">F6</b> <span class="own">Owner only</span></td><td>Allow pay later, set the limit and the tier (e.g. Preferred).</td></tr>
+<tr><td><b>Remove data</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Erases the customer's personal details once nothing is owed.</td></tr>
+</table>
+
+<h2 id="paylater">13. Pay later accounts</h2>
+<p>Customers who pay later: what each owes, the statement, and payments received.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Show</b> <b class="k">Enter</b></td><td>Shows the chosen account's statement.</td></tr>
+<tr><td><b>Take payment</b> <b class="k">F5</b></td><td>Records a payment. Cash goes into the open shift.</td></tr>
+<tr><td><b>Print</b> <b class="k">F6</b></td><td>Prints the statement.</td></tr>
+<tr><td><b>Export</b> <b class="k">F7</b></td><td>Saves the statement as Excel, PDF or CSV.</td></tr>
+<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>Undoes a payment entered by mistake, with a reason. It stays on the statement marked reversed.</td></tr>
+</table>
+
+<div class="group">STOCK</div>
+<h2 id="products">14. Products</h2>
+<p>The list of all medicines and items, with stock, batches and prices.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td>Search box</td><td>Find by name, code or barcode.</td></tr>
+<tr><td><b>All</b> / <b>Low stock</b> / <b>Out of stock</b> / <b>Expiring</b> / <b>Expired</b></td><td>Filters the list.</td></tr>
+<tr><td><b>Inactive</b> (owner and chosen staff)</td><td>Shows items that are switched off.</td></tr>
+<tr><td><b>Previous</b> / <b>Next</b></td><td>Pages through a long list.</td></tr>
+<tr><td><b>New item</b> / <b>Edit</b></td><td>Opens the item form: <b>Add barcode</b>, <b>Remove</b> (barcode), <b>Save</b> <b class="k">Enter</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>Batches</b> <b class="k">Enter</b></td><td>Each batch with expiry and units: <b>Sellable</b>, <b>Damaged</b>, <b>Free</b>.</td></tr>
+<tr><td><b>Print label</b></td><td>Opens the dosage label for this item.</td></tr>
+</table>
+
+<h2 id="adjust">15. Stock adjustment</h2>
+<p>Correct the stock of one batch: damaged, expired, recalled or a wrong count. Also free replacements from a rep.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>Finds the item and its batches.</td></tr>
+<tr><td><b>Correct count</b></td><td>Type the real count. Reason: <b>Counted</b>, <b>Damaged</b>, <b>Expired</b>, <b>Recalled</b> or <b>Other</b>.</td></tr>
+<tr><td><b>Move to damaged</b></td><td>Sets units aside as damaged; they can no longer be sold.</td></tr>
+<tr><td><b>Write off damaged</b></td><td>Takes damaged units out of the shop.</td></tr>
+<tr><td><b>Save adjustment</b> <b class="k">Enter</b></td><td>Saves the change. It shows in Reports &gt; Exceptions.</td></tr>
+<tr><td><b>Free replacement...</b> <b class="k">F6</b></td><td>Units a rep gives free for expired stock: supplier, batch, expiry, units. They go in at no cost.</td></tr>
+</table>
+
+<h2 id="count">16. Stock count</h2>
+<p>Count the shelves, then see and post the differences.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>New count</b> <b class="k">Ctrl+N</b></td><td>Name it and choose everything, one rack or one supplier.</td></tr>
+<tr><td><b>Find</b> <b class="k">Enter</b></td><td>Scan or type a code, then choose the batch.</td></tr>
+<tr><td><b>Save count</b> <b class="k">Enter</b></td><td>Saves the counted quantity and moves to the next batch.</td></tr>
+<tr><td><b>Not in the system</b> <b class="k">F7</b></td><td>Notes something on the shelf that is not listed. Only a note.</td></tr>
+<tr><td><b>Review differences</b> <b class="k">F6</b></td><td>Counted against the system (owner and chosen staff).</td></tr>
+<tr><td><b>Post differences</b> <b class="k">F9</b></td><td>Changes the stock to the counted figures. Batches not counted stay as they are.</td></tr>
+<tr><td><b>Cancel count</b></td><td>Drops the count without changing stock.</td></tr>
+</table>
+
+<h2 id="grn">17. Purchase / GRN</h2>
+<p>Enter a supplier invoice when goods arrive. Saving adds the stock.</p>
+<table>
+<tr><th>Button or field</th><th>What it does</th></tr>
+<tr><td><b>Supplier</b>, <b>Invoice no</b>, <b>Invoice date</b></td><td>From the invoice. <b>New supplier</b> adds one.</td></tr>
+<tr><td><b>Invoice gross</b>, <b>Discount</b>, <b>VAT</b>, <b>Invoice net</b></td><td>Totals printed on the invoice, to check the lines against.</td></tr>
+<tr><td><b>Cash bill</b></td><td>Only records that the supplier marked it cash. It pays nothing.</td></tr>
+<tr><td><b>Item / supplier's code / barcode</b> and <b>Enter line</b> <b class="k">F2</b></td><td>Opens the line pop-up for that item. <b>New item</b> if it is not known.</td></tr>
+<tr><td>Line pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, expiry, quantity, <b>Bonus units</b> (free goods), price, discount %, printed retail per pack or per unit.</td></tr>
+<tr><td><b>Remove line</b></td><td>Takes the selected line off.</td></tr>
+<tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>Stops linking this invoice to a purchase order.</td></tr>
+<tr><td><b>Paid now</b></td><td>Tick if paying now: cash or cheque (cheque no). Leave unticked for credit.</td></tr>
+<tr><td><b>Save and add to stock</b></td><td>Saves the GRN. A pop-up shows the GRN number: <b>Print GRN number</b>, <b>Close</b>.</td></tr>
+</table>
+<p>The screen warns if the supplier's dues would go over the credit limit (you may still save).</p>
+
+<h2 id="po">18. Purchase orders</h2>
+<p>Orders to suppliers, printed or saved as PDF, then received against the GRN.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Open</b> / <b>All</b></td><td>Filters the list.</td></tr>
+<tr><td><b>New order</b> <b class="k">F2</b></td><td>Supplier, then items and units. In the pop-up: <b>Add</b> <b class="k">Enter</b>, <b>Remove</b> <b class="k">Del</b>, <b>Save</b> <b class="k">F5</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>Edit</b> <b class="k">F4</b></td><td>Changes a draft order.</td></tr>
+<tr><td><b>Print</b> <b class="k">F9</b> / <b>Save PDF</b> <b class="k">F10</b></td><td>Prints or saves the order. Prices shown are estimates.</td></tr>
+<tr><td><b>Mark sent</b> <b class="k">F5</b></td><td>Marks the order as sent to the supplier.</td></tr>
+<tr><td><b>Receive</b> <b class="k">F6</b></td><td>Opens Purchase / GRN with this order's items still to come.</td></tr>
+<tr><td><b>Close order</b> <b class="k">F8</b></td><td>Closes it when the rest will not come.</td></tr>
+<tr><td><b>Cancel order</b> <b class="k">Del</b></td><td>Cancels the order.</td></tr>
+</table>
+
+<h2 id="reorder">19. Reorder</h2>
+<p>What is running short, from the last 30 days' sales and the minimum levels.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Refresh</b> <b class="k">F5</b></td><td>Works out the list again.</td></tr>
+<tr><td><b>Add to PO</b> <b class="k">F2</b></td><td>Puts the chosen rows on that supplier's draft purchase order.</td></tr>
+</table>
+
+<h2 id="price">20. Price update</h2>
+<p>Change many selling prices at once, and compare what suppliers charge.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Bulk update</b> tab</td><td>Choose items by supplier, manufacturer, category, name, or all, and a percentage (e.g. +5, -2.5 or margin over cost).</td></tr>
+<tr><td><b>Preview</b> <b class="k">F5</b></td><td>Shows old and new prices. Red = below cost, orange = not the printed retail.</td></tr>
+<tr><td><b>Apply</b> <b class="k">F9</b></td><td>Saves the new prices. Saved bills and slips keep their old prices.</td></tr>
+<tr><td><b>Price comparison</b> tab and <b>Show</b> <b class="k">Enter</b></td><td>What each supplier last charged; the cheapest is marked.</td></tr>
+</table>
+
+<h2 id="suppliers">21. Suppliers / dues</h2>
+<p>Suppliers, what you owe them, payments, and stock returned to them.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td><b>Suppliers</b> / <b>Statement</b> / <b>Open invoices</b> / <b>Return stock</b></td><td>The four tabs of this screen.</td></tr>
+<tr><td><b>New supplier</b> / <b>Edit supplier</b></td><td>Name, contact, terms and credit limit. Suppliers over the limit are shaded.</td></tr>
+<tr><td><b>Record payment</b></td><td>Records a payment (cash or cheque) against what is owed.</td></tr>
+<tr><td><b>Export statement</b></td><td>Saves the supplier statement as a file.</td></tr>
+<tr><td><b>Reverse payment</b> <span class="own">Owner only</span></td><td>Undoes a payment, with a reason. The money is owed again.</td></tr>
+<tr><td><b>Remove supplier</b> <span class="own">Owner only</span></td><td>Takes the supplier off the lists, after a confirm. Past invoices and payments are kept; adding the same name again brings it back.</td></tr>
+<tr><td>Return stock: <b>Set quantity</b>, <b>Issue return</b>, <b>Print return note</b></td><td>Choose batches and units to send back (including damaged units), save the return and print the note.</td></tr>
+</table>
+
+<h2 id="expiry">22. Expiry notices</h2>
+<p>Stock that is near its expiry date or already expired.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>All</b>, <b>Expired</b> and the day bands (e.g. <b>0-30 days</b>)</td><td>Shows stock in that band. The bands are set in Settings &gt; Stock.</td></tr>
+<tr><td><b>Expiring within (days)</b> and <b>Show</b> <b class="k">Enter</b></td><td>Any number of days you choose.</td></tr>
+</table>
+
+<div class="group">RECORDS</div>
+<h2 id="rx">23. Prescriptions</h2>
+<p>A register of prescriptions: patient, age, doctor, SLMC number, notes. Patient details are stored encrypted.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td><b>New prescription</b></td><td>Adds one.</td></tr>
+<tr><td><b>Search</b> / <b>Open</b></td><td>Find and open a record.</td></tr>
+<tr><td><b>Delete</b> <span class="own">Owner only</span></td><td>Erases the patient, doctor and medicines of that record, with a reason. Sales are not changed.</td></tr>
+</table>
+
+<div class="group">MONEY</div>
+<h2 id="cheques">24. Cheques and banking</h2>
+<p>Cheques given and received, bank accounts and deposits.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Cheques</b> / <b>Bank accounts</b> / <b>Deposits</b></td><td>The three tabs (only the owner sees the last two).</td></tr>
+<tr><td><b>Type</b>, <b>Status</b>, <b>Only due in the next ... days</b></td><td>Filters, e.g. cheques due in the next 7 days.</td></tr>
+<tr><td><b>Received cheque</b> <b class="k">F2</b></td><td>Enter a cheque you received.</td></tr>
+<tr><td><b>Deposit to bank</b> <b class="k">F4</b></td><td>Banks the chosen received cheques (Ctrl+click for several).</td></tr>
+<tr><td><b>Deposited</b> <b class="k">F6</b> / <b>Cleared</b> <b class="k">F7</b></td><td>Changes the cheque's status.</td></tr>
+<tr><td><b>Not paid</b> <b class="k">F8</b></td><td>The bank returned it. Asks a reason; cannot be undone. The amount is owed again. (A preparer can do only this.)</td></tr>
+<tr><td><b>Cancel cheque</b> <b class="k">F9</b></td><td>Cancels a cheque.</td></tr>
+<tr><td><b>Reverse entry</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Undoes a cheque entered by mistake, with a reason. Use this, not Cancel, for a cheque given to a supplier by mistake.</td></tr>
+<tr><td><b>New account</b> <b class="k">F2</b> / <b>Remove account</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Adds a bank account, or removes one (its deposits are kept).</td></tr>
+<tr><td><b>Cash deposit</b> <b class="k">F2</b> / <b>Reverse deposit</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Records a cash deposit to the bank, or undoes one.</td></tr>
+</table>
+
+<div class="group">STAFF</div>
+<h2 id="attendance">25. Attendance</h2>
+<p>The first log in of the day at a counter clocks the person in. Everyone sees their own hours; the owner sees everyone's.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Records</b> / <b>Hours per day</b> / <b>Hours per month</b></td><td>The three views.</td></tr>
+<tr><td><b>Show</b> <b class="k">F3</b></td><td>Loads the list.</td></tr>
+<tr><td><b>Clock out</b> <b class="k">F5</b></td><td>Before going home.</td></tr>
+<tr><td><b>Correct record</b> <b class="k">Enter</b> <span class="own">Owner only</span></td><td>Fix the times of a record (e.g. an orange one still open after midnight), with a reason.</td></tr>
+<tr><td><b>Remove record</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Removes a wrong record, with a reason.</td></tr>
+</table>
+
+<h2 id="targets">26. Targets <span class="own">Owner only</span></h2>
+<p>Each person's sales for the month (less returns), their target and commission. Commission is only a report.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>Month (yyyy-MM)</b> and <b>Show</b> <b class="k">F5</b></td><td>Loads that month.</td></tr>
+<tr><td><b>Shop target</b> <b class="k">F2</b></td><td>The whole shop's target for the month.</td></tr>
+<tr><td><b>Staff target</b> <b class="k">Enter</b></td><td>The chosen person's target.</td></tr>
+<tr><td><b>Commission rate</b> <b class="k">F4</b></td><td>The commission percentage.</td></tr>
+</table>
+
+<div class="group">ADMIN (owner only)</div>
+<h2 id="reports">27. Reports <span class="own">Owner only</span></h2>
+<p>Sales, profit, stock, purchases and things to check, for any dates.</p>
+<table>
+<tr><th>Button or tab</th><th>What it does</th></tr>
+<tr><td>Dates, grouping (<b>Day</b> / <b>Week</b> / <b>Month</b>), staff, payment method</td><td>Choose what to look at, then <b>Refresh</b> or <b>Show</b> <b class="k">Enter</b>.</td></tr>
+<tr><td><b>Sales over time</b></td><td>Net sales, bills, average bill, discounts, returns, gross profit, margin.</td></tr>
+<tr><td><b>By payment</b> / <b>By staff</b> / <b>Top items</b></td><td>Split by payment method (card by company), by person, best sellers.</td></tr>
+<tr><td><b>Profit</b> / <b>P &amp; L</b></td><td>Profit, and profit and loss: sales, returns, cost, expenses and petty cash, net profit.</td></tr>
+<tr><td><b>Exceptions</b></td><td>What to check: cancelled bills, owner overrides, below cost, off printed retail, price changes, stock adjustments, returns without bill, cash refunds, voided sales, reprints, refused actions, lock-outs, cash differences.</td></tr>
+<tr><td><b>Stock</b> / <b>Purchases</b></td><td>Stock value; goods received by invoice date with the VAT total.</td></tr>
+<tr><td><b>Daily summary</b></td><td>The day's figures. Also <b>Back up now</b> and <b>Cancel bill</b> <b class="k">Enter</b>.</td></tr>
+<tr><td><b>Export</b></td><td>Saves the view as Excel, PDF or CSV.</td></tr>
+</table>
+
+<h2 id="medsales">28. Medicine sales <span class="own">Owner only</span></h2>
+<p>Units and value sold per medicine, by day, week or month.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td>Filters and <b>Refresh</b></td><td>Loads the list for the chosen dates and filters.</td></tr>
+<tr><td><b>Export</b></td><td>Saves the list as a file.</td></tr>
+<tr><td><b>Export by day</b> (or week / month)</td><td>Saves the units per period.</td></tr>
+</table>
+
+<h2 id="users">29. Users <span class="own">Owner only</span></h2>
+<p>Staff logins, their jobs (roles) and PINs.</p>
+<table>
+<tr><th>Button</th><th>What it does</th></tr>
+<tr><td><b>New user</b></td><td><b>Username</b>, <b>Full name</b>, <b>PIN (4-6 digits)</b>, the roles (tick one or more), and <b>Chosen staff: products, goods received, stock, cost, wholesale</b>.</td></tr>
+<tr><td><b>Edit / reset PIN</b> <b class="k">Enter</b></td><td>Change name, roles, <b>Active</b>, or give a new PIN (blank keeps the old one). The person logs in again after a change.</td></tr>
+</table>
+
+<h2 id="settings">30. Settings <span class="own">Owner only</span></h2>
+<p>The shop's rules. Choose a section on the left, change the values, then press <b>Save</b>.</p>
+<table>
+<tr><th>Section</th><th>What is in it</th></tr>
+<tr><td><b>Sales rules</b></td><td>Minutes an unpaid slip holds stock; days a quotation is valid; discount allowed without owner approval (%); whether assistants may make credit notes; card companies; owner's mobile for the closing message.</td></tr>
+<tr><td><b>Stock</b></td><td>Days of warning before expiry; expiry bands (e.g. 30,60,90); reorder days; days before an item is non-moving.</td></tr>
+<tr><td><b>Receipt</b></td><td>Shop name, address, telephone, email, receipt heading and last line.</td></tr>
+<tr><td><b>Labels</b></td><td>The pick lists for dosage labels: how often, eye / ear sides, meal times, quick phrases, syrup and drops templates.</td></tr>
+<tr><td><b>Backup</b></td><td>Google Drive folder, second PC or disk folder, days of daily backups kept, hours for hourly backups. Shows <b>Last backup</b>.</td></tr>
+<tr><td><b>Phone</b></td><td>Turns on the phone pages for counting stock on the shop Wi-Fi. Off at first.</td></tr>
+<tr><td><b>Customers</b></td><td>Loyalty points (rupees per point, value of a point; 0 = off); customer name on the receipt.</td></tr>
+<tr><td><b>SMS (Bloomwire)</b></td><td><b>Send messages by SMS</b> (tick), <b>Sender ID</b>, <b>Sender ID for offers</b> (blank = no offers), <b>API token</b>. <b>Test connection</b> checks the account; <b>Send test SMS</b> sends one to the mobile you type. If older messages are waiting: <b>Send them</b> or <b>Don't send</b>. Each SMS is charged.</td></tr>
+<tr><td><b>Other</b></td><td>Saved settings that do not belong to any of the sections above. It is usually empty.</td></tr>
+<tr><td><b>Printer</b></td><td>Receipt printer for this counter, <b>Print test page</b>; label printer, label size (or width and height in mm), <b>Print test label</b>. Saved for this PC only.</td></tr>
+<tr><td><b>Favourite items</b></td><td>The quick buttons on the Sale screen: <b>Search</b> <b class="k">Enter</b>, <b>Add</b>, <b>Move up</b>, <b>Remove</b>.</td></tr>
+</table>
+<div class="note">In the demo no SMS account is set, so nothing is really sent. Do not type a real API token into the demo.</div>
+
+<h2 id="messages">31. Messages <span class="own">Owner only</span></h2>
+<p>SMS waiting to go or already sent: refill reminders, offers, and the owner's closing summary.</p>
+<table>
+<tr><th>Button or key</th><th>What it does</th></tr>
+<tr><td><b>New message</b> <b class="k">F2</b></td><td>Send by (sms / whatsapp), kind (message, promotion, refill), phone number, text. Promotions and refill reminders only go to customers who agreed.</td></tr>
+<tr><td><b>Cancel message</b> <b class="k">F8</b></td><td>Stops a message that has not gone yet.</td></tr>
+<tr><td><b>Try again</b> <b class="k">F4</b></td><td>Sends a failed message again.</td></tr>
+<tr><td><b>Refresh</b> <b class="k">F5</b></td><td>Reloads the list.</td></tr>
+<tr><td>Closing summary: <b>Date</b>, <b>Show</b> <b class="k">F3</b>, <b>Print</b> <b class="k">F9</b>, <b>Send to owner</b> <b class="k">F6</b></td><td>The day's summary for any date; print it or send it to the owner's mobile.</td></tr>
+</table>
+<p>The line at the top says <b>Provider not set</b> when no SMS account is set (as in the demo): messages then only wait in the list.</p>
+
+<h2 id="try">32. Try this</h2>
+<table>
+<tr><th>#</th><th>Try</th></tr>
+<tr><td>1</td><td><b>A sale, step 1.</b> Log in as <b>assistant</b> (2222). <b>Sale</b>: type a medicine name, <b>Add</b> <b class="k">F2</b>, <b>Save slip</b> <b class="k">F5</b>. Note the slip number. <b>Log out</b>.</td></tr>
+<tr><td>2</td><td><b>A sale, step 2.</b> Log in as <b>cashier</b> (3333). <b>Cashier menu</b> &gt; <b>Shift actions</b> &gt; <b>Opening</b>, type the drawer cash. Load the slip, choose <b>Cash</b>, <b>Exact</b>, <b>Save bill</b> <b class="k">F5</b>.</td></tr>
+<tr><td>3</td><td><b>Hand over.</b> Log in as <b>pharmacist</b> (4444). <b>Dispense</b>: load that bill, <b>Dispense</b> <b class="k">F5</b>.</td></tr>
+<tr><td>4</td><td><b>A return.</b> As cashier: <b>Customer return</b>, type the invoice number, <b>Load</b>, <b>Return selected line</b>, <b>Issue credit note</b>. Then <b>Find</b> the credit note and <b>Refund cash</b>.</td></tr>
+<tr><td>5</td><td><b>A discount over the limit.</b> At the cashier give a big discount with a reason: the owner's PIN is asked.</td></tr>
+<tr><td>6</td><td><b>Receive goods.</b> As owner: <b>Purchase / GRN</b>, choose a supplier, invoice number and date, add a line with batch and expiry, <b>Save and add to stock</b>. Check the stock in <b>Products</b> &gt; <b>Batches</b>.</td></tr>
+<tr><td>7</td><td><b>Expiry.</b> Open <b>Expiry notices</b> and click each band. On the <b>Dashboard</b>, click <b>Expired items on shelf</b>.</td></tr>
+<tr><td>8</td><td><b>Reports.</b> <b>Reports</b>: look at <b>Sales over time</b>, <b>P &amp; L</b> and <b>Exceptions</b> for last month. <b>Export</b> one to Excel.</td></tr>
+<tr><td>9</td><td><b>Cheques.</b> <b>Cheques and banking</b>: tick <b>Only due in the next</b> 7 days, pick a received cheque, <b>Deposit to bank</b> <b class="k">F4</b>, later <b>Cleared</b> <b class="k">F7</b>.</td></tr>
+<tr><td>10</td><td><b>End of day.</b> As cashier: <b>Shift actions</b> &gt; <b>Count cash</b>, then <b>Close shift</b>. As owner, see the day in <b>Messages</b> &gt; Closing summary and in <b>Reports</b> &gt; <b>Daily summary</b>.</td></tr>
+</table>
+
+<h2 id="tell">33. Tell us</h2>
+<p>Please write down anything that does not feel right, with the tab name and, if you can, a photo of the screen.</p>
+<table>
+<tr><th>Useful to tell us</th><th>Example</th></tr>
+<tr><td>Words that are wrong or not what the shop says</td><td>"We say <i>return note</i>, not <i>credit note</i>."</td></tr>
+<tr><td>Steps that are missing or in the wrong order</td><td>"At the cashier we check the customer's name before the payment."</td></tr>
+<tr><td>Anything that does not match how the shop works</td><td>"Assistants should not see cost prices." "We give cash back for card bills in this case..."</td></tr>
+<tr><td>Figures that look wrong</td><td>A total, discount, stock count or report figure you do not agree with.</td></tr>
+<tr><td>Slow or hard to use</td><td>A screen that takes long to open, or too many clicks for a common job.</td></tr>
+<tr><td>Printouts</td><td>What the receipt, slip, label or claim should say or look like.</td></tr>
+<tr><td>Things you need that are not there</td><td>A report, a button or a rule you use every day.</td></tr>
+</table>
+
+</body>
+</html>
