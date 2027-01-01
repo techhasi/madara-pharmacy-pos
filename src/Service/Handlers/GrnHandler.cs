@@ -42,6 +42,7 @@ namespace Madara.Service.Handlers
                     {
                         var size = conn.Scalar("SELECT pack_size FROM items WHERE id=@i", ("@i", l.ItemId))
                             ?? throw new HttpException(422, "item not found");
+                        Removals.DemandNotRemoved(conn, l.ItemId);
                         l.PackSize = l.PackSize ?? (int)Math.Max(1, Convert.ToInt64(size));
                     }
                     CheckBatchesOfOneLine(req);
@@ -181,6 +182,8 @@ namespace Madara.Service.Handlers
                     foreach (var l in lines)
                     {
                         int qty = l.ReceivedQty + l.FreeQty;
+                        // a GRN saved before its product was removed puts no stock on it either (OQ-393)
+                        Removals.DemandNotRemoved(conn, l.ItemId);
                         // same batch number with a different expiry is a different batch
                         var batch = conn.Scalar("SELECT id FROM batches WHERE item_id=@i AND batch_no=@b AND expiry_date=@e",
                             ("@i", l.ItemId), ("@b", l.BatchNo), ("@e", l.ExpiryDate));

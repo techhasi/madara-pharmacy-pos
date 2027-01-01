@@ -74,7 +74,8 @@ namespace Madara.Client.Views
 
         internal async Task Held(string what)
         {
-            if (!Ui.Confirm(what == "send" ? SmsHeld.Text + ". Send them now? Each is charged."
+            // charged, or cannot be undone: the careful question, where a stray or scanned Enter does not say Yes
+            if (!Ui.ConfirmDestructive(what == "send" ? SmsHeld.Text + ". Send them now? Each is charged."
                                            : SmsHeld.Text + ". Cancel them without sending?")) return;
             var sms = await Api.Post<SmsSettingsDto>("sms/held/" + what, new { });
             _sms = sms;

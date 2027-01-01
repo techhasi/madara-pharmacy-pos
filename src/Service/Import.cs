@@ -132,6 +132,9 @@ namespace Madara.Service
                 if (qty < 0 || qty > 10_000_000) throw new InvalidDataException("qty out of range");
                 var item = conn.Scalar("SELECT id FROM items WHERE code=@c", ("@c", code))
                            ?? throw new InvalidDataException($"unknown item code '{code}'");
+                // a second run of the file must not put stock on a product removed since (OQ-393)
+                if (Removals.IsRemovedItem(conn, Convert.ToInt64(item)))
+                    throw new InvalidDataException($"item '{code}': {Removals.RemovedItemWords}");
                 object supplier = null;
                 if (get("supplier_name") != "")
                     supplier = conn.Scalar("SELECT id FROM suppliers WHERE name=@n COLLATE NOCASE", ("@n", get("supplier_name")))

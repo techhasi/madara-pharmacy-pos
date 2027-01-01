@@ -53,7 +53,7 @@ namespace Madara.Client
 
         internal static bool ShowConfirm(string message)
             => Destructive ? ShowCautious(message)
-                : MessageBox.Show(message, "Madara POS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                : ShowWarning(message, "Yes");      // not a Yes/No MessageBox: that one ignores Esc
 
         /// <summary>Not a MessageBox: that one takes a typed "y" for Yes, and a scanned code can hold one.</summary>
         private static bool ShowCautious(string message)
@@ -98,7 +98,7 @@ namespace Madara.Client
             })
             {
                 var table = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Padding = new Padding(20) };
-                table.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(360, 0), Margin = new Padding(3, 3, 3, 14) });
+                table.Controls.Add(new Label { Text = message, AutoSize = true, MaximumSize = new Size(360, 0), UseMnemonic = false, Margin = new Padding(3, 3, 3, 14) });
                 var ok = new FlatButton { Text = action, DialogResult = DialogResult.OK, Kind = ButtonKind.Primary, Width = 170, Key = "Enter" };
                 var cancel = new FlatButton { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 120, Key = "Esc" };
                 var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Anchor = AnchorStyles.Right };
@@ -108,6 +108,9 @@ namespace Madara.Client
                 form.Controls.Add(table);
                 form.AcceptButton = ok;
                 form.CancelButton = cancel;
+                // the focus is on the action, or Enter would press Cancel although the Enter badge is on the action
+                form.ActiveControl = ok;
+                form.Shown += (s, e) => ok.Focus();
                 return form.ShowDialog() == DialogResult.OK;
             }
         }

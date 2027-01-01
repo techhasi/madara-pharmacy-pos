@@ -350,6 +350,7 @@ namespace Madara.Service.Handlers
                                 : l.HeldThen > 0 ? "units were held by an unpaid slip when it was counted; count it again"
                                 : l.AdjustmentNow != l.AdjustmentThen ? "the batch was adjusted after it was counted; count it again"
                                 : l.Remaining + change < 0 ? "more has left stock since it was counted; count it again"
+                                : change > 0 && Removals.IsRemovedItem(conn, conn.Long("SELECT item_id FROM batches WHERE id=@b", ("@b", l.Batch))) ? Removals.RemovedItemWords
                                 : null;
                             if (refused != null)
                             {

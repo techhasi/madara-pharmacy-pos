@@ -104,7 +104,9 @@ namespace Madara.Client.Views
         internal async Task RemoveFavourite()
         {
             var item = FavouriteChosen.Selected<ItemDto>();
-            if (item != null) await SaveFavourites(_chosen.Where(c => c != item).ToList(), -1);
+            // saved at once, so it is asked first
+            if (item == null || !Ui.ConfirmDestructive($"Remove {item.Name} from the favourite items on the Sale screen?")) return;
+            await SaveFavourites(_chosen.Where(c => c != item).ToList(), -1);
         }
 
         internal async Task MoveFavouriteUp()

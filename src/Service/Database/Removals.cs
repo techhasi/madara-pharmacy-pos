@@ -9,6 +9,20 @@ namespace Madara.Service
     /// </summary>
     internal static class Removals
     {
+        internal const string RemovedItemWords = "this product was removed; add it again under the same code and name first";
+
+        /// <summary>A product taken off with the Remove button can be neither sold nor seen, so no new stock goes on it (OQ-393).</summary>
+        internal static bool IsRemovedItem(SQLiteConnection conn, long itemId)
+            => conn.Long("SELECT COUNT(*) FROM items WHERE id=@i AND active=0 AND removed_at IS NOT NULL", ("@i", itemId)) > 0;
+
+        internal static void DemandNotRemoved(SQLiteConnection conn, long itemId)
+        {
+            if (!IsRemovedItem(conn, itemId)) return;
+            // named, so that on a GRN or adjustment of many lines staff can tell which line to fix
+            string name = conn.Scalar("SELECT code || ' ' || name FROM items WHERE id=@i", ("@i", itemId)) as string;
+            throw new HttpException(409, string.IsNullOrEmpty(name) ? RemovedItemWords : name + ": " + RemovedItemWords, "item_removed");
+        }
+
         internal static void Apply(SQLiteConnection conn)
         {
             using (var tx = conn.BeginTransaction(IsolationLevel.Serializable))

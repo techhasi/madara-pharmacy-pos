@@ -705,3 +705,5 @@ All take `{reason}` (1 to 100 characters) and are audited. 403 for every other r
   username and full name brings them back with the PIN and roles sent.
 - All the deactivate / remove calls answer 200 and change nothing when repeated.
 - `POST /slips/{id}/cancel` (unchanged) is now used by the cashier screen.
+- A removed product takes no new stock (OQ-393): `POST /grns`, `POST /free-stock` and a rise in `POST /stock-adjustments` answer
+  409 `item_removed`; a stock count posting refuses that line only.

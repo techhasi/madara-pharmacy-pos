@@ -260,12 +260,14 @@ namespace Madara.Client.Views
             var count = Current;
             if (count == null) return;
             CountEntry entry;
+            string what;
             if (_review)
             {
                 var line = Differences.Selected<StockCountLine>();
                 if (line == null) { Ui.Error("Choose the note to remove."); return; }
                 if (line.BatchId != 0) { Ui.Error("Go back to counting to remove a counted figure."); return; }
                 entry = new CountEntry { LineId = line.LineId };
+                what = $"the note \"{line.Note}\"";
             }
             else
             {
@@ -273,7 +275,10 @@ namespace Madara.Client.Views
                 if (batch == null || batch.CountedQty == null) { Ui.Error("Choose a batch that has a counted figure."); return; }
                 if (batch.Posted) { Ui.Error("This batch is already posted."); return; }
                 entry = new CountEntry { BatchId = batch.BatchId, Seen = batch.Seen };
+                what = $"the figure {batch.CountedQty} for {batch.Name}, batch {batch.BatchNo}";
             }
+            // the figure is saved already, so it is asked first
+            if (!Ui.ConfirmDestructive($"Remove {what} from the count?")) return;
             await Put(count.Id, entry);
             await Reload();
             Say("Removed from the count.");

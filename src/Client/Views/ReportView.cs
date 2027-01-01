@@ -214,7 +214,9 @@ namespace Madara.Client.Views
                 var card = Make.Fill(_tables[tab] = Make.Grid(columns));
                 card.Padding = new Padding(4);
                 var grid = _tables[tab];
-                Theme.KeepColumnsFitted(grid);
+                // a long supplier name gives way, so that the invoice date and the money are not cut or pushed off
+                if (tab == "purchases") ColumnFit.Keep(grid, 2, 150, "Invoice no", "Discount, Rs", "VAT, Rs", "Gross, Rs");
+                else Theme.KeepColumnsFitted(grid);
                 card.Visible = tab == "";
                 tableHost.Controls.Add(card);
             }
@@ -492,7 +494,7 @@ namespace Madara.Client.Views
             string key = TableKey;
             foreach (var pair in _tables) pair.Value.Parent.Visible = pair.Key == key;
             _sizeChart();
-            if (_tables.TryGetValue(key, out var shown)) Theme.FitColumns(shown);
+            if (_tables.TryGetValue(key, out var shown)) Fit(key, shown);
 
             var kinds = tab == "" ? new[] { ReportChartKind.Column, ReportChartKind.Line, ReportChartKind.Area }
                 : tab == "method" ? new[] { ReportChartKind.Bar, ReportChartKind.Doughnut }
@@ -592,6 +594,12 @@ namespace Madara.Client.Views
         internal static Color MarginColour(int? bps, long profit, Color normal)
             => profit < 0 ? LossColour : bps < LowMarginBps ? LowColour : normal;
 
+        private static void Fit(string tab, ListView table)
+        {
+            if (tab == "purchases") ColumnFit.Fit(table);
+            else Theme.FitColumns(table);
+        }
+
         private void FillTable(string tab, IEnumerable<object[]> rows, List<ProfitFigures> marks = null)
         {
             var table = _tables[tab];
@@ -602,7 +610,7 @@ namespace Madara.Client.Views
                 table.Items[i].ForeColor = MarginColour(marks[i].MarginBps, marks[i].ProfitCents, table.ForeColor);
             Theme.ApplySort(table);       // after the marks, which go by the loaded position
             table.EndUpdate();
-            Theme.FitColumns(table);
+            Fit(tab, table);
         }
 
         private void Render()

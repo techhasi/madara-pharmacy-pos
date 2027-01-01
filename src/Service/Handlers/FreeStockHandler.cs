@@ -34,6 +34,7 @@ namespace Madara.Service.Handlers
                 {
                     if (conn.Long("SELECT COUNT(*) FROM items WHERE id=@i", ("@i", req.ItemId)) == 0)
                         throw new HttpException(422, "item not found");
+                    Removals.DemandNotRemoved(conn, req.ItemId);
                     if (conn.Long("SELECT COUNT(*) FROM suppliers WHERE id=@s AND active=1", ("@s", req.SupplierId)) == 0)
                         throw new HttpException(422, "supplier not found");
                     if (req.ReplacesBatchId.HasValue)

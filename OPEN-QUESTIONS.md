@@ -871,3 +871,29 @@ no reason asked. Should only some of them do it?
 **OQ-392 - Records with no remove button** Sales targets and commission (0 means none), insurers (no screen), the saved SMS
 token (replaced, or sending turned off). Does the owner want a button for any of these?
 
+
+**OQ-393 - Stock for a removed product** Assumed: goods received, free stock and any rise in a stock adjustment or count are
+refused until the product is added again under the same code and name (a customer return or bill cancel still brings it back,
+OQ-388). Should these bring it back by themselves instead?
+
+**OQ-394 - The older "Active" tick** Unticking a customer or user does not check what Remove checks (money owed, slip
+waiting, shift open). Should the tick refuse the same things?
+
+**OQ-395 - Messages and cheques of a removed customer** A removed customer can still be queued for, and sent, a promotion or
+reminder they agreed to; and one whose pay later was settled by a cheque not yet cleared can be removed. Should either be
+stopped?
+
+**OQ-401 - Repeat saves without a request id** Supplier returns, free stock, goods received and returns against a bill carry no
+request id (beyond OQ-320): if the answer is lost and the person presses Save again, it can be recorded twice. Add one?
+
+**OQ-403 - Cancelling a received cheque** "Cancel cheque" on a cheque we received leaves the pay later debt marked paid, and a
+bill cheque still counts as money that can be refunded in cash. Is that intended, or should cancel act like "Not paid"?
+
+**OQ-404 - Debt on a removed customer** Reversing a payment or marking a cheque "Not paid" can put debt back on a removed or
+anonymised customer (suppliers are refused). Should it be refused for customers too?
+
+**OQ-405 - Dispensing after expiry** A bill paid before its batch expired can still be dispensed after the expiry date. Block it?
+
+**OQ-420 - Del on lines not yet saved** "Del never removes without a confirm" was applied to what is already saved (stock count figures and notes, favourite items).
+Assumed: Del and Remove still take a line off at once where nothing is saved yet: sale cart, goods received lines, purchase order lines, customer return lines,
+supplier return quantities and product barcodes in the open form (a question on each would slow the counter). Should these ask too, with No as the default?

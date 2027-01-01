@@ -87,6 +87,7 @@ namespace Madara.Service.Handlers
             // only a rise is limited, so a batch already above the limit can still be corrected downwards
             if (change > 0 && after > MaxBatchQty) throw new HttpException(400, "quantity is too large");
             if (after < 0) throw new HttpException(409, "not enough stock in the batch", "below_reserved");
+            if (change > 0) Removals.DemandNotRemoved(conn, batch.Item);
 
             long sellable = batch.Remaining, sellableChange = 0, damagedChange = 0;
             if (line.FromDamaged)
