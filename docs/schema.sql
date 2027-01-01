@@ -346,8 +346,11 @@ CREATE TABLE cash_movements (
     by_user_id      INTEGER NOT NULL REFERENCES users(id),
     at              TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     -- v9: set on the paid_out of a cash refund; a note's "already refunded" is the sum of these rows.
-    credit_note_id  INTEGER REFERENCES credit_notes(id)
+    credit_note_id  INTEGER REFERENCES credit_notes(id),
+    -- set on the opposite movement the owner records to undo a paid in / out typed by mistake
+    reverses_id     INTEGER REFERENCES cash_movements(id)
 );
+CREATE UNIQUE INDEX idx_cash_movements_reverses ON cash_movements(reverses_id) WHERE reverses_id IS NOT NULL;
 CREATE INDEX idx_cash_movements_credit_note ON cash_movements(credit_note_id);
 CREATE INDEX idx_cash_movements_shift ON cash_movements(shift_id);
 CREATE INDEX idx_cash_movements_user ON cash_movements(by_user_id);
@@ -521,7 +524,10 @@ CREATE TABLE quotations (
     valid_until     TEXT    NOT NULL,
     sale_type       TEXT    NOT NULL DEFAULT 'retail',
     buyer_name      TEXT,
-    total_cents     INTEGER NOT NULL CHECK (total_cents >= 0)
+    total_cents     INTEGER NOT NULL CHECK (total_cents >= 0),
+    -- a removed quotation leaves the list; the row stays, so its printed number is never used again
+    removed_at      TEXT,
+    removed_by      INTEGER REFERENCES users(id)
 );
 CREATE TABLE quotation_lines (
     id               INTEGER PRIMARY KEY,
@@ -915,3 +921,7 @@ CREATE TABLE IF NOT EXISTS reversals (
     reversed_at TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     UNIQUE (kind, source_id)
 );
+
+-- set only by the Remove button, so a customer return can tell a removed product from one switched off for sale.
+-- Kept the same as Service/Database/Removals.cs.
+ALTER TABLE items ADD COLUMN removed_at TEXT;

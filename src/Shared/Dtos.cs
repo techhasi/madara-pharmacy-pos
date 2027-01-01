@@ -200,7 +200,14 @@ namespace Madara.Shared
     }
     public class CreditNoteRequest { [JsonProperty("original_bill_id")] public int? OriginalBillId; public string Reason; public List<CreditLineRequest> Lines = new List<CreditLineRequest>(); }
     public class CreditLineRequest { [JsonProperty("item_id")] public int ItemId; [JsonProperty("batch_id")] public int? BatchId; public int Qty; [JsonProperty("unit_price_cents")] public long UnitPriceCents; [JsonProperty("return_stock")] public bool ReturnStock; }
-    public class CreditNoteResponse { public int Id; [JsonProperty("cn_no")] public string CnNo; [JsonProperty("total_cents")] public long TotalCents; public string Status; }
+    public class CreditNoteResponse
+    {
+        public int Id; [JsonProperty("cn_no")] public string CnNo; [JsonProperty("total_cents")] public long TotalCents; public string Status;
+        /// <summary>Removed products brought back because units of them were returned to stock.</summary>
+        [JsonProperty("brought_back")] public List<string> BroughtBack = new List<string>();
+        /// <summary>Products switched off for sale that got units back; they stay off.</summary>
+        [JsonProperty("switched_off")] public List<string> SwitchedOff = new List<string>();
+    }
 
     // ── Catalogue, users, cash ───────────────────────────────────────────────
     public class CreateItemRequest

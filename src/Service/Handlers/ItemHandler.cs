@@ -205,10 +205,23 @@ namespace Madara.Service.Handlers
                 StockAccess.DemandPurchasing(conn, info);
                 if (req.Details != null) Validate(req.Details);
                 long id = 0;
+                bool restored = false;
                 Db.WithImmediate(conn, () =>
                 {
-                    if (conn.Scalar("SELECT id FROM items WHERE code=@c COLLATE NOCASE", ("@c", code)) != null)
-                        throw new HttpException(409, "item code already exists");
+                    var same = conn.Rows("SELECT id, name, active FROM items WHERE code=@c COLLATE NOCASE",
+                        r => new { Id = r.Num(0), Name = r.Str(1), Active = r.Num(2) == 1 }, ("@c", code)).FirstOrDefault();
+                    // a removed product added again comes back as it was; the code alone could be meant for another medicine
+                    if (same != null && !same.Active && string.Equals(same.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        id = same.Id;
+                        restored = true;
+                        conn.Exec("UPDATE items SET active=1, removed_at=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=@id", ("@id", id));
+                        Audit.Write(conn, info.UserId, "item_restore", "item", id);
+                        return;
+                    }
+                    if (same != null)
+                        throw new HttpException(409, same.Active ? "item code already exists"
+                            : $"this code belongs to the removed product {same.Name}; add it under that name to bring it back");
                     id = conn.Insert(@"INSERT INTO items(code,name,generic_name,unit_name,pack_size,is_schedule3,is_non_returnable)
                                        VALUES(@c,@n,@g,@u,@p,@s,@nr)",
                         ("@c", code), ("@n", name), ("@g", req.GenericName), ("@u", string.IsNullOrWhiteSpace(req.UnitName) ? "unit" : req.UnitName),
@@ -226,7 +239,7 @@ namespace Madara.Service.Handlers
                     if (req.Details != null) Apply(conn, (int)id, req.Details, info.UserId);
                     Audit.Write(conn, info.UserId, "item_create", "item", id, after: req.Details == null ? (object)new { code, name } : Load(conn, (int)id));
                 });
-                return new { id, code, name };
+                return new { id, code, name, restored };
             }
         }
 
@@ -310,7 +323,8 @@ namespace Madara.Service.Handlers
                           unit_name=COALESCE(NULLIF(@u,''),unit_name), pack_size=COALESCE(@p,pack_size),
                           min_stock=COALESCE(@min,min_stock), max_stock=COALESCE(@max,max_stock),
                           expiry_notice_days=COALESCE(@e,expiry_notice_days), is_non_returnable=COALESCE(@nr,is_non_returnable),
-                          active=COALESCE(@a,active), is_schedule3=COALESCE(@s3,is_schedule3), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                          active=COALESCE(@a,active), removed_at=CASE WHEN @a=1 OR active=1 THEN NULL ELSE removed_at END,
+                          is_schedule3=COALESCE(@s3,is_schedule3), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
                         WHERE id=@id",
                 ("@n", Text(req.Name)), ("@g", Text(req.GenericName)), ("@m", Text(req.Manufacturer)), ("@r", Text(req.RackLocation)),
                 ("@u", Text(req.UnitName)), ("@p", req.PackSize), ("@min", req.MinStock), ("@max", req.MaxStock),

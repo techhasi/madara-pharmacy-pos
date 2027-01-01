@@ -685,3 +685,23 @@ All take `{reason}` (1 to 100 characters) and are audited. 403 for every other r
 - `POST /attendance/{id}/delete`: the record is deleted; the audit row keeps its times.
 - `POST /prescriptions/{id}/delete`: patient, doctor, notes and lines are erased; 400 if the reason names the patient or doctor.
   `GET /bills/{id}` then returns `prescription_deleted`.
+
+## Remove and reverse, second batch (OQ-386 to OQ-392)
+
+- `GET /cash-movements` (owner): `{movements:[{id, shift_id, cashier, type, amount_cents, reason, at}]}`, the hand-typed paid in / out
+  of shifts still open that are not yet reversed.
+- `POST /cash-movements/{id}/reverse` (owner): `{reason, request_id?}` -> `{id, already_saved_at?}`. Records the opposite movement
+  (`reverses_id`) in the same shift. Both count in expected cash and neither in paid in / paid out / petty / expense or profit.
+  400 no reason; 409 `shift_closed`, `already_reversed`, `not_reversible` (a reversal, a refund, pay later or reversed-payment
+  movement), `request_reused`.
+- `POST /quotations/{id}/remove` (sellers): marked removed, never deleted; leaves the list and `GET /quotations/{id}` answers 404.
+- `POST /items/{id}/deactivate` (owner and chosen staff): 409 `has_stock`, `order_open`, `grn_pending`. `POST /items` with the same
+  code and name brings it back (`restored: true`; the other fields sent are ignored).
+- `POST /customers/{id}/deactivate` (owner): 409 `balance_open`, `slip_open`. `POST /customers` with the same name and telephone
+  brings them back (owner; others 409 `customer_inactive`) with `restored: true`; blank date of birth or address keeps the stored one
+  and `credit_allowed` is set off. Removing also sets `credit_allowed` off. A credit note or bill cancel that returns stock of a product removed by this call makes it
+  active again (`brought_back`); one only unticked `active` stays off (`switched_off`).
+- `POST /users/{id}/deactivate` (owner): signs them out; 409 `self`, `shift_open`; 422 `last_owner`. `POST /users` with the same
+  username and full name brings them back with the PIN and roles sent.
+- All the deactivate / remove calls answer 200 and change nothing when repeated.
+- `POST /slips/{id}/cancel` (unchanged) is now used by the cashier screen.

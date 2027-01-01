@@ -11,6 +11,8 @@ namespace Madara.Shared
         [JsonProperty("consent_refill")] public bool ConsentRefill;
         [JsonProperty("consent_promo")] public bool ConsentPromo;
         public bool Active; public bool Anonymised;
+        /// <summary>Set by "new customer" when an earlier, removed record was brought back instead.</summary>
+        public bool Restored;
         /// <summary>"standard", "silver", "gold" or "preferred".</summary>
         public string Tier;
         // money and points: zero for assistants and preparers

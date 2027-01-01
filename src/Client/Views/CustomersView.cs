@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Shared;
+using Newtonsoft.Json.Linq;
 
 namespace Madara.Client.Views
 {
@@ -35,7 +36,22 @@ namespace Madara.Client.Views
                 ConsentHistory = v["history"] == "1", ConsentRefill = v["refill"] == "1", ConsentPromo = v["promo"] == "1"
             };
             if (existing == null && v["history"] + v["refill"] + v["promo"] == "") { Ui.Error("Ask the customer and tick what they agree to."); return null; }
-            return existing == null ? await api.Post<CustomerDto>("customers", request) : await api.Put<CustomerDto>("customers/" + existing.Id, request);
+            if (existing != null) return await api.Put<CustomerDto>("customers/" + existing.Id, request);
+            var made = await api.Post<CustomerDto>("customers", request);
+            if (made.Restored) Ui.Info(BroughtBack(made));
+            return made;
+        }
+
+        private static string BroughtBack(CustomerDto c)
+        {
+            var kept = new List<string> { "past bills" };
+            if (!string.IsNullOrEmpty(c.Dob)) kept.Add("date of birth");
+            if (!string.IsNullOrEmpty(c.Address)) kept.Add("address");
+            if (c.Tier != "standard") kept.Add("tier " + c.Tier);
+            if (c.Points > 0) kept.Add(c.Points + " points");
+            if (c.CreditLimitCents > 0) kept.Add("pay later limit Rs " + Money.Format(c.CreditLimitCents));
+            return $"An earlier record of {c.Name} was brought back.\nKept: {string.Join(", ", kept)}.\n" +
+                   "Pay later is switched OFF. The owner can switch it on in Owner settings.";
         }
     }
 
@@ -170,6 +186,7 @@ namespace Madara.Client.Views
             {
                 bar.Controls.Add(Theme.KeyHint(Make.Button("Owner settings", () => Run(OwnerSettings)), "F6"));
                 bar.Controls.Add(Theme.KeyHint(Make.Button("Remove data", () => Run(Anonymise), Color.Firebrick), "Del"));
+                bar.Controls.Add(Theme.KeyHint(Make.Button("Remove customer", () => Run(Remove), Color.Firebrick), "F8"));
             }
             bar.Controls.Add(Count);
             var more = Make.Row(DockStyle.Bottom, Bought);
@@ -196,6 +213,7 @@ namespace Madara.Client.Views
             else if (key == Keys.F6 && Api.Is("owner")) Run(OwnerSettings);
             else if (key == Keys.F7 && money) Run(() => LoadHistory(true));
             else if (key == Keys.Delete && Customers.Focused && Api.Is("owner")) Run(Anonymise);
+            else if (key == Keys.F8 && Api.Is("owner")) Run(Remove);
             else return false;
             return true;
         }
@@ -275,6 +293,19 @@ namespace Madara.Client.Views
             { CreditAllowed = v["credit"] == "1", CreditLimitCents = limit, Tier = v["tier"], Active = v["active"] == "1" });
             await LoadData();
             Say("Saved.");
+        }
+
+        /// <summary>Takes the customer out of use; the record and the bills stay. "Remove data" is the one that erases.</summary>
+        internal async Task Remove()
+        {
+            var c = Selected();
+            if (c == null) return;
+            if (!c.Active) { Ui.Info($"{c.Name} is already removed."); return; }
+            if (!Ui.ConfirmDestructive($"Remove {c.Name}? Bills are kept. To bring them back, add them again with the same name and telephone, " +
+                    "or tick Active in Owner settings.")) return;
+            await Api.Post<JObject>($"customers/{c.Id}/deactivate", new { });
+            await LoadData();
+            Say(c.Name + " removed.");
         }
 
         internal async Task Anonymise()

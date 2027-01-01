@@ -64,7 +64,8 @@ namespace Madara.Client.Views
             if (api.Is("owner")) statementActions.Controls.Add(Make.Button("Reverse payment", () => Run(ReversePayment), Color.Firebrick));
             Page("statement", Entries, statementActions);
             Page("invoices", Invoices, null);
-            Page("return", Stock, Make.Row(DockStyle.Top, Make.Button("Set quantity", () => Run(SetQuantity)), Make.Field("Reason", Reason),
+            Page("return", Stock, Make.Row(DockStyle.Top, Make.Button("Set quantity", () => Run(SetQuantity)),
+                Theme.KeyHint(Make.Button("Remove from return", RemoveFromReturn), "Del"), Make.Field("Reason", Reason),
                 Make.Field("Note", Note), Make.Button("Issue return", () => Run(IssueReturn), Color.DarkGreen)));
 
             Controls.Add(Summary);
@@ -317,6 +318,23 @@ namespace Madara.Client.Views
             Stock.SelectedItems[0].SubItems[Stock.Columns.Count - 1].Text = ReturnText((qty, damaged));
             ShowReturnTotal();
             return Task.CompletedTask;
+        }
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.Delete || Tabs.Current != "return" || !Stock.Focused) return false;
+            RemoveFromReturn();
+            return true;
+        }
+
+        /// <summary>Takes a batch off the return being typed in; nothing was saved yet.</summary>
+        internal void RemoveFromReturn()
+        {
+            var batch = Stock.Selected<ReturnableBatch>();
+            if (batch == null) { Ui.Error("Choose a batch first."); return; }
+            _toReturn.Remove(batch.BatchId);
+            Stock.SelectedItems[0].SubItems[Stock.Columns.Count - 1].Text = "";
+            ShowReturnTotal();
         }
 
         private static string ReturnText((int Sellable, int Damaged) q)

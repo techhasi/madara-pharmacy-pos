@@ -174,7 +174,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Hold</b> <b class="k">F6</b></td><td>Puts the sale aside under a name or number.</td></tr>
 <tr><td><b>Held sales</b> <b class="k">F7</b></td><td>Lists held sales to carry on with or discard.</td></tr>
 <tr><td><b>Quotation</b></td><td>Prints a price quotation. No stock is kept for it.</td></tr>
-<tr><td><b>Quote list</b></td><td>Earlier quotations: <b>Reprint</b> or <b>Convert to slip</b>.</td></tr>
+<tr><td><b>Quote list</b></td><td>Earlier quotations: <b>Reprint</b> or <b>Convert to slip</b> or <b>Remove</b> (takes it off the list, after a confirm).</td></tr>
 <tr><td><b>Wholesale</b> (owner and chosen staff)</td><td>Switches to wholesale prices; asks the buyer (business or clinic).</td></tr>
 <tr><td>Customer box <b class="k">Ctrl+U</b></td><td>Type a phone number or name to put a customer on the sale.</td></tr>
 <tr><td>Favourite buttons <b class="k">Alt+1</b>...<b class="k">Alt+9</b>, <b class="k">F10</b>-<b class="k">F12</b></td><td>One press adds a fast-moving item. The owner picks them in Settings &gt; Favourite items.</td></tr>
@@ -188,9 +188,11 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Opening</b></td><td>Opens the shift: type the cash in the drawer.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Paid in / out</b></td><td>Cash put in or taken out during the day, with a reason.</td></tr>
+<tr><td><b>Shift actions</b> &gt; <b>Reverse paid in / out</b> <span class="own">Owner only</span></td><td>For an entry typed by mistake in a shift still open: choose it and type the reason. Both entries are kept; the drawer total is put right. Not possible once the shift is closed.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Summary</b></td><td>Bills, net sales, cash, card by company and refunds so far.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Count cash</b></td><td>Type how many of each note and coin.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Closes the shift and prints the close slip. Closing the last shift starts a backup.</td></tr>
+<tr><td><b>Cancel slip</b> <b class="k">Del</b></td><td>For a printed slip the customer will not pay: choose it in the waiting list and confirm. Its stock is free again at once.</td></tr>
 <tr><td><b>Bill no</b> <b class="k">F2</b> and <b>Load slip</b></td><td>Type or scan the slip number and load it. Or pick it from the waiting list.</td></tr>
 <tr><td><b>Refresh</b> <b class="k">F3</b></td><td>Reloads the list of slips waiting to pay.</td></tr>
 <tr><td><b>Cash</b> <b class="k">F4</b>, <b>Card</b> <b class="k">F6</b>, <b>Pay later</b> <b class="k">F7</b>, <b>Cheque</b>, <b>LankaQR</b>, <b>Transfer</b>, <b>Wallet</b>, <b>Voucher</b></td><td>How the customer pays. For card, pick the card company.<figure><img src="shots/06-cashier-card.png" alt="After choosing Card: the card companies" style="max-width:100%;border:1px solid #ccc"><figcaption>After choosing Card: the card companies</figcaption></figure></td></tr>
@@ -223,6 +225,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Return selected line</b></td><td>Asks the quantity and whether it goes back into stock.</td></tr>
 <tr><td><b>No bill? Code / barcode</b> and <b>Add</b></td><td>Return without a bill: quantity and refund price.</td></tr>
 <tr><td><b>Issue credit note</b></td><td>Saves the return (with a reason) and prints the credit note.</td></tr>
+<tr><td><b>Remove line</b> <b class="k">Del</b></td><td>Takes one line off the return before it is issued.</td></tr>
 <tr><td><b>Clear</b></td><td>Starts again.</td></tr>
 <tr><td><b>Credit note no</b> and <b>Find</b></td><td>Shows the credit note: amount, already refunded, balance.</td></tr>
 <tr><td><b>Refund cash</b></td><td>Gives cash back (cashier or owner, shift open). Part of the balance is allowed, more is not.</td></tr>
@@ -279,6 +282,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Older bills</b> <b class="k">F7</b></td><td>Loads older bills in the history.</td></tr>
 <tr><td><b>Owner settings</b> <b class="k">F6</b> <span class="own">Owner only</span></td><td>Allow pay later, set the limit and the tier (e.g. Preferred).</td></tr>
 <tr><td><b>Remove data</b> <b class="k">Del</b> <span class="own">Owner only</span></td><td>Erases the customer's personal details once nothing is owed.</td></tr>
+<tr><td><b>Remove customer</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>Takes the customer out of use when nothing is owed; bills are kept. Adding the same name and telephone again brings them back, with pay later switched off.</td></tr>
 </table>
 
 <h2 id="paylater">13. Pay later accounts</h2>
@@ -303,7 +307,8 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>All</b> / <b>Low stock</b> / <b>Out of stock</b> / <b>Expiring</b> / <b>Expired</b></td><td>Filters the list.</td></tr>
 <tr><td><b>Inactive</b> (owner and chosen staff)</td><td>Shows items that are switched off.</td></tr>
 <tr><td><b>Previous</b> / <b>Next</b></td><td>Pages through a long list.</td></tr>
-<tr><td><b>New item</b> / <b>Edit</b></td><td>Opens the item form: <b>Add barcode</b>, <b>Remove</b> (barcode), <b>Save</b> <b class="k">Enter</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>New item</b> / <b>Edit</b></td><td>Opens the item form: <b>Add barcode</b>, <b>Remove</b> <b class="k">Del</b> (barcode), <b>Save</b> <b class="k">Enter</b>, <b>Cancel</b> <b class="k">Esc</b>.</td></tr>
+<tr><td><b>Remove</b> <b class="k">Del</b> (owner and chosen staff)</td><td>Takes a product out of use, after a confirm. Only when it has no stock and is not on an open order. Past sales are kept; adding the same code and name again, or a customer return into stock, brings it back.</td></tr>
 <tr><td><b>Batches</b> <b class="k">Enter</b></td><td>Each batch with expiry and units: <b>Sellable</b>, <b>Damaged</b>, <b>Free</b>.<figure><img src="shots/14-products-batches.png" alt="The Batches pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The Batches pop-up</figcaption></figure></td></tr>
 <tr><td><b>Print label</b></td><td>Opens the dosage label for this item.</td></tr>
 </table>
@@ -329,6 +334,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>New count</b> <b class="k">Ctrl+N</b></td><td>Name it and choose everything, one rack or one supplier.</td></tr>
 <tr><td><b>Find</b> <b class="k">Enter</b></td><td>Scan or type a code, then choose the batch.</td></tr>
 <tr><td><b>Save count</b> <b class="k">Enter</b></td><td>Saves the counted quantity and moves to the next batch.</td></tr>
+<tr><td><b>Remove figure</b> <b class="k">Del</b></td><td>Takes out a counted figure not yet posted. Under Review differences it removes a "not in the system" note.</td></tr>
 <tr><td><b>Not in the system</b> <b class="k">F7</b></td><td>Notes something on the shelf that is not listed. Only a note.</td></tr>
 <tr><td><b>Review differences</b> <b class="k">F6</b></td><td>Counted against the system (owner and chosen staff).</td></tr>
 <tr><td><b>Post differences</b> <b class="k">F9</b></td><td>Changes the stock to the counted figures. Batches not counted stay as they are.</td></tr>
@@ -345,8 +351,8 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Cash bill</b></td><td>Only records that the supplier marked it cash. It pays nothing.</td></tr>
 <tr><td><b>Item / supplier's code / barcode</b> and <b>Add line</b></td><td>Opens the line pop-up for that item. <b>New item</b> if it is not known.</td></tr>
 <tr><td><b>Enter line</b> <b class="k">F2</b> (when the invoice is for a purchase order)</td><td>Pick an item still to come on that order, then press it to enter its line.</td></tr>
-<tr><td>Line pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, expiry, quantity, <b>Bonus units</b> (free goods), price, discount %, printed retail per pack or per unit.<figure><img src="shots/17-grn-line.png" alt="The line pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The line pop-up</figcaption></figure></td></tr>
-<tr><td><b>Remove line</b></td><td>Takes the selected line off.</td></tr>
+<tr><td>Line pop-up: <b>Add line</b> <b class="k">Enter</b>, <b>Add another batch of this line</b>, <b>Remove last batch</b>, <b>Cancel</b> <b class="k">Esc</b></td><td>Batch, expiry, quantity, <b>Bonus units</b> (free goods), price, discount %, printed retail per pack or per unit.<figure><img src="shots/17-grn-line.png" alt="The line pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The line pop-up</figcaption></figure></td></tr>
+<tr><td><b>Remove line</b> <b class="k">Del</b></td><td>Takes the selected line off.</td></tr>
 <tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>Stops linking this invoice to a purchase order.</td></tr>
 <tr><td><b>Paid now</b></td><td>Tick if paying now: cash or cheque (cheque no). Leave unticked for credit.</td></tr>
 <tr><td><b>Save and add to stock</b></td><td>Saves the GRN. A pop-up shows the GRN number: <b>Print GRN number</b>, <b>Close</b>.</td></tr>
@@ -400,6 +406,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Reverse payment</b> <span class="own">Owner only</span></td><td>Undoes a payment, with a reason. The money is owed again.</td></tr>
 <tr><td><b>Remove supplier</b> <span class="own">Owner only</span></td><td>Takes the supplier off the lists, after a confirm. Past invoices and payments are kept; adding the same name again brings it back.</td></tr>
 <tr><td>Return stock: <b>Set quantity</b>, <b>Issue return</b>, <b>Print return note</b></td><td>Choose batches and units to send back (including damaged units), save the return and print the note.</td></tr>
+<tr><td>Return stock: <b>Remove from return</b> <b class="k">Del</b></td><td>Takes a batch off the return before it is issued.</td></tr>
 </table>
 
 <h2 id="expiry">22. Expiry notices</h2>
@@ -497,6 +504,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><th>Button</th><th>What it does</th></tr>
 <tr><td><b>New user</b></td><td><b>Username</b>, <b>Full name</b>, <b>PIN (4-6 digits)</b>, the roles (tick one or more), and <b>Chosen staff: products, goods received, stock, cost, wholesale</b>.<figure><img src="shots/29-users-new.png" alt="The New user pop-up" style="max-width:100%;border:1px solid #ccc"><figcaption>The New user pop-up</figcaption></figure></td></tr>
 <tr><td><b>Edit / reset PIN</b> <b class="k">Enter</b></td><td>Change name, roles, <b>Active</b>, or give a new PIN (blank keeps the old one). The person logs in again after a change.</td></tr>
+<tr><td><b>Remove user</b> <b class="k">Del</b></td><td>The person can no longer log in; their bills are kept. Not yourself, and not while their shift is open. Adding the same username and full name again brings them back with a new PIN.</td></tr>
 </table>
 
 <h2 id="settings">30. Settings <span class="own">Owner only</span></h2>
@@ -508,13 +516,14 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Stock</b></td><td>Days of warning before expiry; expiry bands (e.g. 30,60,90); reorder days; days before an item is non-moving.</td></tr>
 <tr><td><b>Receipt</b></td><td>Shop name, address, telephone, email, receipt heading and last line.</td></tr>
 <tr><td><b>Labels</b></td><td>The pick lists for dosage labels: how often, eye / ear sides, meal times, quick phrases, syrup and drops templates.</td></tr>
+<tr><td><b>Remove line</b> (card companies, label lists)</td><td>Takes out the line the cursor is on. Press <b>Save</b> to keep the change.</td></tr>
 <tr><td><b>Backup</b></td><td>Google Drive folder, second PC or disk folder, days of daily backups kept, hours for hourly backups. Shows <b>Last backup</b>.</td></tr>
 <tr><td><b>Phone</b></td><td>Turns on the phone pages for counting stock on the shop Wi-Fi. Off at first.</td></tr>
 <tr><td><b>Customers</b></td><td>Loyalty points (rupees per point, value of a point; 0 = off); customer name on the receipt.</td></tr>
 <tr><td><b>SMS (Bloomwire)</b></td><td><b>Send messages by SMS</b> (tick), <b>Sender ID</b>, <b>Sender ID for offers</b> (blank = no offers), <b>API token</b>. <b>Test connection</b> checks the account; <b>Send test SMS</b> sends one to the mobile you type. If older messages are waiting: <b>Send them</b> or <b>Don't send</b>. Each SMS is charged.<figure><img src="shots/30-settings-sms.png" alt="The SMS (Bloomwire) section" style="max-width:100%;border:1px solid #ccc"><figcaption>The SMS (Bloomwire) section</figcaption></figure></td></tr>
 <tr><td><b>Other</b></td><td>Saved settings that do not belong to any of the sections above. It is usually empty.</td></tr>
 <tr><td><b>Printer</b></td><td>Receipt printer for this counter, <b>Print test page</b>; label printer, label size (or width and height in mm), <b>Print test label</b>. Saved for this PC only.</td></tr>
-<tr><td><b>Favourite items</b></td><td>The quick buttons on the Sale screen: <b>Search</b> <b class="k">Enter</b>, <b>Add</b>, <b>Move up</b>, <b>Remove</b>.</td></tr>
+<tr><td><b>Favourite items</b></td><td>The quick buttons on the Sale screen: <b>Search</b> <b class="k">Enter</b>, <b>Add</b>, <b>Move up</b>, <b>Remove</b> <b class="k">Del</b>.</td></tr>
 </table>
 <div class="note">In the demo no SMS account is set, so nothing is really sent. Do not type a real API token into the demo.</div>
 

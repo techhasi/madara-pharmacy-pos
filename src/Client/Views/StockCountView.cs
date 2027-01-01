@@ -21,7 +21,7 @@ namespace Madara.Client.Views
         internal readonly CheckBox Uncounted;
         internal readonly ListView Batches, Differences;
         internal readonly Label Summary, Empty;
-        internal readonly Button NewButton, ReviewButton, PostButton, CancelButton, SaveButton, NoteButton;
+        internal readonly Button NewButton, ReviewButton, PostButton, CancelButton, SaveButton, NoteButton, RemoveButton;
         private readonly Control _entry, _batchCard, _differenceCard;
         private bool _review, _canPost, _somePosted;
         private string _revision;
@@ -42,6 +42,8 @@ namespace Madara.Client.Views
             ReviewButton = Theme.KeyHint(Make.Button("Review differences", () => Run(ToggleReview)), "F6");
             PostButton = Theme.KeyHint(Make.Button("Post differences", () => Run(Post), Color.DarkGreen), "F9");
             CancelButton = Make.Button("Cancel count", () => Run(CancelCount), Color.Firebrick);
+
+            RemoveButton = Theme.KeyHint(Make.Button("Remove figure", () => Run(RemoveFigure)), "Del");
 
             Search = Make.Box(220, () => Run(Find));
             Uncounted = new CheckBox { Text = "Not counted only", AutoSize = true, Margin = new Padding(8, 12, 8, 4) };
@@ -72,13 +74,14 @@ namespace Madara.Client.Views
             Controls.Add(Summary);
             // docked from the top in reverse order
             Controls.Add(_entry);
-            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Count", Counts, 280), NewButton, ReviewButton, PostButton, CancelButton));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Field("Count", Counts, 280), NewButton, ReviewButton, RemoveButton, PostButton, CancelButton));
         }
 
         public override void Activated() => Run(LoadData);
 
         public override bool HandleKey(Keys key)
         {
+            if (key == Keys.Delete && (Batches.Focused || Differences.Focused)) { Run(RemoveFigure); return true; }
             var button = key == (Keys.Control | Keys.N) ? NewButton : key == Keys.F6 ? ReviewButton
                 : key == Keys.F7 ? NoteButton : key == Keys.F9 ? PostButton : null;
             if (button == null || !button.Visible || !button.Enabled) return false;
@@ -111,6 +114,7 @@ namespace Madara.Client.Views
             PostButton.Visible = CancelButton.Visible = _canPost && open;
             PostButton.Enabled = _review;           // only what has been looked at is posted
             _entry.Visible = open && !_review;
+            RemoveButton.Visible = open;
             _batchCard.Visible = !_review;
             _differenceCard.Visible = _review;
             Counted.Text = "";
@@ -248,6 +252,31 @@ namespace Madara.Client.Views
                 Counted.Focus();
             }
             Say(text == "" ? $"Figure removed for {batch.Name}." : $"Saved {qty} for {batch.Name} {batch.BatchNo}.");
+        }
+
+        /// <summary>Takes out a counted figure, or a "not in the system" note, that has not been posted.</summary>
+        internal async Task RemoveFigure()
+        {
+            var count = Current;
+            if (count == null) return;
+            CountEntry entry;
+            if (_review)
+            {
+                var line = Differences.Selected<StockCountLine>();
+                if (line == null) { Ui.Error("Choose the note to remove."); return; }
+                if (line.BatchId != 0) { Ui.Error("Go back to counting to remove a counted figure."); return; }
+                entry = new CountEntry { LineId = line.LineId };
+            }
+            else
+            {
+                var batch = Batches.Selected<CountBatch>();
+                if (batch == null || batch.CountedQty == null) { Ui.Error("Choose a batch that has a counted figure."); return; }
+                if (batch.Posted) { Ui.Error("This batch is already posted."); return; }
+                entry = new CountEntry { BatchId = batch.BatchId, Seen = batch.Seen };
+            }
+            await Put(count.Id, entry);
+            await Reload();
+            Say("Removed from the count.");
         }
 
         private Task Put(int countId, CountEntry entry)

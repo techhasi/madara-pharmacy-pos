@@ -841,3 +841,33 @@ purchase? Set per medicine, per customer, or both, and who sets it? What if they
 
 **OQ-385 - Medicine names in reminders** May a reminder name the medicine? An SMS can be read by others and can reveal an illness.
 Assumed until answered: it does not.
+
+## Remove and reverse buttons (owner asked 2027-01-01; assumptions of the developer)
+
+**OQ-386 - Reversing a paid in / out** Assumed: owner only, and only an entry typed on the Paid in / out form of a shift still
+open. Cash refunds, pay later money and reversed payments are undone at their own record. Both entries are kept, count in the
+expected cash and are left out of the paid in / out, petty and expense figures. A closed shift is never changed: how should a
+mistake found after closing be recorded?
+
+**OQ-387 - Removing a quotation** Assumed: anyone who may make quotations may remove any of them, without a reason. It is marked,
+never deleted (its printed number must not be given out again), and cannot be brought back.
+
+**OQ-388 - Removing a product** Assumed: owner and chosen staff; refused while it has sellable or damaged stock, is on an open
+purchase order or on goods received not yet confirmed. Added again with the same code AND name it comes back with its earlier
+details; the same code under another name is refused. A customer return or bill cancel that puts units back into stock
+also brings a product removed with the Remove button back (audited, and the screen says so). A product only unticked "Active" stays off; the screen says its units cannot be sold. The Active tick in the product form still switches a product off with
+stock, as before: should it refuse too?
+
+**OQ-389 - Removing a customer** Assumed: owner only; refused while anything is owed or a slip is waiting. Points are kept. Removal switches pay later off (limit kept), so neither way of bringing them back turns it on.
+Adding the same name and telephone brings them back (owner only; other staff are told to ask): boxes left blank keep what was
+stored, and pay later comes back switched OFF until the owner turns it on. Without a telephone a new record is made.
+
+**OQ-390 - Removing a user** Assumed: owner only; not yourself, not with an open shift, never the last owner. The same username
+and full name brings the person back with the new PIN and roles; the username under another name is refused.
+
+**OQ-391 - Cancelling a slip at the cashier** Assumed: preparer, cashier and owner, as the service already allowed; a confirm,
+no reason asked. Should only some of them do it?
+
+**OQ-392 - Records with no remove button** Sales targets and commission (0 means none), insurers (no screen), the saved SMS
+token (replaced, or sending turned off). Does the owner want a button for any of these?
+

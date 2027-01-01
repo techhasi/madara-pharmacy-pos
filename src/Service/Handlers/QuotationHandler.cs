@@ -64,7 +64,7 @@ namespace Madara.Service.Handlers
         {
             rc.Auth(Sellers);
             using (var conn = Db.Open())
-                return new QuotationListResponse { Quotations = conn.Rows(Select + "ORDER BY q.id DESC LIMIT 100", Map) };
+                return new QuotationListResponse { Quotations = conn.Rows(Select + "WHERE q.removed_at IS NULL ORDER BY q.id DESC LIMIT 100", Map) };
         }
 
         // ── GET /api/v1/quotations/{id} ──────────────────────────────────────
@@ -76,7 +76,7 @@ namespace Madara.Service.Handlers
 
         private static QuotationDto Load(SQLiteConnection conn, long id)
         {
-            var quote = conn.Rows(Select + "WHERE q.id=@id", Map, ("@id", id)).FirstOrDefault()
+            var quote = conn.Rows(Select + "WHERE q.id=@id AND q.removed_at IS NULL", Map, ("@id", id)).FirstOrDefault()
                         ?? throw new HttpException(404, "quotation not found");
             quote.Lines = conn.Rows(@"SELECT l.item_id,i.name,l.qty,l.unit_price_cents,l.line_total_cents
                                       FROM quotation_lines l JOIN items i ON i.id=l.item_id WHERE l.quotation_id=@id ORDER BY l.id",

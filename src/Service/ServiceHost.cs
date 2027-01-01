@@ -135,6 +135,12 @@ namespace Madara.Service
             r.Add("POST", @"/api/v1/credit-notes/(?<id>\d+)/refunds", CreditNoteHandler.Refund, 201);
             r.Add("GET", "/api/v1/card-companies", SettingsHandler.CardCompanies);
 
+            r.Add("GET", "/api/v1/cash-movements", RemovalHandler.OpenMovements);
+            r.Add("POST", @"/api/v1/cash-movements/(?<id>\d+)/reverse", RemovalHandler.ReverseMovement);
+            r.Add("POST", @"/api/v1/items/(?<id>\d+)/deactivate", RemovalHandler.Item);
+            r.Add("POST", @"/api/v1/customers/(?<id>\d+)/deactivate", RemovalHandler.Customer);
+            r.Add("POST", @"/api/v1/users/(?<id>\d+)/deactivate", RemovalHandler.User);
+            r.Add("POST", @"/api/v1/quotations/(?<id>\d+)/remove", RemovalHandler.Quotation);
             r.Add("POST", "/api/v1/shifts/open", ShiftHandler.Open, 201);
             r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/close", ShiftHandler.Close);
             r.Add("POST", @"/api/v1/shifts/(?<id>\d+)/cash-movements", ShiftHandler.AddCashMovement, 201);

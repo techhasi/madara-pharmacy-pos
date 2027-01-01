@@ -25,11 +25,32 @@ namespace Madara.Client.Views
         {
             Users = Make.Grid("Username:160", "Name:200", "Roles:300", "Active:70", "Stock and cost:130");
             Controls.Add(Make.Fill(Users));
-            Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Theme.KeyHint(Make.Button("Edit / reset PIN", () => Run(Edit)), "Enter")));
+            Controls.Add(Make.Row(DockStyle.Top, Make.Button("New user", () => Run(New)), Theme.KeyHint(Make.Button("Edit / reset PIN", () => Run(Edit)), "Enter"),
+                Theme.KeyHint(Make.Button("Remove user", () => Run(Remove), Color.Firebrick), "Del")));
             Users.ItemActivate += (s, e) => Run(Edit);
         }
 
         public override void Activated() => Run(LoadData);
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.Delete || !Users.Focused) return false;
+            Run(Remove);
+            return true;
+        }
+
+        /// <summary>The user can no longer sign in; their bills and shifts keep their name.</summary>
+        internal async Task Remove()
+        {
+            var user = Users.Selected<UserDto>();
+            if (user == null) { Ui.Error("Choose a user first."); return; }
+            if (!user.Active) { Ui.Info($"{user.DisplayName} is already removed."); return; }
+            if (!Ui.ConfirmDestructive($"Remove {user.DisplayName}? They can no longer sign in. Past bills are kept. " +
+                    "To bring them back, add them again with the same username and full name.")) return;
+            await Api.Post<JObject>($"users/{user.Id}/deactivate", new { });
+            await LoadData();
+            Say(user.DisplayName + " removed.");
+        }
 
         internal async Task LoadData()
         {

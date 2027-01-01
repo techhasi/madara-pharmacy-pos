@@ -152,13 +152,41 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
             {
                 long id = 0;
+                bool restored = false;
                 Db.WithImmediate(conn, () =>
                 {
+                    id = RemovedEarlier(conn, req);
+                    if (id != 0)
+                    {
+                        if (!info.HasRole("owner")) throw new HttpException(409, "this customer was removed; the owner can add them again", "customer_inactive");
+                        restored = true;
+                        // a box left blank on the New customer form keeps what was stored
+                        if (string.IsNullOrWhiteSpace(req.Dob)) req.Dob = null;
+                        if (string.IsNullOrWhiteSpace(req.Address)) req.Address = null;
+                        // money is never lent again by accident: the owner switches pay later on in Owner settings
+                        req.CreditAllowed = null;
+                        conn.Exec("UPDATE customers SET active=1, credit_allowed=0 WHERE id=@id", ("@id", id));
+                        Audit.Write(conn, info.UserId, "customer_restore", "customer", id);
+                        Save(conn, info, (int)id, req, created: false);
+                        return;
+                    }
                     id = conn.Insert("INSERT INTO customers(name_enc) VALUES(@n)", ("@n", Crypto.Encrypt(req.Name.Trim())));
                     Save(conn, info, (int)id, req, created: true);
                 });
-                return Load(conn, (int)id, info);
+                var customer = Load(conn, (int)id, info);
+                customer.Restored = restored;
+                return customer;
             }
+        }
+
+        /// <summary>A removed customer with this telephone and name, or 0. Without a telephone nobody is matched.</summary>
+        private static long RemovedEarlier(SQLiteConnection conn, CustomerRequest req)
+        {
+            string digits = NormalisePhone(req.Phone?.Trim() ?? "");
+            if (digits.Length < 7) return 0;
+            return conn.Rows("SELECT id, name_enc FROM customers WHERE phone_hash=@h AND active=0 AND anonymised_at IS NULL ORDER BY id DESC",
+                       r => new { Id = r.Num(0), Name = Plain(r, 1) }, ("@h", Crypto.PhoneHash(digits)))
+                       .FirstOrDefault(c => string.Equals(c.Name, req.Name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id ?? 0;
         }
 
         public static object Update(RequestContext rc)

@@ -275,15 +275,30 @@ namespace Madara.Service.Handlers
             conn.Exec("UPDATE credit_notes SET cn_no=@n WHERE id=@id", ("@n", number), ("@id", id));
             Audit.Write(conn, userId, Tracked, "credit_note", id);
 
+            var broughtBack = new List<string>();
+            var switchedOff = new List<string>();
             foreach (var l in lines)
             {
                 conn.Exec(@"INSERT INTO credit_note_lines(credit_note_id,item_id,batch_id,qty,unit_price_cents,return_stock)
                             VALUES(@c,@i,@b,@q,@p,@r)",
                     ("@c", id), ("@i", l.ItemId), ("@b", l.BatchId), ("@q", l.Qty), ("@p", l.UnitPriceCents), ("@r", l.ReturnStock ? 1 : 0));
-                if (l.ReturnStock)
-                    conn.Exec("UPDATE batches SET remaining_qty=remaining_qty+@q WHERE id=@b", ("@q", l.Qty), ("@b", l.BatchId));
+                if (!l.ReturnStock) continue;
+                conn.Exec("UPDATE batches SET remaining_qty=remaining_qty+@q WHERE id=@b", ("@q", l.Qty), ("@b", l.BatchId));
+                // stock of a removed product could be neither sold nor seen on the expiry and low stock lists
+                var off = conn.Rows("SELECT name, removed_at FROM items WHERE id=@i AND active=0",
+                    r => new { Name = r.Str(0), Removed = !r.IsDBNull(1) }, ("@i", l.ItemId)).FirstOrDefault();
+                if (off == null) continue;
+                // unticked "Active (can be sold)" is the owner stopping sales: the units go back, the product stays off
+                if (!off.Removed)
+                {
+                    if (!switchedOff.Contains(off.Name)) switchedOff.Add(off.Name);
+                    continue;
+                }
+                conn.Exec("UPDATE items SET active=1, removed_at=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=@i", ("@i", l.ItemId));
+                Audit.Write(conn, userId, "item_restore", "item", l.ItemId, after: new { credit_note_id = id });
+                broughtBack.Add(off.Name);
             }
-            return new CreditNoteResponse { Id = (int)id, CnNo = number, TotalCents = total, Status = "open" };
+            return new CreditNoteResponse { Id = (int)id, CnNo = number, TotalCents = total, Status = "open", BroughtBack = broughtBack, SwitchedOff = switchedOff };
         }
     }
 }

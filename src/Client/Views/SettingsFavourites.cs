@@ -33,7 +33,7 @@ namespace Madara.Client.Views
             matches.Controls.Add(FavouriteMatches);
             FavouriteMatches.ItemActivate += (s, e) => Run(AddFavouriteChoice);
             _favouriteCount = new Label { Dock = DockStyle.Top, Height = 28, Font = Theme.Strong, TextAlign = ContentAlignment.BottomLeft };
-            var actions = Make.Row(DockStyle.Bottom, Make.Button("Move up", () => Run(MoveFavouriteUp)), Make.Button("Remove", () => Run(RemoveFavourite)));
+            var actions = Make.Row(DockStyle.Bottom, Make.Button("Move up", () => Run(MoveFavouriteUp)), Theme.KeyHint(Make.Button("Remove", () => Run(RemoveFavourite)), "Del"));
 
             _favouritePanel = new Panel { Dock = DockStyle.Fill, Visible = false };
             _favouritePanel.Controls.Add(FavouriteChosen);
@@ -42,6 +42,13 @@ namespace Madara.Client.Views
             _favouritePanel.Controls.Add(top);
             _favouritePanel.Controls.Add(actions);
             return _favouritePanel;
+        }
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.Delete || !FavouriteChosen.Focused) return false;
+            Run(RemoveFavourite);
+            return true;
         }
 
         private void ShowFavourites(bool show)

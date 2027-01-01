@@ -39,7 +39,7 @@ namespace Madara.Service.Handlers
                 report.GrossProfitCents = report.NetSalesCents - (report.CostCents - report.ReturnedCostCents);
                 // cash refunds are paid_out rows, so they are not counted a second time here
                 report.Expenses = conn.Rows(@"SELECT MIN(TRIM(reason)), SUM(amount_cents) FROM cash_movements
-                                              WHERE type IN ('expense','petty') AND date(at,'localtime') BETWEEN @from AND @to
+                                              WHERE type IN ('expense','petty') AND date(at,'localtime') BETWEEN @from AND @to AND " + ShiftHandler.Standing + @"
                                               GROUP BY TRIM(reason) COLLATE NOCASE ORDER BY 1 COLLATE NOCASE",
                     r => new ExpenseLine { Reason = r.Str(0), AmountCents = r.Num(1) }, p);
                 report.ExpensesCents = report.Expenses.Sum(e => e.AmountCents);

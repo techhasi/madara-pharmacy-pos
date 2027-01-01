@@ -36,7 +36,24 @@ namespace Madara.Client.Views
             input.AcceptsReturn = true;
             input.ScrollBars = ScrollBars.Vertical;
             input.Height = 100;
-            return new FieldPanel(LabelOf(key), input, 320) { Height = 132 };
+            var list = new FieldPanel(LabelOf(key), input, 320) { Height = 166 };
+            var remove = Make.Button("Remove line", () => RemoveLine(input));
+            remove.AutoSize = false;
+            remove.Dock = DockStyle.Bottom;
+            remove.Height = 32;
+            list.Controls.Add(remove);
+            return list;
+        }
+
+        /// <summary>Takes the line the cursor is on out of a one-per-line list. Kept only when Save is pressed.</summary>
+        private static void RemoveLine(TextBox input)
+        {
+            string text = input.Text, separator = text.Contains("\r\n") ? "\r\n" : "\n";
+            var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
+            int at = text.Substring(0, input.SelectionStart).Count(c => c == '\n');
+            lines.RemoveAt(at);
+            input.Text = string.Join(separator, lines);
+            input.SelectionStart = lines.Take(at).Sum(l => l.Length + separator.Length) is int start && start < input.TextLength ? start : input.TextLength;
         }
 
         private void AddLabelPrinter(IEnumerable<string> installed)

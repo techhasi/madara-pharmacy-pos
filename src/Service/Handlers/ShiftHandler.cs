@@ -139,7 +139,7 @@ namespace Madara.Service.Handlers
                     result.CardInCents = result.Cards.Sum(c => c.AmountCents);
                     // refunds have their own figure, so they are left out of paid out
                     var moved = conn.Rows(@"SELECT type, SUM(amount_cents) FROM cash_movements
-                                            WHERE shift_id=@id AND credit_note_id IS NULL GROUP BY type",
+                                            WHERE shift_id=@id AND credit_note_id IS NULL AND " + Standing + " GROUP BY type",
                         r => new { Type = r.Str(0), Amount = r.Num(1) }, ("@id", id)).ToDictionary(m => m.Type, m => m.Amount);
                     long Moved(string type) => moved.TryGetValue(type, out var amount) ? amount : 0;
                     result.PaidInCents = Moved("paid_in");
@@ -156,6 +156,13 @@ namespace Madara.Service.Handlers
                 return result;
             }
         }
+
+        /// <summary>
+        /// For the "Paid in", "Paid out", "Petty" and "Expense" figures: a reversed entry and its reversal are left
+        /// out of both. The expected cash counts the two, which cancel each other.
+        /// </summary>
+        internal const string Standing =
+            "reverses_id IS NULL AND id NOT IN (SELECT reverses_id FROM cash_movements WHERE reverses_id IS NOT NULL)";
 
         /// <summary>Card takings by company. The source joins bills b to bill_payments p and ends in a WHERE clause.</summary>
         internal static List<CardTotal> CardTotals(SQLiteConnection conn, string source, params (string, object)[] args)

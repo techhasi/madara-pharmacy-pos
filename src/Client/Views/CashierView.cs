@@ -204,6 +204,7 @@ namespace Madara.Client.Views
             var menu = new ContextMenuStrip { Font = Theme.Body };
             menu.Items.Add("Opening", null, (s, e) => Run(OpenShift));
             menu.Items.Add("Paid in / out", null, (s, e) => Run(CashMovement));
+            if (api.Is("owner")) menu.Items.Add("Reverse paid in / out", null, (s, e) => Run(ReverseCashMovement));
             menu.Items.Add("Summary", null, (s, e) => Run(Summary));
             menu.Items.Add("Count cash", null, (s, e) => Run(CountCash));
             menu.Items.Add("Close shift", null, (s, e) => Run(() => CloseShift()));
@@ -274,7 +275,17 @@ namespace Madara.Client.Views
             right.Controls.Add(Terminal);
             right.Controls.Add(save);
             right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6 });
-            right.Controls.Add(clear);
+            if (api.Is("preparer", "cashier", "owner"))
+            {
+                var under = Columns(50, 50);
+                under.Dock = DockStyle.Bottom;
+                under.Height = 36;
+                var cancelSlip = Theme.KeyHint(Make.Button("Cancel slip", () => Run(CancelSlip), Color.Firebrick), "Del");
+                under.Controls.Add(Stretch(cancelSlip), 0, 0);
+                under.Controls.Add(Stretch(clear), 1, 0);
+                right.Controls.Add(under);
+            }
+            else right.Controls.Add(clear);
 
             Controls.Add(_middle);
             Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 });
@@ -566,7 +577,8 @@ namespace Madara.Client.Views
 
         public override bool HandleKey(Keys key)
         {
-            if (key == Keys.F5) Run(Pay);
+            if (key == Keys.Delete && Waiting.Focused && Api.Is("preparer", "cashier", "owner")) Run(CancelSlip);
+            else if (key == Keys.F5) Run(Pay);
             else if (key == Keys.F2) { SlipNo.Focus(); SlipNo.SelectAll(); }
             else if (key == Keys.F3) Run(RefreshWaiting);
             else if (key == (Keys.Control | Keys.U)) Customer.Focus();
@@ -678,6 +690,49 @@ namespace Madara.Client.Views
                 };
             });
             if (made != null && !AlreadySaved(made, "cash movement")) Say(done);
+        }
+
+        /// <summary>The owner undoes a paid in / out typed by mistake in a shift still open; both entries are kept.</summary>
+        internal async Task ReverseCashMovement()
+        {
+            var open = (await Api.Get<OpenCashMovementList>("cash-movements")).Movements;
+            if (open.Count == 0) { Ui.Info("There is no paid in or paid out to reverse in an open shift."); return; }
+            var labels = open.Select(m => $"{m.Cashier}  |  {CashKinds.FirstOrDefault(k => k.Code == m.Type).Words}  |  Rs {Money.Format(m.AmountCents)}" +
+                                          $"  |  {Fmt.Time(m.At)}  |  {m.Reason}  |  #{m.Id}").ToArray();
+            string done = null;
+            var made = await SendEntry("cash-reverse", "Reverse paid in / out", new[]
+            {
+                Field.Choice("movement", "Entry", labels), Field.Text("reason", "Reason (no patient or customer names)")
+            }, (v, last) =>
+            {
+                string reason = v["reason"].Trim();
+                int at = Array.IndexOf(labels, v["movement"]);
+                if (at < 0 || reason == "") { Ui.Error("Choose the entry and type the reason."); return null; }
+                var m = open[at];
+                string what = m.Id + "|" + reason;
+                if (what != last?.What && !Ui.ConfirmDestructive(
+                        $"Reverse Rs {Money.Format(m.AmountCents)}, {m.Reason}?\nBoth entries are kept. The drawer is expected to hold what it held before it.")) return null;
+                done = $"Reversed Rs {Money.Format(m.AmountCents)}, {m.Reason}.";
+                return new Unanswered
+                {
+                    What = what, Path = $"cash-movements/{m.Id}/reverse",
+                    Body = new CashReverseRequest { Reason = reason, RequestId = Guid.NewGuid().ToString() }
+                };
+            });
+            if (made != null && !AlreadySaved(made, "reversal")) Say(done);
+        }
+
+        /// <summary>A printed slip nobody will pay: its stock is free again at once instead of when it expires.</summary>
+        internal async Task CancelSlip()
+        {
+            if (_charging) { Say("Waiting for the terminal - finish or cancel it there first."); return; }
+            if (Slip == null) { Ui.Error("Choose or load the slip first."); return; }
+            var slip = Slip;
+            if (!Ui.ConfirmDestructive($"Cancel slip {slip.SlipNo}? Its stock is released and it cannot be paid.")) return;
+            await Api.Post<JObject>($"slips/{slip.Id}/cancel", new CancelRequest { Reason = "cancelled at the cashier" });
+            Clear();
+            await RefreshWaiting();
+            Say($"Slip {slip.SlipNo} cancelled.");
         }
 
         internal async Task Summary()

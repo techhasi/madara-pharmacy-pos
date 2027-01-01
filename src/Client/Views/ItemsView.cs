@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Madara.Shared;
+using Newtonsoft.Json.Linq;
 
 namespace Madara.Client.Views
 {
@@ -55,6 +56,7 @@ namespace Madara.Client.Views
             {
                 top.Controls.Add(Make.Button("New item", () => Run(Add), Theme.Accent));
                 top.Controls.Add(Make.Button("Edit", () => Run(Edit)));
+                top.Controls.Add(Theme.KeyHint(Make.Button("Remove", () => Run(Remove), Color.Firebrick), "Del"));
             }
             top.Controls.Add(Theme.KeyHint(Make.Button("Batches", () => Run(Batches)), "Enter"));     // Enter on the list
             top.Controls.Add(Make.Button("Print label", () => Run(PrintLabel)));
@@ -158,6 +160,25 @@ namespace Madara.Client.Views
             }
             Say($"{item.Code} saved.");
             await LoadData();
+        }
+
+        public override bool HandleKey(Keys key)
+        {
+            if (key != Keys.Delete || !List.Focused || !Api.CanManageStock) return false;
+            Run(Remove);
+            return true;
+        }
+
+        /// <summary>Takes a product out of use. Nothing is deleted; its sales and batches stay.</summary>
+        internal async Task Remove()
+        {
+            var item = List.Selected<ItemRow>();
+            if (item == null) { Ui.Info("Select a product first."); return; }
+            if (!Ui.ConfirmDestructive($"Remove {item.Name} from the product lists? Past sales are kept. " +
+                    "To bring it back, add it again with the same code and name.")) return;
+            await Api.Post<JObject>($"items/{item.Id}/deactivate", new { });
+            await LoadData();
+            Say(item.Name + " removed.");
         }
 
         internal async Task PrintLabel()

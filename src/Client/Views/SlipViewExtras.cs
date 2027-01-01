@@ -321,10 +321,18 @@ namespace Madara.Client.Views
             var labels = quotes.Select(q => $"{q.QuoteNo}  |  Rs {Money.Format(q.TotalCents)}  |  until {q.ValidUntil}").ToArray();
             var v = Ui.Ask("Quotations", new[]
             {
-                Field.Choice("quote", "Quotation", labels), Field.Choice("action", "Action", new[] { "Reprint", "Convert to slip" })
+                Field.Choice("quote", "Quotation", labels), Field.Choice("action", "Action", new[] { "Reprint", "Convert to slip", "Remove" })
             });
             if (v == null) return;
-            var quote = await Api.Get<QuotationDto>("quotations/" + quotes[Math.Max(0, Array.IndexOf(labels, v["quote"]))].Id);
+            var chosen = quotes[Math.Max(0, Array.IndexOf(labels, v["quote"]))];
+            if (v["action"] == "Remove")
+            {
+                if (!Ui.ConfirmDestructive($"Remove quotation {chosen.QuoteNo}? It leaves the quote list.")) return;
+                await Api.Post<JObject>($"quotations/{chosen.Id}/remove", new { });
+                Say($"Quotation {chosen.QuoteNo} removed.");
+                return;
+            }
+            var quote = await Api.Get<QuotationDto>("quotations/" + chosen.Id);
             if (v["action"] == "Reprint") { if (await PrintQuote(quote)) await PrintLog.Add(Api, "quotation", quote.QuoteNo); return; }
 
             if (Lines.Count > 0) { Ui.Error("Finish or hold the current sale first."); return; }

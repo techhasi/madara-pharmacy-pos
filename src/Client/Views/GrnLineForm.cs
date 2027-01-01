@@ -75,7 +75,7 @@ namespace Madara.Client.Views
             var quantities = new List<Control> { Input("ordered", "Ordered" + count, 120), Input("received", "Received" + count, 130), Input("free", packs ? "Bonus packs" : "Bonus units", 110) };
             if (packs) quantities.AddRange(new[] { Input("loose", "Loose units", 110), Input("loosefree", "Bonus units", 110) });
             Row(quantities.ToArray());
-            Row(Make.Button("Add another batch of this line", AddBatch), _added = Note(Theme.Ink));
+            Row(Make.Button("Add another batch of this line", AddBatch), Make.Button("Remove last batch", RemoveBatch), _added = Note(Theme.Ink));
             Row(Input("cost", packs ? "Cost of one pack (Rs)" : "Unit cost (Rs)", 170), Input("discount", "Discount %", 100),
                 Input("mrp", "Retail / MRP (Rs)", 160), Make.Field("Printed price is", RetailBasis = Make.Combo(110), 130));
             Row(Input("sell", "Selling price per unit (Rs)", 200, Price(item.SellingPriceCents)),
@@ -191,12 +191,23 @@ namespace Madara.Client.Views
             };
         }
 
+        private void ShowBatches()
+            => _added.Text = _batches.Count == 0 ? "" : "Batches so far: " + string.Join("; ", _batches.Select(b => $"{b.Batch} to {b.Expiry}, {b.Received + b.Loose} + {b.Free + b.LooseFree} bonus"));
+
+        /// <summary>Takes back the batch added last, before the line is added.</summary>
+        internal void RemoveBatch()
+        {
+            if (_batches.Count == 0) return;
+            _batches.RemoveAt(_batches.Count - 1);
+            ShowBatches();
+        }
+
         internal void AddBatch()
         {
             var batch = ReadBatch();
             if (batch == null) return;
             _batches.Add(batch);
-            _added.Text = "Batches so far: " + string.Join("; ", _batches.Select(b => $"{b.Batch} to {b.Expiry}, {b.Received + b.Loose} + {b.Free + b.LooseFree} bonus"));
+            ShowBatches();
             foreach (var name in BatchBoxes) if (_boxes.TryGetValue(name, out var box)) box.Text = "";
             _boxes["batch"].Focus();
         }

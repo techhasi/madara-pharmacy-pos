@@ -111,7 +111,7 @@ namespace Madara.Client.Views
                 Theme.KeyHint(Make.Button("Unlink order", LeaveOrder), "F4")));
             Controls.Add(OrderPanel);      // added second, so it sits beside the lines and below the rows above them
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Item / supplier's code / barcode", Item, 210), InPacks, Make.Button("Add line", () => Run(AddLine)),
-                Make.Button("Remove line", RemoveLine), Make.Button("New item", () => Run(NewItem))));
+                Theme.KeyHint(Make.Button("Remove line", RemoveLine), "Del"), Make.Button("New item", () => Run(NewItem))));
             Controls.Add(Make.Row(DockStyle.Top, Make.Field("Invoice gross (Rs)", Gross, 100), Make.Field("Discount (Rs)", Discount, 90),
                 Make.Field("VAT (Rs)", Vat, 75), Make.Field("Invoice net (Rs)", InvoiceValue, 100), Make.Field("Discount not on lines", ExtraDiscount, 140),
                 Make.Field("Due (blank = credit days)", DueDate, 160)));
@@ -149,6 +149,7 @@ namespace Madara.Client.Views
 
         public override bool HandleKey(Keys key)
         {
+            if (key == Keys.Delete && Lines.Focused) { RemoveLine(); return true; }
             if ((key != Keys.F2 && key != Keys.F4) || _order == null) return false;
             if (key == Keys.F2) Run(EnterOrderLine);
             else LeaveOrder();

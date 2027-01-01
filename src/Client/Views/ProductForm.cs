@@ -97,7 +97,8 @@ namespace Madara.Client.Views
             Barcode.Leave += (s, e) => AcceptButton = SaveButton;
             Barcode.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; AddBarcode(); } };
             Section("Barcodes", Make.Field("Scan or type a barcode", Barcode, 220), Make.Button("Add barcode", AddBarcode), Barcodes,
-                Make.Button("Remove", RemoveBarcode));
+                Theme.KeyHint(Make.Button("Remove", RemoveBarcode), "Del"));
+            Barcodes.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) { e.Handled = true; RemoveBarcode(); } };
 
             SaveButton = Theme.KeyHint(Make.Button("Save", async () => await Save(), Theme.Accent), "Enter");
             var cancel = Theme.KeyHint(Make.Button("Cancel", Close), "Esc");
@@ -156,11 +157,15 @@ namespace Madara.Client.Views
             try
             {
                 if (_id == null)
-                    await _api.Post<JObject>("items", new CreateItemRequest
+                {
+                    var made = await _api.Post<JObject>("items", new CreateItemRequest
                     {
                         Code = SavedCode, Name = details.Name, UnitName = Unit.Text, PackSize = pack,
                         IsSchedule3 = Schedule3.Checked, IsNonReturnable = NonReturnable.Checked, Details = details
                     });
+                    if ((bool?)made["restored"] == true)
+                        Ui.Info($"{details.Name} had been removed and is back, with its earlier details and prices.\nUse Edit to change them.");
+                }
                 else
                 {
                     details.Active = Active.Checked;

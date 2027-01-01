@@ -57,7 +57,8 @@ namespace Madara.Client.Views
                 Make.Button("Return selected line", () => Run(AddFromBill)),
                 Make.Field("No bill? Code / barcode", Item, 190), Make.Button("Add", () => Run(AddWithoutBill))));
             Controls.Add(Make.Row(DockStyle.Bottom, Make.Field("Reason", Reason), 
-                Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear), Total));
+                Make.Button("Issue credit note", () => Run(Issue), Color.SteelBlue), Make.Button("Clear", Clear),
+                Theme.KeyHint(Make.Button("Remove line", RemoveReturn), "Del"), Total));
             var money = Make.Row(DockStyle.Bottom, Make.Field("Credit note no", CnNo), Make.Button("Find", () => Run(LoadNote)));
             if (api.Is("cashier", "owner")) money.Controls.Add(Make.Button("Refund cash", () => Run(Refund), Color.DarkGreen));
             _apply = Theme.KeyHint(Make.Button("Apply to account", () => Run(ApplyToAccount), Color.SteelBlue), "F8");
@@ -108,6 +109,7 @@ namespace Madara.Client.Views
 
         public override bool HandleKey(Keys key)
         {
+            if (key == Keys.Delete && Returns.Focused) { RemoveReturn(); return true; }
             if (key != Keys.F8 || !_apply.Visible) return false;
             Run(ApplyToAccount);
             return true;
@@ -195,8 +197,21 @@ namespace Madara.Client.Views
             Returns.Add(line, name, line.Qty, Money.Format(line.UnitPriceCents), line.ReturnStock ? "yes" : "no");
             Theme.ApplySort(Returns);
             _noReturns.Visible = false;
-            Total.Text = "Credit Rs " + Money.Format(Chosen.Sum(c => c.Request.Qty * c.Request.UnitPriceCents));
+            ShowTotal();
         }
+
+        /// <summary>Takes one line off the return being typed in; nothing was saved yet.</summary>
+        internal void RemoveReturn()
+        {
+            var line = Returns.Selected<CreditLineRequest>();
+            if (line == null) return;
+            Chosen.RemoveAll(c => c.Request == line);
+            Returns.Items.Remove(Returns.SelectedItems[0]);
+            _noReturns.Visible = Chosen.Count == 0;
+            ShowTotal();
+        }
+
+        private void ShowTotal() => Total.Text = "Credit Rs " + Money.Format(Chosen.Sum(c => c.Request.Qty * c.Request.UnitPriceCents));
 
         internal async Task Issue()
         {
@@ -213,7 +228,7 @@ namespace Madara.Client.Views
             Say($"Credit note {note.CnNo} issued for Rs {Money.Format(note.TotalCents)}");
             CnNo.Text = note.CnNo;
             await LoadNote();
-            Ui.Info($"Credit note {note.CnNo}\nValue: Rs {Money.Format(note.TotalCents)}");
+            Ui.Info($"Credit note {note.CnNo}\nValue: Rs {Money.Format(note.TotalCents)}" + BillActions.BroughtBack(note));
         }
 
         private void Clear()

@@ -58,12 +58,24 @@ namespace Madara.Service.Handlers
                 Db.WithImmediate(conn, () =>
                 {
                     // names that differ only in capitals would be two people who look the same on every screen
-                    if (conn.Scalar("SELECT id FROM users WHERE username=@u COLLATE NOCASE", ("@u", username)) != null)
-                        throw new HttpException(409, "username taken");
-                    id = conn.Insert("INSERT INTO users(username,display_name,pin_hash,role,active,can_manage_stock) VALUES(@u,@d,@p,@r,1,@m)",
-                        ("@u", username), ("@d", display), ("@p", hash), ("@r", main), ("@m", req.CanManageStock == true ? 1 : 0));
+                    var same = conn.Rows(Select + " WHERE username=@u COLLATE NOCASE", Map, ("@u", username));
+                    // the same person added again comes back, with the new PIN and roles; old bills stay theirs
+                    bool back = same.Count == 1 && !same[0].Active && string.Equals(same[0].DisplayName, display, System.StringComparison.OrdinalIgnoreCase);
+                    if (same.Count > 0 && !back)
+                        throw new HttpException(409, same[0].Active ? "username taken"
+                            : $"this username belongs to the removed user {same[0].DisplayName}; enter that full name to bring them back");
+                    if (back)
+                    {
+                        id = same[0].Id;
+                        username = same[0].Username;
+                        conn.Exec("UPDATE users SET active=1, pin_hash=@p, role=@r, can_manage_stock=@m, locked_until=NULL WHERE id=@id",
+                            ("@p", hash), ("@r", main), ("@m", req.CanManageStock == true ? 1 : 0), ("@id", id));
+                    }
+                    else
+                        id = conn.Insert("INSERT INTO users(username,display_name,pin_hash,role,active,can_manage_stock) VALUES(@u,@d,@p,@r,1,@m)",
+                            ("@u", username), ("@d", display), ("@p", hash), ("@r", main), ("@m", req.CanManageStock == true ? 1 : 0));
                     SaveRoles(conn, id, roles);
-                    Audit.Write(conn, info.UserId, "user_create", "user", id,
+                    Audit.Write(conn, info.UserId, back ? "user_restore" : "user_create", "user", id,
                         after: new { username, roles, can_manage_stock = req.CanManageStock == true });
                 });
                 if (main == "owner") OwnerKeys.Current.Refresh(conn, (int)id, req.Pin, hash);

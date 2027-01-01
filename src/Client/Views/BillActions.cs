@@ -76,8 +76,13 @@ namespace Madara.Client.Views
             Ui.Info($"{bill.BillNo} cancelled.\nCredit note {note.CnNo} for Rs {Money.Format(note.TotalCents)}.\n" +
                     (back ? "The items are back in stock.\n" : "The items were not put back into stock.\n") +
                     ((long?)r["account_reversed_cents"] > 0 ? $"Rs {Money.Format((long)r["account_reversed_cents"])} was taken off the pay later account.\n" : "") +
-                    CashBack(bill));
+                    CashBack(bill) + BroughtBack(note));
             return true;
         }
+
+        /// <summary>Said when a return to stock touched a product that was not on sale; empty otherwise.</summary>
+        internal static string BroughtBack(CreditNoteResponse note)
+            => string.Concat(note.BroughtBack.Select(name => $"\n{name} had been removed from Products. It is back, because units went back into stock."))
+               + string.Concat(note.SwitchedOff.Select(name => $"\n{name} is switched off for sale. The units are in stock but cannot be sold until Active is ticked on the product."));
     }
 }
