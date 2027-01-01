@@ -23,6 +23,27 @@ namespace Madara.Shared
         public List<MessageDto> Messages = new List<MessageDto>();
     }
 
+    /// <summary>The SMS (Bloomwire) settings. The token itself is never sent back.</summary>
+    public class SmsSettingsDto
+    {
+        public bool Enabled;
+        [JsonProperty("sender_id")] public string SenderId; [JsonProperty("promo_sender_id")] public string PromoSenderId;
+        [JsonProperty("token_set")] public bool TokenSet;
+        /// <summary>Why nothing is being sent, or null.</summary>
+        public string Problem;
+        /// <summary>Older messages waiting for the owner to say whether to send them.</summary>
+        [JsonProperty("held_count")] public int HeldCount;
+    }
+    public class SmsSettingsRequest
+    {
+        public bool Enabled;
+        [JsonProperty("sender_id")] public string SenderId; [JsonProperty("promo_sender_id")] public string PromoSenderId;
+        /// <summary>Blank keeps the saved token.</summary>
+        public string Token;
+    }
+    public class SmsTestSendRequest { public string Phone; }
+    public class SmsTestResult { public string Message; }
+
     /// <summary>The end-of-day figures of one date.</summary>
     public class ClosingMessageDto
     {

@@ -48,8 +48,15 @@ namespace Madara.Service.Handlers
         internal static bool Consents(SQLiteConnection conn, int customerId, string kind)
         {
             string column = kind == "promotion" ? "consent_promo" : kind == "refill" ? "consent_refill" : "1";
-            return conn.Long($"SELECT COUNT(*) FROM customers WHERE id=@id AND phone_enc IS NOT NULL AND {column}=1", ("@id", customerId)) == 1;
+            return conn.Long($"SELECT COUNT(*) FROM customers WHERE id=@id AND phone_enc IS NOT NULL AND {column}=1", ("@id", customerId)) == 1
+                   && !(kind == "promotion" && OptedOutOfOffers(conn, customerId));
         }
+
+        /// <summary>
+        /// The hook for a customer's own opt-out of offers, asked before a promotional message is queued and again before
+        /// it is sent. How a customer stops offers is not decided (OQ-383); until then the consent tick is the only record.
+        /// </summary>
+        private static bool OptedOutOfOffers(SQLiteConnection conn, int customerId) => false;
 
         private static string PhoneOf(SQLiteConnection conn, int customerId)
         {
@@ -78,6 +85,8 @@ namespace Madara.Service.Handlers
                     int? customer = req.CustomerId;
                     string phone = Normalise(customer == null ? req.Phone : PhoneOf(conn, customer.Value));
                     if (phone == null) throw new HttpException(400, customer == null ? "enter a valid phone number" : "this customer has no phone number");
+                    if (kind == "promotion" && channel == "sms" && Db.GetSetting(conn, "sms_sender_id_promo") == "")
+                        throw new HttpException(400, "set the sender ID for offers in Settings > SMS (Bloomwire) before sending offers", "no_offers_sender");
                     if (kind != "message")
                     {
                         // a number typed by hand still has to belong to a customer who agreed
@@ -194,7 +203,9 @@ namespace Madara.Service.Handlers
             {
                 string phone = Normalise(Db.GetSetting(conn, "owner_phone"));
                 string body = Summary(conn, date).Text;
-                var waiting = conn.Scalar("SELECT id FROM outbox_messages WHERE kind='closing' AND for_date=@d AND status='queued'", ("@d", date));
+                // one held for the owner's word is left as it is
+                var waiting = conn.Scalar(@"SELECT id FROM outbox_messages WHERE kind='closing' AND for_date=@d AND status='queued'
+                                              AND COALESCE(next_attempt_at,'')<>@h", ("@d", date), ("@h", Outbox.Held));
                 if (waiting == null) { id = Insert(conn, "sms", "closing", null, phone, body, date, by); return; }
                 id = Convert.ToInt64(waiting);
                 conn.Exec("UPDATE outbox_messages SET phone_enc=@p, body_enc=@b, attempts=0, next_attempt_at=NULL, last_error=NULL WHERE id=@id",

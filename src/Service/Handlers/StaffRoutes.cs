@@ -5,6 +5,12 @@ namespace Madara.Service.Handlers
     {
         internal static void Register(Router r)
         {
+            r.Add("GET", "/api/v1/sms", SmsHandler.Get);
+            r.Add("PUT", "/api/v1/sms", SmsHandler.Put);
+            r.Add("POST", "/api/v1/sms/test", SmsHandler.TestConnection);
+            r.Add("POST", "/api/v1/sms/test-send", SmsHandler.TestSend);
+            r.Add("POST", "/api/v1/sms/held/send", SmsHandler.SendHeld);
+            r.Add("POST", "/api/v1/sms/held/discard", SmsHandler.DiscardHeld);
             r.Add("GET", "/api/v1/messages", MessageHandler.List);
             r.Add("POST", "/api/v1/messages", MessageHandler.Create, 201);
             r.Add("POST", @"/api/v1/messages/(?<id>\d+)/cancel", MessageHandler.Cancel);

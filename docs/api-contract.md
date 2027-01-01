@@ -169,6 +169,8 @@ A request body over 1 MB is refused with `413`; a sign-in `station` over 64 char
 - Role: owner
 - Response 200: `{ settings: [{ key, value, updated_at, updated_by }] }`
 
+The SMS settings (`sms_*`) are neither listed nor changed here; see `/sms` in section 19.
+
 ### PUT /settings/{key}
 - Role: owner
 - Request: `{ value: string }`
@@ -573,7 +575,12 @@ All under /api/v1. Money is integer cents. Patient and message text is stored en
 
 | Method and path | Roles | Body / query | Answer |
 |---|---|---|---|
-| GET /messages | owner | `status=` | `{provider, owner_phone_set, messages:[{id, channel, kind, customer_id, phone, body, status, attempts, last_error, created_at, sent_at}]}`; `provider` is absent while none is set |
+| GET /sms | owner | | `{enabled, sender_id, promo_sender_id, token_set, problem, held_count}`; the token is never returned; `problem` says why sending is stopped |
+| PUT /sms | owner | `{enabled, sender_id, promo_sender_id, token}` (sender IDs: up to 11 letters or numbers; blank `token` keeps the saved one) | as GET; 400 on a bad value, or `enabled` without a sender ID and token. Audited without the token |
+| POST /sms/held/send, /sms/held/discard | owner | | as GET /sms; releases or cancels the messages queued before SMS was first switched on or before a restore |
+| POST /sms/test | owner | | `{message}` with the Bloomwire balance; 409 without a saved token; 502 `sms_failed` with the reason |
+| POST /sms/test-send | owner | `{phone}` (Sri Lankan mobile) | `{message}`; one fixed English SMS, not kept in the outbox; 400 bad number; 409 without sender ID and token; 502 `sms_failed`. Audited without the number |
+| GET /messages | owner | `status=` | `{provider, owner_phone_set, messages:[{id, channel, kind, customer_id, phone, body, status, attempts, last_error, created_at, sent_at}]}`; `provider` is absent while none is set (SMS off or no token) |
 | POST /messages | owner | `{channel: sms\|whatsapp, customer_id or phone, kind: message\|promotion\|refill, body}` | 201 `{id}`; 400 without the consent the kind needs |
 | POST /messages/{id}/cancel, /retry | owner | | cancel: queued or failed; retry: failed; else 409 |
 | GET /reports/closing-message | owner | `date=` (today) | `{date, text, bills, sales_cents, returns_cents, methods, cancelled_bills, cancelled_cents, expected_cash_cents, counted_cash_cents, open_shifts}` |
@@ -592,6 +599,13 @@ All under /api/v1. Money is integer cents. Patient and message text is stored en
 | POST /claims | cashier, pharmacist, owner | `{bill_id or bill_no, patient_name, patient_age (0..130), doctor}` | 201 claim (`patient_age` is null on claims made before it was asked); 409 for a cancelled bill, a fully returned one (`fully_returned`) or a bill that has a claim |
 | POST /claims/{id}/print | cashier, pharmacist, owner | | call after the page has gone to the printer; `copy` true after the first; 409 if the bill was cancelled, or if it was fully returned and the claim was never printed |
 | POST /claims/{id}/delete | owner | `{reason}` (1 to 100 characters) | erases the claim with its patient details; 400 if the reason names the patient or doctor; audit keeps claim id, bill id and reason; the bill may be claimed again |
+
+SMS goes through Bloomwire (`api.unecast.com/v2`). `promotion` is sent from `promo_sender_id` only, at priority 0 (POST /messages
+answers 400 `no_offers_sender` without one), the other kinds from `sender_id` at priority 2. A message fails at once when
+Bloomwire rejects it (other 4xx), the number is not a Sri Lankan mobile or the channel is WhatsApp; network errors, timeouts and
+5xx are tried 3 times; 429 ends the run without using a try. On 401 to 404 messages stay `queued` and nothing more is sent
+until PUT /sms or a successful test. A retry after a timeout can send a message twice. A message cut off while sending becomes
+`failed` ("interrupted, may have been sent"). `last_error` never holds Bloomwire's own text.
 
 GET /reports/dashboard also answers `non_moving` (top 10 by cost value, with `count`) and `targets`
 `{month, month_target_cents, month_net_cents, today_target_cents, today_net_cents}`.

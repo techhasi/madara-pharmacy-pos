@@ -167,12 +167,12 @@ namespace Madara.Client.Views
             Settings.Visible = false;
 
             var menu = new Panel { Dock = DockStyle.Left, Width = 160 };
-            var names = Known.Select(k => k.Section).Distinct().Concat(new[] { "Other", PrinterSection, FavouriteSection }).ToList();
+            var names = Known.Select(k => k.Section).Distinct().Concat(new[] { SmsSection, "Other", PrinterSection, FavouriteSection }).ToList();
             foreach (var name in Enumerable.Reverse(names))
             {
                 var button = new FlatButton { Text = name, Dock = DockStyle.Fill, Kind = ButtonKind.Tile };
                 button.Click += (s, e) => { _section = name; ShowSection(); };
-                var slot = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 0, 0, 5) };      // all nine on a 1280x720 screen
+                var slot = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 0, 0, 5) };      // all ten on a 1280x720 screen
                 slot.Controls.Add(button);
                 menu.Controls.Add(slot);
                 Sections.Insert(0, button);
@@ -193,6 +193,7 @@ namespace Madara.Client.Views
             card.Controls.Add(_printers);
             card.Controls.Add(Settings);
             card.Controls.Add(FavouritePanel());
+            card.Controls.Add(SmsPanel());
             card.Controls.Add(_title);
 
             var save = Make.Button("Save", () => Run(Save), Color.DarkGreen);
@@ -223,6 +224,7 @@ namespace Madara.Client.Views
             Inputs.Clear();
             foreach (var s in _all)
                 Inputs[(string)s["key"]] = new TextBox { Multiline = IsList((string)s["key"]), Text = Shown((string)s["key"], (string)s["value"]), Font = Theme.Input };
+            await LoadSms();
             ShowSection();
         }
 
@@ -237,9 +239,11 @@ namespace Madara.Client.Views
             bool printer = _section == PrinterSection;
             _title.Text = printer ? "Receipt printer for this counter" : _section == "Labels" ? "Dosage labels" : _section;
             bool favourites = _section == FavouriteSection;
+            bool sms = _section == SmsSection;
             _printers.Visible = printer;
-            _form.Visible = !printer && !favourites;
+            _form.Visible = !printer && !favourites && !sms;
             ShowFavourites(favourites);
+            _smsPanel.Visible = sms;
             if (printer) ShowPrinters();
 
             Settings.Items.Clear();
@@ -326,6 +330,7 @@ namespace Madara.Client.Views
         /// <summary>Writes every changed setting, and the printer choice for this PC.</summary>
         internal async Task Save()
         {
+            if (SmsChanged || _sms?.Problem != null) await SaveSms();      // saving lets a refused account try again
             if (LabelPrinters != null && LabelShown != _shownLabel) SaveLabelPrinter();
             // a saved printer that is unplugged today shows as the default: leave it unless another is picked
             var picked = Printers.FirstOrDefault(p => p.Checked);

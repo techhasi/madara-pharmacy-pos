@@ -46,6 +46,8 @@ namespace Madara.Service
             Backup.Current = _backups = new Backup(dataDir);
 
             Guard("backup start", () => { _backups.DeleteUnfinished(); _backups.NoteStart(); });
+            Guard("interrupted messages", Messaging.Outbox.FailInterrupted);
+            Guard("SMS settings", () => { using (var conn = Db.Open()) SmsHandler.ApplyProvider(conn); });
 
             _server = new HttpServer(prefix, BuildRoutes());
             _server.Start();

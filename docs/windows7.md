@@ -10,7 +10,7 @@ Windows.
 |---|---|---|
 | Screen scaling (DPI) | Only `SetProcessDPIAware` (Vista and later). No per-monitor calls, no `shcore.dll`, no `app.manifest`. | The call no longer stops the program if it is missing. |
 | Other Windows calls | Besides `user32.dll`, only the service's `bcrypt.dll` imports in `Security/OwnerKeys.cs` (PBKDF2 for backup PINs); they are available on Windows 7. | Nothing. |
-| HTTPS (TLS 1.2) | Nothing sends HTTPS from .NET yet (SMS messages are only queued). | The service asks for TLS 1.2 at start, for a later SMS gateway. |
+| HTTPS (TLS 1.2) | Only the service sends HTTPS from .NET (SMS through Bloomwire), and only the main PC runs it. | The service asks for TLS 1.2 at start. |
 | Fonts | Segoe UI, Segoe UI Semibold, Arial and Iskoola Pota (Sinhala) come with Windows 7. Menu icons are drawn by the program. No emoji. | Nothing. Three symbols are on the list below. |
 | SQLite | `x86\SQLite.Interop.dll` and `x64\SQLite.Interop.dll` are both built; the service picks by the PC. | A test checks both are there. Copy both folders. |
 | Service install | `New-Service`, `sc.exe`, `icacls`, `netsh advfirewall` exist on Windows 7. | Nothing. |
@@ -47,4 +47,4 @@ Windows 7 has had no security updates since Microsoft ended them. Keep these PCs
 - Receipt, label and barcode scanner drivers.
 - Excel and PDF export.
 - Off-site backup programs: current Google Drive and rclone releases may not support Windows 7 (not checked, OQ-263).
-- A later SMS gateway: Windows 7 has fewer TLS cipher suites, so test against the chosen company.
+- SMS (Bloomwire): use "Test connection" in Settings on the main PC. Older Windows has fewer TLS cipher suites; this has not been tried against Bloomwire.

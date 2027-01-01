@@ -461,6 +461,7 @@ namespace Madara.Service
                     }
                     catch (CryptographicException) { throw new InvalidDataException(Damaged); }
                     Verify(temp);
+                    HoldMessages(temp);
                     if (System.IO.File.Exists(db))       // fails if a command-line tool still has it open
                         using (System.IO.File.Open(db, FileMode.Open, FileAccess.Read, FileShare.None)) { }
 
@@ -536,6 +537,21 @@ namespace Madara.Service
         {
             if (old == null) System.IO.File.Delete(key);
             else if (!System.IO.File.ReadAllBytes(key).SequenceEqual(old)) AtomicFile.Write(key, old, hidden: true);
+        }
+
+        /// <summary>
+        /// A message waiting in a backup may have been sent since, so none goes without the owner's word. One caught
+        /// mid-send is held with the rest.
+        /// </summary>
+        private static void HoldMessages(string db)
+        {
+            using (var conn = new SQLiteConnection(new SQLiteConnectionStringBuilder { DataSource = db, FailIfMissing = true }.ToString()))
+            {
+                conn.Open();
+                if (conn.Long("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='outbox_messages'") == 0) return;
+                conn.Exec("UPDATE outbox_messages SET status='queued', last_error='interrupted, may have been sent' WHERE status='sending'");
+                Messaging.Outbox.HoldWaiting(conn);
+            }
         }
 
         private static void Verify(string db)

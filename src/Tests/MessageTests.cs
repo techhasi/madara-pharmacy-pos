@@ -14,10 +14,12 @@ namespace Madara.Tests
         public bool Fail;
         public readonly List<(string Channel, string Phone, string Body)> Sent = new List<(string, string, string)>();
         public string Name => "Test provider";
-        public void Send(string channel, string phone, string body)
+        public bool Blocked => false;
+        public string Send(string channel, string kind, string phone, string body)
         {
             if (Fail) throw new InvalidOperationException("rejected for " + phone);
             Sent.Add((channel, phone, body));
+            return null;
         }
     }
 
@@ -107,7 +109,7 @@ namespace Madara.Tests
         }
 
         [Fact]
-        public void A_cancelled_message_is_never_sent_and_a_cut_off_send_is_tried_again()
+        public void A_cancelled_message_is_never_sent_and_a_cut_off_send_is_left_to_the_owner()
         {
             var owner = T.Login("owner", "O1");
             int id = (int)owner.Ok("messages", Message())["id"];
@@ -119,8 +121,12 @@ namespace Madara.Tests
 
             owner.Ok("messages", Message());
             T.Sql("UPDATE outbox_messages SET status='sending' WHERE status='queued'");
+            Assert.Equal(0, Outbox.ProcessDue());           // it may have gone: never sent again by itself
+            Assert.Empty(fake.Sent);
+            Assert.Equal("failed", (string)First(owner)["status"]);
+            Assert.Equal("interrupted, may have been sent", (string)First(owner)["last_error"]);
+            owner.Ok($"messages/{(int)First(owner)["id"]}/retry");
             Assert.Equal(1, Outbox.ProcessDue());
-            Assert.Equal(2, (int)First(owner)["attempts"]);
         }
 
         [Fact]
@@ -137,6 +143,7 @@ namespace Madara.Tests
             Assert.Equal(400, owner.Post("messages", Message("0711111111", kind: "refill")).Status);
             owner.Ok("messages", To(none, "message"));
             owner.Ok("messages", To(refill, "refill"));
+            T.Sql("INSERT INTO settings(key,value) VALUES('sms_sender_id_promo','MadaraAds')");
             owner.Ok("messages", Message("072 222 2222", kind: "promotion"));
             Assert.Equal(promo, T.Count("SELECT customer_id FROM outbox_messages WHERE kind='promotion'"));
 

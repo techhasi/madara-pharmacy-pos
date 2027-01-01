@@ -501,6 +501,16 @@ until the owner turns them on. Is there shop Wi-Fi, and is that acceptable? Came
 
 **OQ-120 - Messages** Which SMS or WhatsApp provider (bulk SMS from Dialog, Mobitel, Hutch, Notify.lk, WhatsApp Business), sender
 name, who pays, and does the main PC have internet? Assumed: English only; nothing is sent until a provider is set.
+**Partly answered (owner, 2027-01-01):** Bloomwire (SMS only; WhatsApp messages are marked failed). Built against the Unecast SMS
+REST API; the owner enters the sender ID and API token in Settings. Sender ID registration is still pending. The format of a
+successful send reply is not documented, so any 2xx without `"status":"error"` counts as sent. A request that times out may
+already have been accepted: chosen to retry it (3 tries in all), so a message can arrive (and be charged) twice rather than
+be lost. Offers use only the promotional sender ID, at bulk priority: with none set, offers are refused and any already queued
+wait. An account refusal (401, 402, 403, 404) stops all sending until the SMS settings are saved or a test connection
+succeeds. Messages queued before SMS was first switched on, or before a restore, are held until the owner chooses "Send them"
+or "Don't send". A send cut off by a power cut or stop is marked failed, not resent.
+Still open: message language (English or Sinhala, which costs more per message), which messages besides the daily closing
+SMS, and whether a longer internet outage than the 15 minutes of retries should keep messages waiting instead of failing them.
 
 **OQ-121 - What messages are sent** Assumed: the closing message to the owner's phone, plus messages the owner writes. Promotions
 need promotion consent, refill reminders need refill consent. Are pay later balance reminders or automatic refill reminders wanted?
@@ -817,3 +827,17 @@ and backups grow with it. Is everything kept for ever, or may old years be archi
 
 **OQ-382 - Response time the shop expects** Only item search has a stated limit (200 ms, US-01). What is acceptable for
 owner reports over a year and for the longest lists (expiry, reorder, cheques)?
+
+## Customer SMS (owner asked 2027-01-01; not built)
+
+**OQ-383 - Consent for offers** How does a customer agree to offers (spoken and ticked by staff, signed form, by SMS), and how do
+they stop them (tell the counter, call the shop, reply to the SMS)? Bloomwire replies are not read by the system. Assumed until
+answered: the consent tick on the customer is the only record; it is checked when a promotion is queued and again before it is sent.
+Known limit (review, 2027-01-01): an offer refused by Bloomwire as a sender-ID problem (403) holds the whole queue, closing SMS
+included, until the owner cancels that offer. No screen sends offers yet; fix before offers are built (hold only offers).
+
+**OQ-384 - Reminder rules** What triggers a medicine buying reminder: a purchase, or a date the staff enter? How many days after
+purchase? Set per medicine, per customer, or both, and who sets it? What if they have already bought again?
+
+**OQ-385 - Medicine names in reminders** May a reminder name the medicine? An SMS can be read by others and can reveal an illness.
+Assumed until answered: it does not.

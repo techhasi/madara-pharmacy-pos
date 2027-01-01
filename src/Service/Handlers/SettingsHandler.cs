@@ -82,7 +82,8 @@ namespace Madara.Service.Handlers
             using (var conn = Db.Open())
                 return new
                 {
-                    settings = conn.Rows("SELECT key,value,updated_at,updated_by FROM settings ORDER BY key",
+                    settings = conn.Rows(// the SMS settings hold a secret and have their own endpoints (SmsHandler)
+                        "SELECT key,value,updated_at,updated_by FROM settings WHERE key NOT LIKE 'sms!_%' ESCAPE '!' ORDER BY key",
                         r => new SettingDto { Key = r.Str(0), Value = r.Str(1), UpdatedAt = r.Str(2), UpdatedBy = r.Int(3) })
                 };
         }
@@ -93,6 +94,7 @@ namespace Madara.Service.Handlers
             string key = rc.RouteParam("key");
             var req = rc.Required<UpdateSettingRequest>();
             if (req.Value == null) throw new HttpException(400, "value required");
+            if (key.StartsWith(SmsHandler.KeyPrefix)) throw new HttpException(404, "setting not found");
             // the whole value: "$" alone lets a final line break through, and "1\n" is not "1" to whoever reads it
             if (Rules.TryGetValue(key, out var rule) && Regex.Match(req.Value, rule) is var m && (!m.Success || m.Length != req.Value.Length))
                 throw new HttpException(400, "invalid value for " + key);

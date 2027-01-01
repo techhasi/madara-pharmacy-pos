@@ -105,7 +105,8 @@ namespace Madara.Client
             try
             {
                 // a backup with its upload takes far longer than a sale
-                var limit = path == "backup/run" ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(10);
+                // a test SMS waits for the SMS company, which the service gives 15 seconds
+                var limit = path == "backup/run" ? TimeSpan.FromMinutes(5) : TimeSpan.FromSeconds(path.StartsWith("sms/") ? 30 : 10);
                 using (var cancel = new System.Threading.CancellationTokenSource(limit))
                     response = await _http.SendAsync(request, cancel.Token);
                 text = await response.Content.ReadAsStringAsync();
