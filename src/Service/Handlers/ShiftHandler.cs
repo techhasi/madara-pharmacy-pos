@@ -11,8 +11,13 @@ namespace Madara.Service.Handlers
         // the same ceiling as a supplier payment; far above any drawer, far below where the sums overflow
         private const long MaxCents = 1_000_000_000_000;
 
+        /// <summary>Supplier bills paid from this drawer; a reversed one is money that never left it.</summary>
+        internal static long SupplierBills(SQLiteConnection conn, long shiftId) => conn.Long(
+            "SELECT COALESCE(SUM(amount_cents),0) FROM supplier_payments WHERE shift_id=@id AND id NOT IN " +
+            ReversalHandler.Ids("supplier_payment"), ("@id", shiftId));
+
         /// <summary>
-        /// Opening float + cash taken (less change given) + paid in - paid out - petty - expense.
+        /// Opening float + cash taken (less change given) + paid in - paid out - petty - expense - supplier bills paid.
         /// A cancelled bill stays in: the customer holds a credit note, so no cash left the drawer.
         /// A cash refund is a paid_out movement that names its credit note (CreditNoteHandler.Refund).
         /// </summary>
@@ -23,7 +28,7 @@ namespace Madara.Service.Handlers
               - COALESCE((SELECT SUM(b.change_cents) FROM bills b WHERE b.shift_id=s.id),0)
               + COALESCE((SELECT SUM(CASE WHEN type='paid_in' THEN amount_cents ELSE -amount_cents END)
                             FROM cash_movements WHERE shift_id=s.id),0)
-            FROM shifts s WHERE s.id=@id", ("@id", shiftId));
+            FROM shifts s WHERE s.id=@id", ("@id", shiftId)) - SupplierBills(conn, shiftId);
 
         // ── POST /api/v1/shifts/open ─────────────────────────────────────────
         public static object Open(RequestContext rc)
@@ -137,6 +142,7 @@ namespace Madara.Service.Handlers
                         }, ("@id", id))[0];
                     result.Cards = CardTotals(conn, "bills b CROSS JOIN bill_payments p ON p.bill_id=b.id WHERE b.shift_id=@id", ("@id", id));
                     result.CardInCents = result.Cards.Sum(c => c.AmountCents);
+                    result.SupplierBillsCents = SupplierBills(conn, id);
                     // refunds have their own figure, so they are left out of paid out
                     var moved = conn.Rows(@"SELECT type, SUM(amount_cents) FROM cash_movements
                                             WHERE shift_id=@id AND credit_note_id IS NULL AND " + Standing + " GROUP BY type",

@@ -289,6 +289,10 @@ cancel a mistaken payment, a bounced cheque or a return. Who may do it?
 
 **OQ-64 - Cash paid to a supplier from the drawer** A supplier payment does not change the shift's expected cash; the
 cashier still records a paid-out. Should the two be linked?
+Answered (owner, 2027-01-02): "some types of bills given by suppliers will be paid from cash on cashier". Built: goods
+received can be marked "Pay at cashier"; Cashier menu > Supplier bills (F9) records the cash payment against that bill and
+takes it off the shift's expected cash, so no paid-out is recorded for it. "Paid now" and payments on the Suppliers screen
+still leave the drawer alone. See OQ-440 to OQ-444.
 
 **OQ-65 - Opening balances** What is owed on the day of go-live is not imported. Goods received before invoice values
 were recorded count at the value of their lines, with no due date.
@@ -897,3 +901,33 @@ anonymised customer (suppliers are refused). Should it be refused for customers 
 **OQ-420 - Del on lines not yet saved** "Del never removes without a confirm" was applied to what is already saved (stock count figures and notes, favourite items).
 Assumed: Del and Remove still take a line off at once where nothing is saved yet: sale cart, goods received lines, purchase order lines, customer return lines,
 supplier return quantities and product barcodes in the open form (a question on each would slow the counter). Should these ask too, with No as the default?
+
+## Supplier bills paid at the cashier (2027-01-02)
+
+**OQ-440 - Part payment** Assumed: the cashier may pay part of a bill; the rest stays on the list. Should it be the whole
+bill only?
+
+**OQ-441 - Returns and money paid without naming the invoice** Assumed, so nothing is paid twice in cash: both lower what
+the cashier is offered. A return comes off the bill its goods came on first (a bill wholly returned is not offered; VAT or
+rounding above the return value stays due). Then each comes off the bills already received at that time, those marked
+"Pay at cashier" before pay later ones, oldest first; what is left over comes off later bills. So money meant for an old
+pay later bill lowers the marked bill instead, and the old one stays owed. The Suppliers screen is not changed. Right?
+
+**OQ-442 - Reversing after the shift is closed** Assumed, as for paid in / out: a bill paid at the cashier can be reversed
+only while that shift is open. After closing, a wrong entry cannot be undone. Should the owner be able to, leaving the
+counted shift as it was?
+
+**OQ-443 - Marking a bill** Assumed: "Pay at cashier" is ticked when the goods are received, by whoever may confirm them.
+A bill saved as pay later cannot be marked afterwards, nor a marked one unmarked (the owner can still pay it on the
+Suppliers screen). Is a way to change it needed?
+
+**OQ-444 - Who pays, and what they see** Assumed: cashier or owner, each from their own open shift. The cashier sees the
+amount due of marked bills (no item costs). The drawer is not checked for enough cash, and no receipt is printed for the
+supplier. Is a printed voucher to be signed wanted?
+
+**OQ-430 - Typing a quantity on a sale line - answered (owner, 2027-01-02: yes, as built)** Built (owner asked on 2027-01-02 to type the quantity of an added medicine): the number typed is how many
+of the medicine are on the sale, over all its batch lines. More takes the earliest-expiry batch first; fewer comes off the last line first; 0 takes the
+medicine off without asking (as OQ-420). After a scan the cursor stays in Search: Enter on the empty box opens the quantity of that line. Is that right?
+
+**OQ-431 - Barcode scanned into the quantity entry - answered (owner, 2027-01-02: this is ok)** Built: 6 or more characters typed there are a scanned barcode and go to Search, so no quantity
+above 99999 can be typed. Are any product barcodes in the shop shorter than 6 characters? Those would be read as a quantity (refused if not in stock).

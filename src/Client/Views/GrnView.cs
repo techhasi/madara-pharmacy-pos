@@ -34,7 +34,7 @@ namespace Madara.Client.Views
         /// <summary>InvoiceValue is the net: what the invoice says is to be paid.</summary>
         internal readonly TextBox InvoiceNo, InvoiceDate, Item, Gross, Discount, InvoiceValue, ExtraDiscount, DueDate;
         internal readonly TextBox Vat, ChequeNo, ChequeDate, Payee;
-        internal readonly CheckBox CashBill, PaidNowBox;
+        internal readonly CheckBox CashBill, PaidNowBox, AtCashierBox;
         internal readonly ComboBox PaidMethod;
         internal readonly Label Totals;
         /// <summary>The chosen supplier's last GRN, what is owed and the credit limit.</summary>
@@ -72,6 +72,7 @@ namespace Madara.Client.Views
             Vat = Make.Box(80);
             CashBill = new CheckBox { Text = "Cash bill", AutoSize = true, Margin = new Padding(8, 12, 4, 4) };
             PaidNowBox = new CheckBox { Text = "Paid now", AutoSize = true, Margin = new Padding(8, 12, 0, 4) };
+            AtCashierBox = new CheckBox { Text = "Pay at cashier", AutoSize = true, Margin = new Padding(8, 12, 0, 4) };
             PaidMethod = Make.Combo(90);
             PaidMethod.Items.AddRange(new object[] { "cash", "cheque" });
             PaidMethod.SelectedIndex = 0;
@@ -121,14 +122,16 @@ namespace Madara.Client.Views
             Controls.Add(Totals);
             var cheque = new Control[] { Make.Field("Cheque no", ChequeNo, 90), Make.Field("Date (blank = today)", ChequeDate, 120), Make.Field("Payable to", Payee, 130) };
             var method = Make.Field("Paid by", PaidMethod, 100);
-            var bottom = Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen), PaidNowBox, method);
+            var bottom = Make.Row(DockStyle.Bottom, Make.Button("Save and add to stock", () => Run(Save), Color.DarkGreen), PaidNowBox, AtCashierBox, method);
             bottom.Controls.AddRange(cheque);
             void ShowPaid()
             {
                 method.Visible = PaidNowBox.Checked;
                 foreach (var c in cheque) c.Visible = PaidNowBox.Checked && (string)PaidMethod.SelectedItem == "cheque";
             }
-            PaidNowBox.CheckedChanged += (s, e) => ShowPaid();
+            // one or the other; neither ticked is pay later
+            PaidNowBox.CheckedChanged += (s, e) => { if (PaidNowBox.Checked) AtCashierBox.Checked = false; ShowPaid(); };
+            AtCashierBox.CheckedChanged += (s, e) => { if (AtCashierBox.Checked) PaidNowBox.Checked = false; };
             PaidMethod.SelectedIndexChanged += (s, e) => ShowPaid();
             ShowPaid();
             Controls.Add(bottom);
@@ -522,10 +525,11 @@ namespace Madara.Client.Views
             string paidBy, added = $"{Received.Count} line(s) added to stock.";
             try
             {
-                var confirmed = await Api.Post<JObject>($"grns/{_pendingGrn}/confirm", new ConfirmGrnRequest { PaidNow = paid });
+                var confirmed = await Api.Post<JObject>($"grns/{_pendingGrn}/confirm", new ConfirmGrnRequest { PaidNow = paid, PayAtCashier = AtCashierBox.Checked });
                 paidBy = (long?)confirmed["payment_id"] == null ? null      // left out or null: nothing was paid
                     : paid.Method == "cheque" ? "cheque " + paid.ChequeNo : "cash";
                 if (paidBy != null) note = $"\nPaid now by {paidBy}: Rs {Money.Format(net.Value)}." + note;
+                else if (AtCashierBox.Checked) note = $"\nTo be paid at the cashier: Rs {Money.Format(net.Value)}." + note;
             }
             catch (ApiException ex) when (ex.Code == "already_confirmed")
             {
@@ -536,7 +540,8 @@ namespace Madara.Client.Views
                 long amount = (long)saved["paid_cents"];
                 paidBy = amount == 0 ? null : (string)saved["paid_method"] == "cheque" ? "cheque " + saved["cheque_no"] : (string)saved["paid_method"];
                 added = $"This invoice was already saved as GRN {_pendingGrn}. Do not enter it again.";
-                note = paidBy == null ? "\nNo payment is recorded against it: it shows as owed to the supplier."
+                note = paidBy == null ? (bool?)saved["pay_at_cashier"] == true ? "\nIt is to be paid at the cashier."
+                        : "\nNo payment is recorded against it: it shows as owed to the supplier."
                     : $"\nIt is recorded as paid by {paidBy}: Rs {Money.Format(amount)}. Do not pay it again.";
             }
 
@@ -547,7 +552,7 @@ namespace Madara.Client.Views
             Received.Clear();
             Lines.Items.Clear();
             foreach (var box in new[] { InvoiceNo, Gross, Discount, Vat, InvoiceValue, ExtraDiscount, DueDate, ChequeNo }) box.Clear();
-            CashBill.Checked = PaidNowBox.Checked = false;
+            CashBill.Checked = PaidNowBox.Checked = AtCashierBox.Checked = false;
             LeaveOrder();
             ShowTotals();
             Say($"Goods received note {grn} added to stock.");

@@ -137,6 +137,7 @@ namespace Madara.Client
                 new PrintLine("Paid out", Money.Format(-s.PaidOutCents)),
                 new PrintLine("Petty cash", Money.Format(-s.PettyCents)),
                 new PrintLine("Expenses", Money.Format(-s.ExpenseCents)),
+                new PrintLine("Supplier bills paid", Money.Format(-s.SupplierBillsCents)),
                 new PrintLine("Expected in drawer", Money.Format(s.ExpectedCashCents), bold: true),
                 new PrintLine("Counted", Money.Format(s.CountedCashCents)),
                 new PrintLine("Variance", Money.Format(s.VarianceCents), bold: true),

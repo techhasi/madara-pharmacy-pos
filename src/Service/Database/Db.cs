@@ -175,6 +175,7 @@ namespace Madara.Service
                 Upgrade17.Apply(conn);
                 Upgrade18.Apply(conn);
                 Removals.Apply(conn);
+                CashierBills.Apply(conn);
                 SeedSettings(conn);
                 Upgrade18.RefreshStatistics(conn);
             }

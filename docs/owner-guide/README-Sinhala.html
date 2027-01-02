@@ -164,6 +164,7 @@
 <tr><th>බොත්තම හෝ යතුර</th><th>කරන දේ</th></tr>
 <tr><td>සෙවුම් කොටුව <b class="k">F3</b></td><td>Barcode එක scan කරන්න, නැත්නම් code එක හෝ නම type කරන්න.</td></tr>
 <tr><td><b>Add</b> <b class="k">F2</b></td><td>තෝරපු බෙහෙත සහ ප්‍රමාණය slip එකට දානවා.</td></tr>
+<tr><td><b>Set qty</b> <b class="k">Enter</b></td><td>තෝරපු පේළියේ ප්‍රමාණය type කරන්න: අංකය type කරන්න (නැත්නම් Enter ඔබන්න, නැත්නම් පේළිය double-click කරන්න), ඊට පස්සේ Enter. ඒ බෙහෙත sale එකේ තියෙන මුළු ප්‍රමාණය; 0 දැම්මොත් අයින් වෙනවා; Esc නම් අවලංගුයි. Scan කරපු ගමන්: Enter, අංකය, Enter.</td></tr>
 <tr><td>පේළියේ - / +, හෝ <b class="k">-</b> <b class="k">+</b></td><td>ඒ පේළියෙන් එකක් අඩු / එකක් වැඩි.</td></tr>
 <tr><td><b>Remove</b> <b class="k">Del</b></td><td>තෝරපු පේළිය අයින් කරනවා.</td></tr>
 <tr><td><b>Save slip</b> <b class="k">F5</b></td><td>Slip එක save කරලා cashier සඳහා print කරනවා.</td></tr>
@@ -192,6 +193,7 @@
 <tr><td><b>Shift actions</b> &gt; <b>Summary</b></td><td>මේ වෙනකම් බිල්, ශුද්ධ විකුණුම්, cash, card company අනුව card, ආපසු දුන් මුදල්.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Count cash</b></td><td>එක් එක් නෝට්ටු සහ කාසි කීයද කියලා type කරන්න.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Shift එක වහලා close slip එක print කරනවා. අන්තිම shift එක වැහුවම backup එකක් පටන් ගන්නවා.</td></tr>
+<tr><td><b>Supplier bills</b> <b class="k">F9</b> (cashier සහ owner)</td><td>Goods received එකේදී <b>Pay at cashier</b> කියලා සලකුණු කළ supplier බිල්. බිල තෝරලා, මුදල type කරලා (හිස් නම් ගෙවන්න තියෙන මුළු මුදල), confirm කරලා, drawer එකෙන් cash දෙන්න. Shift එකක් ඇරලා තියෙන්න ඕන. Drawer එකේ ගණන අඩු වෙනවා; close slip එකේ <b>Supplier bills paid</b> කියලා වෙනම පෙන්වනවා. බිලෙන් කොටසක් ගෙවන්නත් පුළුවන්; ඉතිරිය list එකේ තියෙනවා. මේක ආයේ <b>Paid in / out</b> වල දාන්න එපා.</td></tr>
 <tr><td><b>Cancel slip</b> <b class="k">Del</b></td><td>පාරිභෝගිකයා ගෙවන්නේ නැති slip එකක්: waiting ලැයිස්තුවෙන් තෝරලා තහවුරු කරන්න. ඒකේ තොගය වහාම නිදහස් වෙනවා.</td></tr>
 <tr><td><b>Bill no</b> <b class="k">F2</b> සහ <b>Load slip</b></td><td>Slip අංකය type හෝ scan කරලා load කරන්න. නැත්නම් බලාගෙන ඉන්න ලැයිස්තුවෙන් තෝරන්න.</td></tr>
 <tr><td><b>Refresh</b> <b class="k">F3</b></td><td>ගෙවන්න බලාගෙන ඉන්න slips ලැයිස්තුව නැවත ගේනවා.</td></tr>
@@ -294,7 +296,7 @@
 <tr><td><b>Take payment</b> <b class="k">F5</b></td><td>ගෙවීමක් සටහන් කරනවා. Cash ඇරලා තියෙන shift එකට යනවා.</td></tr>
 <tr><td><b>Print</b> <b class="k">F6</b></td><td>Statement එක print කරනවා.</td></tr>
 <tr><td><b>Export</b> <b class="k">F7</b></td><td>Statement එක Excel, PDF හෝ CSV ලෙස save කරනවා.</td></tr>
-<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>වැරදීමකින් දාපු ගෙවීමක් හේතුවක් එක්ක ආපහු හරවනවා. Statement එකේ "reversed" කියලා පෙනෙනවා.</td></tr>
+<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>වැරදීමකින් දාපු ගෙවීමක් හේතුවක් එක්ක ආපහු හරවනවා. Statement එකේ "reversed" කියලා පෙනෙනවා. Cashier ගෙවපු බිලක් හරවන්න පුළුවන් ඒ shift එක තවම ඇරලා තියෙද්දී විතරයි.</td></tr>
 </table>
 
 <div class="group">STOCK</div>
@@ -355,6 +357,7 @@
 <tr><td><b>Remove line</b> <b class="k">Del</b></td><td>තෝරපු පේළිය අයින් කරනවා.</td></tr>
 <tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>මේ invoice එක purchase order එකකට සම්බන්ධ කිරීම නවත්වනවා.</td></tr>
 <tr><td><b>Paid now</b></td><td>දැන් ගෙවනවා නම් tick කරන්න: cash හෝ cheque (cheque අංකය). ණයට නම් tick කරන්න එපා.</td></tr>
+<tr><td><b>Pay at cashier</b></td><td>මේ බිල cashier drawer එකෙන් cash වලින් ගෙවන්න ඕන නම් tick කරන්න. එතකොට ඒක <b>Cashier menu</b> &gt; <b>Supplier bills</b> වල පේනවා. මේක හෝ <b>Paid now</b>, දෙකම නොවේ.</td></tr>
 <tr><td><b>Save and add to stock</b></td><td>GRN එක save කරනවා. Pop-up එකක GRN අංකය පෙන්වනවා: <b>Print GRN number</b>, <b>Close</b>.</td></tr>
 </table>
 <p>Supplier ට ගෙවන්න තියෙන මුදල ණය සීමාව ඉක්මවනවා නම් තිරය අනතුරු අඟවනවා (ඒත් save කරන්න පුළුවන්).</p>

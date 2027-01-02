@@ -194,6 +194,7 @@ namespace Madara.Shared
         [JsonProperty("paid_out_cents")] public long PaidOutCents;
         [JsonProperty("petty_cents")] public long PettyCents;
         [JsonProperty("expense_cents")] public long ExpenseCents;
+        [JsonProperty("supplier_bills_cents")] public long SupplierBillsCents;
         [JsonProperty("expected_cash_cents")] public long ExpectedCashCents;
         [JsonProperty("counted_cash_cents")] public long CountedCashCents;
         [JsonProperty("variance_cents")] public long VarianceCents;
@@ -268,6 +269,8 @@ namespace Madara.Shared
     {
         /// <summary>Set when the goods are paid for as they arrive: a payment of the net is recorded with the confirm.</summary>
         [JsonProperty("paid_now")] public PaidNow PaidNow;
+        /// <summary>The bill waits for the cashier, who pays it in cash from the drawer. Not with paid_now.</summary>
+        [JsonProperty("pay_at_cashier")] public bool PayAtCashier;
     }
     public class PaidNow
     {
@@ -308,6 +311,24 @@ namespace Madara.Shared
     public class SupplierItemsDto { public List<SupplierItem> Items = new List<SupplierItem>(); }
     public class EarlierGrn { public int Id; [JsonProperty("invoice_date")] public string InvoiceDate; }
     public class EarlierGrnsDto { public List<EarlierGrn> Grns = new List<EarlierGrn>(); }
+
+    // ── Supplier bills paid at the cashier ───────────────────────────────────
+    public class CashierBill
+    {
+        [JsonProperty("grn_id")] public int GrnId;
+        public string Supplier;
+        [JsonProperty("invoice_no")] public string InvoiceNo;
+        [JsonProperty("invoice_date")] public string InvoiceDate;
+        [JsonProperty("due_cents")] public long DueCents;
+    }
+    public class CashierBillList { public List<CashierBill> Bills = new List<CashierBill>(); }
+    public class CashierBillPayRequest
+    {
+        [JsonProperty("amount_cents")] public long AmountCents;
+        /// <summary>The amount due as the cashier saw it; refused if it has changed since.</summary>
+        [JsonProperty("due_cents")] public long DueCents;
+        [JsonProperty("request_id")] public string RequestId;
+    }
 
     // ── Shifts ───────────────────────────────────────────────────────────────
     public class OpenShiftRequest  { [JsonProperty("opening_cash_cents")] public long OpeningCashCents; public string Notes; }

@@ -75,6 +75,9 @@ namespace Madara.Service.Handlers
                 r => new { Supplier = r.Num(0), Cents = r.Num(1), Method = r.Str(2), Active = r.Num(3) == 1 }, ("@id", id)).FirstOrDefault()
                 ?? throw new HttpException(404, "payment not found");
             if (!payment.Active) throw new HttpException(409, "this supplier was removed; add it again first", "supplier_removed");
+            // as for a paid in / out: cash out of a drawer already counted stays as it was counted (OQ-442)
+            if (conn.Long("SELECT COUNT(*) FROM supplier_payments p JOIN shifts s ON s.id=p.shift_id WHERE p.id=@id AND s.closed_at IS NOT NULL", ("@id", id)) > 0)
+                throw new HttpException(409, "that shift is closed and its cash was counted; it cannot be changed", "shift_closed");
             DropCheque(conn, user, "supplier_payment", id);
             Record(conn, user, "supplier_payment", id, reason, new { supplier_id = payment.Supplier, amount_cents = payment.Cents, method = payment.Method });
         }

@@ -557,7 +557,7 @@ namespace Madara.Tests
             (typeof(SlipView), "Add", "F2"), (typeof(SlipView), "Save slip", "F5"), (typeof(SlipView), "Remove", "Del"),
             (typeof(SlipView), "New sale", "Esc"), (typeof(SlipView), "Return", "F9"), (typeof(SlipView), "Batch", "F8"),
             (typeof(SlipView), "Alternatives", "F4"), (typeof(SlipView), "Hold", "F6"), (typeof(SlipView), "Held sales", "F7"),
-            (typeof(CashierView), "Save bill", "F5"), (typeof(CashierView), "Clear", "Esc"), (typeof(CashierView), "Refresh", "F3"),
+            (typeof(CashierView), "Save bill", "F5"), (typeof(CashierView), "Clear", "Esc"), (typeof(CashierView), "Refresh", "F3"), (typeof(CashierView), "Supplier bills", "F9"),
             (typeof(DispenseView), "Dispense", "F5"), (typeof(DispenseView), "Load", "Enter"), (typeof(ExpiryView), "Show", "Enter"),
             (typeof(AttendanceView), "Clock out", "F5"), (typeof(AttendanceView), "Correct record", "Enter"),
             (typeof(ClaimView), "Make claim and print", "F5"), (typeof(MessagesView), "New message", "F2"),

@@ -37,7 +37,7 @@ namespace Madara.Service.Handlers
                    COALESCE(g.invoice_total_cents,
                             (SELECT SUM(l.received_qty * l.unit_cost_cents) FROM grn_lines l WHERE l.grn_id=g.id), 0),
                    COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment')), 0),
-                   g.vat_cents, g.cash_bill
+                   g.vat_cents, g.cash_bill, g.pay_at_cashier, g.received_at
             FROM grns g WHERE g.status='confirmed' AND (@s IS NULL OR g.supplier_id=@s)";
 
         private sealed class Invoice : SupplierInvoice
@@ -46,14 +46,18 @@ namespace Madara.Service.Handlers
             [Newtonsoft.Json.JsonIgnore] public int SupplierId;
             [Newtonsoft.Json.JsonIgnore] public long VatCents;
             [Newtonsoft.Json.JsonIgnore] public bool CashBill;
+            [Newtonsoft.Json.JsonIgnore] public bool PayAtCashier;
+            [Newtonsoft.Json.JsonIgnore] public string ReceivedAt;
         }
 
-        private static List<Invoice> LoadInvoices(SQLiteConnection conn, int? supplier)
-            => conn.Rows(Invoices, r => new Invoice
+        private static List<Invoice> LoadInvoices(SQLiteConnection conn, int? supplier) => LoadInvoices(conn, Invoices, supplier);
+
+        private static List<Invoice> LoadInvoices(SQLiteConnection conn, string sql, int? supplier)
+            => conn.Rows(sql, r => new Invoice
             {
                 GrnId = r.Int(0), SupplierId = r.Int(1), InvoiceNo = r.Str(2), InvoiceDate = r.Str(3), DueDate = r.Str(4),
                 TotalCents = r.Num(5), PaidCents = r.Num(6), OpenCents = r.Num(5) - r.Num(6),
-                VatCents = r.Num(7), CashBill = r.Int(8) == 1
+                VatCents = r.Num(7), CashBill = r.Int(8) == 1, PayAtCashier = r.Int(9) == 1, ReceivedAt = r.Str(10)
             }, ("@s", supplier));
 
         private static Dictionary<int, long> Sums(SQLiteConnection conn, string sql, int? supplier)
@@ -329,14 +333,14 @@ namespace Madara.Service.Handlers
 
         /// <summary>Writes a checked payment and what it is set against; the caller holds the write transaction.</summary>
         private static long Record(SQLiteConnection conn, int user, SupplierPaymentRequest req, List<PaymentAllocation> allocations, string payee,
-            string requestId = null, string sent = null)
+            string requestId = null, string sent = null, long? shiftId = null)
         {
             bool cheque = req.Method == "cheque";
-            long id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by,payee)
-                                    VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u,@y)",
+            long id = conn.Insert(@"INSERT INTO supplier_payments(supplier_id,amount_cents,method,cheque_no,cheque_date,reference,note,paid_by,payee,shift_id)
+                                    VALUES(@s,@a,@m,@cn,@cd,@r,@n,@u,@y,@sh)",
                 ("@s", req.SupplierId), ("@a", req.AmountCents), ("@m", req.Method),
                 ("@cn", cheque ? req.ChequeNo.Trim() : null), ("@cd", cheque ? req.ChequeDate : null),
-                ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", user), ("@y", payee));
+                ("@r", req.Reference?.Trim()), ("@n", req.Note?.Trim()), ("@u", user), ("@y", payee), ("@sh", shiftId));
             foreach (var a in allocations)
                 conn.Exec("INSERT INTO supplier_payment_allocations(payment_id,grn_id,amount_cents) VALUES(@p,@g,@a)",
                     ("@p", id), ("@g", a.GrnId), ("@a", a.AmountCents));
@@ -359,6 +363,142 @@ namespace Madara.Service.Handlers
             };
             return Record(conn, user, req, new List<PaymentAllocation> { new PaymentAllocation { GrnId = grn, AmountCents = net } },
                 Payee(conn, supplier, paid.Method, paid.Payee));
+        }
+
+        // ── GET /api/v1/cashier/supplier-bills ───────────────────────────────
+        /// <summary>The bills marked "Pay at cashier" that are still owed. No cost of any item is in it.</summary>
+        public static object CashierBills(RequestContext rc)
+        {
+            rc.Auth("cashier", "owner");
+            using (var conn = Db.Open())
+            using (conn.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
+                return new CashierBillList { Bills = WaitingAtCashier(conn, null) };
+        }
+
+        // suppliers with a marked bill not yet paid against it; found first, so the rest of the history is not read
+        private const string WithMarkedBills = @"
+            SELECT DISTINCT g.supplier_id, s.name FROM grns g JOIN suppliers s ON s.id=g.supplier_id AND s.active=1
+            WHERE g.pay_at_cashier=1 AND g.status='confirmed' AND (@s IS NULL OR g.supplier_id=@s)
+              AND COALESCE(g.invoice_total_cents,
+                           (SELECT SUM(l.received_qty * l.unit_cost_cents) FROM grn_lines l WHERE l.grn_id=g.id), 0) >
+                  COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id
+                            AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment')), 0)";
+
+        private static List<CashierBill> WaitingAtCashier(SQLiteConnection conn, int? supplier)
+        {
+            var bills = new List<CashierBill>();
+            foreach (var (id, name) in conn.Rows(WithMarkedBills, r => (r.Int(0), r.Str(1)), ("@s", supplier)))
+            {
+                var invoices = LoadInvoices(conn, Invoices.Replace("(@s IS NULL OR g.supplier_id=@s)", "g.supplier_id=@s"), id);
+                TakeCredits(conn, id, invoices);
+                bills.AddRange(invoices.Where(i => i.PayAtCashier && i.OpenCents > 0).Select(i => new CashierBill
+                {
+                    GrnId = i.GrnId, Supplier = name, InvoiceNo = i.InvoiceNo, InvoiceDate = i.InvoiceDate, DueCents = i.OpenCents
+                }));
+            }
+            return bills.OrderBy(b => b.InvoiceDate, StringComparer.Ordinal).ThenBy(b => b.GrnId).ToList();
+        }
+
+        /// <summary>
+        /// Takes returns, and payments not set against an invoice, off what is open, so that cash is never paid for money
+        /// or goods the supplier already has (OQ-441). A return comes off the bill its goods came on first. Then each comes
+        /// off the bills received by that time, those marked for the cashier first; what is left over goes to later bills.
+        /// </summary>
+        private static void TakeCredits(SQLiteConnection conn, int supplier, List<Invoice> invoices)
+        {
+            var came = conn.Rows(@"SELECT DISTINCT l.id, g.id FROM supplier_returns r
+                                   JOIN supplier_return_lines l ON l.supplier_return_id=r.id
+                                   JOIN batches b ON b.id=l.batch_id
+                                   JOIN grn_lines gl ON gl.item_id=b.item_id AND gl.batch_no=b.batch_no AND gl.expiry_date=b.expiry_date
+                                   JOIN grns g ON g.id=gl.grn_id AND g.supplier_id=r.supplier_id AND g.status='confirmed'
+                                   WHERE r.supplier_id=@s AND r.status='confirmed'",
+                r => (Line: r.Num(0), Grn: r.Int(1)), ("@s", supplier)).ToLookup(x => x.Line, x => x.Grn);
+            // (line of a return, or 0 for a payment; when; how much)
+            var credits = conn.Rows(@"
+                SELECT l.id, julianday(r.issued_at), l.unit_cost_cents * (l.qty - l.free_qty)
+                FROM supplier_returns r JOIN supplier_return_lines l ON l.supplier_return_id=r.id
+                WHERE r.supplier_id=@s AND r.status='confirmed'
+                UNION ALL
+                SELECT 0, julianday(p.paid_at), p.amount_cents -
+                       COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.payment_id=p.id), 0)
+                FROM supplier_payments p
+                WHERE p.supplier_id=@s AND p.id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment')
+                ORDER BY 2",
+                r => (Line: r.Num(0), At: r.GetDouble(1), Cents: r.Num(2)), ("@s", supplier));
+            var received = conn.Rows("SELECT id, julianday(received_at) FROM grns WHERE supplier_id=@s",
+                r => (Id: r.Int(0), At: r.GetDouble(1)), ("@s", supplier)).ToDictionary(x => x.Id, x => x.At);
+
+            // returns first: what came on a known bill is no other bill's credit
+            foreach (var credit in credits.OrderBy(c => c.Line == 0))
+            {
+                long left = credit.Cents;
+                // most payments name their invoices in full: nothing is left to place, so no sort (this runs inside BEGIN IMMEDIATE)
+                if (left <= 0) continue;
+                var order = invoices
+                    .OrderBy(i => !came[credit.Line].Contains(i.GrnId))
+                    .ThenBy(i => received[i.GrnId] > credit.At)
+                    .ThenBy(i => received[i.GrnId] <= credit.At && !i.PayAtCashier)
+                    .ThenBy(i => received[i.GrnId]).ThenBy(i => i.GrnId);
+                foreach (var i in order)
+                {
+                    if (left <= 0) break;
+                    long used = Math.Max(0, Math.Min(left, i.OpenCents));
+                    i.OpenCents -= used;
+                    left -= used;
+                }
+            }
+        }
+
+        // ── POST /api/v1/cashier/supplier-bills/{grnId}/pay ──────────────────
+        /// <summary>Cash out of the caller's own drawer for one marked bill: a supplier payment that names the shift.</summary>
+        public static object PayAtCashier(RequestContext rc)
+        {
+            var info = rc.Auth("cashier", "owner");
+            int grn = rc.RouteId();
+            var req = rc.Required<CashierBillPayRequest>();
+            if (req.AmountCents <= 0 || req.AmountCents > MaxCents) throw new HttpException(400, "amount must be more than zero");
+            string requestId = Audit.RequestId(req.RequestId);
+            string sent = JsonConvert.SerializeObject(new object[] { "cashier_bill", grn, req.AmountCents });
+
+            using (var conn = Db.Open())
+            {
+                long id = 0, left = 0;
+                string savedAt = null;          // set when this is a repeat of a payment already recorded
+                Db.WithImmediate(conn, () =>
+                {
+                    var supplier = conn.Scalar("SELECT supplier_id FROM grns WHERE id=@g AND status='confirmed' AND pay_at_cashier=1", ("@g", grn));
+                    CashierBill Bill() => WaitingAtCashier(conn, Convert.ToInt32(supplier)).FirstOrDefault(b => b.GrnId == grn);
+                    // checked first: a retry must succeed even though the bill is now paid or the shift closed
+                    var earlier = Audit.Earlier(conn, "supplier_payment", "supplier_payment", requestId);
+                    if (earlier != null)
+                    {
+                        if (earlier.Value.UserId != info.UserId || (string)earlier.Value.After["sent"] != sent)
+                            throw new HttpException(409, "request_id was already used for another payment", "request_reused");
+                        id = earlier.Value.EntityId;
+                        savedAt = earlier.Value.At;
+                        left = Bill()?.DueCents ?? 0;
+                        return;
+                    }
+                    if (supplier == null)
+                        throw new HttpException(403, "this bill is not marked to be paid at the cashier", "not_for_cashier");
+                    var shift = conn.Scalar("SELECT id FROM shifts WHERE opened_by=@u AND closed_at IS NULL", ("@u", info.UserId))
+                        ?? throw new HttpException(409, "Open a shift first. Supplier bills are paid from the cash in your drawer.", "no_shift");
+                    var bill = Bill() ?? throw new HttpException(409, "nothing is due on this bill; it is paid, or a payment or return already covers it", "already_paid");
+                    // a list looked at before someone else paid part of it
+                    if (req.DueCents != bill.DueCents)
+                        throw new HttpException(409, $"the amount due on this bill is now Rs {Money.Format(bill.DueCents)}; look at the list again", "due_changed");
+                    if (req.AmountCents > bill.DueCents)
+                        throw new HttpException(422, $"only Rs {Money.Format(bill.DueCents)} is due on this bill", "over_allocation");
+                    var payment = new SupplierPaymentRequest
+                    {
+                        SupplierId = Convert.ToInt32(supplier), AmountCents = req.AmountCents, Method = "cash", Note = "Paid at cashier, GRN " + grn
+                    };
+                    id = Record(conn, info.UserId, payment, new List<PaymentAllocation> { new PaymentAllocation { GrnId = grn, AmountCents = req.AmountCents } },
+                        null, requestId, sent, Convert.ToInt64(shift));
+                    left = Bill()?.DueCents ?? 0;
+                });
+                return new { id, due_cents = left, already_saved_at = savedAt };
+            }
         }
 
         /// <summary>

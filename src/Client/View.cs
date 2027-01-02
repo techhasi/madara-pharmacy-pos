@@ -81,15 +81,39 @@ namespace Madara.Client
                 }
                 catch (ApiException ex)
                 {
-                    // only a plain refusal says that nothing was recorded and that sending it again would not help
-                    bool refused = ex.Status >= 400 && ex.Status < 500 && ex.Status != 401 && ex.Status != 408 &&
-                                   !(ex.Status == 409 && ex.Code == "busy");
+                    bool refused = Refused(ex);
                     if (refused) Waiting.Remove(key);
                     if (refused || ex.Status == 401) throw;      // 401: the entry waits for the next sign-in
                     Ui.Error(ex.Message + "\n\nThe entry comes back. OK sends it again and cannot record it twice.");
                 }
             }
         }
+
+        /// <summary>
+        /// Settles an entry left with no answer before anything else is asked: sends the same again, which cannot record
+        /// it twice. Returns the reply, or null when there is none or the user said not to send it.
+        /// </summary>
+        protected async Task<JObject> SettleEntry(string kind, Func<Unanswered, string> question)
+        {
+            string key = EntryKey(kind);
+            if (!Waiting.TryGetValue(key, out var last)) return null;
+            if (!Ui.ConfirmDestructive(question(last))) { Waiting.Remove(key); return null; }
+            try
+            {
+                var made = await Api.Post<JObject>(last.Path, last.Body);
+                Waiting.Remove(key);
+                return made;
+            }
+            catch (ApiException ex)
+            {
+                if (Refused(ex)) Waiting.Remove(key);
+                throw;
+            }
+        }
+
+        /// <summary>Only a plain refusal says that nothing was recorded and that sending it again would not help.</summary>
+        private static bool Refused(ApiException ex)
+            => ex.Status >= 400 && ex.Status < 500 && ex.Status != 401 && ex.Status != 408 && !(ex.Status == 409 && ex.Code == "busy");
 
         /// <summary>Says when a reply is to a resend of something recorded earlier, so it is never taken for a new entry.</summary>
         protected static bool AlreadySaved(JObject made, string what)

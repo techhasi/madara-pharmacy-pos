@@ -673,6 +673,22 @@ Changes to earlier endpoints:
 - Credit note balance = total - cash refunded - applied to the account.
 - Settings: loyalty_cents_per_point, loyalty_point_value_cents, receipt_show_customer (all default 0).
 
+## Supplier bills paid at the cashier (owner, 2027-01-02)
+
+- `POST /grns/{id}/confirm` also takes `pay_at_cashier?: bool`; 400 together with `paid_now`. `GET /grns/check` rows also
+  carry `pay_at_cashier`.
+- `GET /cashier/supplier-bills` (cashier, owner): `{ bills: [ { grn_id, supplier, invoice_no, invoice_date, due_cents } ] }`, the
+  marked bills still owed. `due_cents` is what is open on the invoice less supplier returns and payments set against no
+  invoice (OQ-441).
+- `POST /cashier/supplier-bills/{grn_id}/pay` (cashier, owner): `{ amount_cents, due_cents, request_id? }` -> 201
+  `{ id, due_cents, already_saved_at? }`. Runs inside `BEGIN IMMEDIATE`: a cash supplier payment set against the GRN and
+  tied to the caller's open shift (`supplier_payments.shift_id`). No cash movement is written. `due_cents` in the request is
+  the figure the cashier saw. 403 `not_for_cashier`, 409 `no_shift`, `already_paid`, `due_changed`, `request_reused`,
+  422 `over_allocation`.
+- That payment comes off the shift's expected cash. `POST /shifts/{id}/close` and `GET /reports/cashier-summary` also return
+  `supplier_bills_cents`.
+- The owner undoes it with `POST /supplier-payments/{id}/reverse`; 409 `shift_closed` once that shift is closed.
+
 ## Removing and reversing (user_version 17, owner only)
 
 All take `{reason}` (1 to 100 characters) and are audited. 403 for every other role.

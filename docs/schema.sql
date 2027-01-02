@@ -175,9 +175,11 @@ CREATE TABLE grns (
     invoice_discount_cents INTEGER,                     -- all discounts, those of the lines included
     extra_discount_cents   INTEGER NOT NULL DEFAULT 0,  -- the part that belongs to no line
     vat_cents              INTEGER NOT NULL DEFAULT 0,  -- added on top of gross less discount (user_version 8)
-    cash_bill              INTEGER NOT NULL DEFAULT 0   -- marked as a cash bill; pays nothing (user_version 8)
+    cash_bill              INTEGER NOT NULL DEFAULT 0,  -- marked as a cash bill; pays nothing (user_version 8)
+    pay_at_cashier         INTEGER NOT NULL DEFAULT 0   -- waits for the cashier to pay it from the drawer
 );
 CREATE INDEX idx_grns_supplier ON grns(supplier_id);
+CREATE INDEX idx_grns_pay_at_cashier ON grns(supplier_id) WHERE pay_at_cashier=1;
 CREATE INDEX idx_grns_received_by ON grns(received_by);
 CREATE INDEX idx_grns_status ON grns(status);
 CREATE INDEX idx_grns_invoice_no ON grns(invoice_no);
@@ -554,9 +556,12 @@ CREATE TABLE supplier_payments (
     note            TEXT,
     paid_by         INTEGER NOT NULL REFERENCES users(id),
     paid_at         TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-    payee           TEXT
+    payee           TEXT,
+    -- set when a cashier paid it from the drawer: that shift's expected cash is lower by this payment
+    shift_id        INTEGER REFERENCES shifts(id)
 );
 CREATE INDEX idx_supplier_payments_supplier ON supplier_payments(supplier_id);
+CREATE INDEX idx_supplier_payments_shift ON supplier_payments(shift_id) WHERE shift_id IS NOT NULL;
 
 CREATE TABLE supplier_payment_allocations (
     id              INTEGER PRIMARY KEY,

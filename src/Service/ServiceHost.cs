@@ -181,6 +181,8 @@ namespace Madara.Service
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/batches", SupplierHandler.Batches);
             r.Add("GET", @"/api/v1/suppliers/(?<id>\d+)/credit", SupplierHandler.Credit);
             r.Add("POST", "/api/v1/supplier-payments", SupplierHandler.Pay, 201);
+            r.Add("GET", "/api/v1/cashier/supplier-bills", SupplierHandler.CashierBills);
+            r.Add("POST", @"/api/v1/cashier/supplier-bills/(?<id>\d+)/pay", SupplierHandler.PayAtCashier, 201);
             r.Add("POST", "/api/v1/supplier-returns", SupplierHandler.Return, 201);
             r.Add("GET", @"/api/v1/supplier-returns/(?<id>\d+)", SupplierHandler.GetReturn);
 

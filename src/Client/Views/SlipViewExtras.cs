@@ -49,7 +49,8 @@ namespace Madara.Client.Views
             FlatButton Tool(string text, Action click, string key = null)
             {
                 var button = new FlatButton { Text = text, Dock = DockStyle.Fill, MinimumSize = Size.Empty, Margin = new Padding(2, 0, 2, 0), Padding = new Padding(0), Font = Theme.Small };
-                button.Click += (s, e) => click();
+                var run = Guard(click);
+                button.Click += (s, e) => run();
                 if (key != null) Theme.KeyHint(button, key);
                 tools.Controls.Add(button);
                 return button;
@@ -93,7 +94,8 @@ namespace Madara.Client.Views
                     Text = _favouriteItems[i].Name, Dock = DockStyle.Fill, MinimumSize = Size.Empty,
                     Margin = new Padding(2), Padding = new Padding(0), Font = Theme.Small, UseMnemonic = false
                 };
-                button.Click += (s, e) => Run(() => AddFavourite(index));
+                var pick = Guard(() => Run(() => AddFavourite(index)));
+                button.Click += (s, e) => pick();
                 string shortcut = i < 9 ? "Alt+" + (i + 1) : "F" + (i + 1);
                 if (i < 12) Theme.KeyHint(button, shortcut);
                 _tips.SetToolTip(button, $"{_favouriteItems[i].Name}  ({shortcut})");

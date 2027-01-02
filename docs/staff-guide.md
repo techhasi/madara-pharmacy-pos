@@ -15,7 +15,9 @@ is updated when you open a screen and when this counter opens or closes a shift 
 
 ## Sale (make a slip)
 1. Scan the barcode, or type a code or name (F3), set the quantity and press **Add** (F2).
-2. To change a quantity, click - or + on the line. **Remove** (Del) takes a line off.
+2. To change a quantity, click - or + on the line, or type it: right after a scan press **Enter**, type the number and
+   press **Enter** again (Esc cancels). On any line, type the number, press Enter or double-click it. The number is the
+   whole quantity of that medicine on the sale; 0 takes it off. **Remove** (Del) takes a line off.
 3. Check the coloured expiry bar under the lines, for example "Expires 2027-01-04 — 5 days". Red means under 7
    days; the other colours are the same bands as in **Expiry notices**. Expired batches cannot be sold.
 4. **Save slip** (F5). Give the printed slip to the customer for the cashier. An unpaid slip expires
@@ -34,6 +36,7 @@ the pack size.
 | F5 | Save slip | Alt+1 to Alt+9, F10 to F12 | Favourite buttons |
 | F6 | Hold the sale | + / - | One more or one fewer of the selected line |
 | Del | Remove the selected line | Esc | New sale |
+| Enter, or digits | Type the quantity of the selected line | | |
 
 Dispense: **F5**. Expiry notices, Products batches, Users and Reports buttons that show **Enter** work with the
 Enter key.

@@ -220,6 +220,11 @@ namespace Madara.Client.Views
             back.Controls.Add(Stretch(Make.Button("Return", () => Go("Returns"))), 0, 0);
             back.Controls.Add(Stretch(Make.Button("Reprint", () => Go("Bills"))), 1, 0);
 
+            var bills = Theme.KeyHint(Make.Button("Supplier bills", () => Run(PaySupplierBill)), "F9");
+            bills.Dock = DockStyle.Bottom;
+            bills.AutoSize = false;
+            bills.Height = 38;
+            bills.Visible = api.Is("cashier", "owner");
             var lookup = Columns(api.Is("owner") ? new[] { 50, 50 } : new[] { 100 });
             lookup.Dock = DockStyle.Bottom;
             lookup.Height = 42;
@@ -234,6 +239,7 @@ namespace Madara.Client.Views
             left.Controls.Add(no);
             left.Controls.Add(Shift);
             left.Controls.Add(shiftButton);
+            left.Controls.Add(bills);
             left.Controls.Add(lookup);
             left.Controls.Add(back);
 
@@ -586,6 +592,7 @@ namespace Madara.Client.Views
             else if (key == Keys.F6) Choose("card");
             else if (key == Keys.F7) Choose("credit");
             else if (key == Keys.F8 && Terminal.Visible) Run(SendToTerminal);
+            else if (key == Keys.F9 && Api.Is("cashier", "owner")) Run(PaySupplierBill);
             else if (key == Keys.Escape) Clear();
             else return CardKey(key) || ScanKey(key);
             return true;
@@ -722,6 +729,47 @@ namespace Madara.Client.Views
             if (made != null && !AlreadySaved(made, "reversal")) Say(done);
         }
 
+        /// <summary>Bills marked "Pay at cashier" on goods received, paid in cash from this drawer.</summary>
+        internal async Task PaySupplierBill()
+        {
+            // one sent and not answered comes first, even when its bill is off the list or the shift is closed
+            var settled = await SettleEntry("supplier-bill", e =>
+                $"A payment of Rs {Money.Format(((CashierBillPayRequest)e.Body).AmountCents)} to {((CashierBill)e.Chosen).Supplier}, " +
+                $"invoice {((CashierBill)e.Chosen).InvoiceNo}, was not confirmed.\nSend it again? It cannot be recorded twice; " +
+                "if it was not saved the first time, it is recorded now.");
+            if (settled != null && !AlreadySaved(settled, "payment")) Ui.Info("The payment is now recorded.");
+            await RefreshShift();
+            if (ShiftId == null) { Ui.Error("Open a shift first. Supplier bills are paid from the cash in your drawer."); return; }
+            var waiting = (await Api.Get<CashierBillList>("cashier/supplier-bills")).Bills;
+            if (waiting.Count == 0) { Ui.Info("No supplier bill is waiting to be paid at the cashier."); return; }
+            var labels = waiting.Select(b => $"{b.Supplier}  |  {b.InvoiceNo}  |  {b.InvoiceDate}  |  Rs {Money.Format(b.DueCents)}  |  GRN {b.GrnId}").ToArray();
+            string done = null;
+            var made = await SendEntry("supplier-bill", "Supplier bills", new[]
+            {
+                Field.Choice("bill", "Bill to pay in cash", labels), Field.Text("amount", "Amount (Rs, empty = all that is due)")
+            }, (v, last) =>
+            {
+                int at = Array.IndexOf(labels, v["bill"]);
+                if (at < 0) { Ui.Error("Choose the bill."); return null; }
+                var bill = waiting[at];
+                long cents = bill.DueCents;
+                if (v["amount"].Trim() != "" && (!Money.TryParse(v["amount"], out cents) || cents == 0)) { Ui.Error("Enter the amount paid, or leave it empty."); return null; }
+                string what = bill.GrnId + "|" + cents;
+                if (what != last?.What)
+                {
+                    if (cents > bill.DueCents) { Ui.Error($"Only Rs {Money.Format(bill.DueCents)} is due on this bill."); return null; }
+                    if (!Ui.ConfirmDestructive($"Pay Rs {Money.Format(cents)} in cash from your drawer to {bill.Supplier}, invoice {bill.InvoiceNo}?")) return null;
+                }
+                done = $"Paid Rs {Money.Format(cents)} to {bill.Supplier}, invoice {bill.InvoiceNo}.";
+                return new Unanswered
+                {
+                    What = what, Path = $"cashier/supplier-bills/{bill.GrnId}/pay", Chosen = bill,
+                    Body = new CashierBillPayRequest { AmountCents = cents, DueCents = bill.DueCents, RequestId = Guid.NewGuid().ToString() }
+                };
+            });
+            if (made != null && !AlreadySaved(made, "payment")) Say(done);
+        }
+
         /// <summary>A printed slip nobody will pay: its stock is free again at once instead of when it expires.</summary>
         internal async Task CancelSlip()
         {
@@ -741,7 +789,8 @@ namespace Madara.Client.Views
             var s = await Api.Get<JObject>("reports/cashier-summary?shift_id=" + ShiftId);
             Ui.Info($"Bills: {s["bills_count"]}\nNet sales: Rs {Money.Format((long)s["net_cents"])}\n" +
                     $"Cash taken: Rs {Money.Format((long)s["cash_in_cents"])}\nCard: Rs {Money.Format((long)s["card_in_cents"])}" +
-                    CardLines(s["cards"].ToObject<List<CardTotal>>()) + $"\nRefunds paid: Rs {Money.Format((long)s["refunds_cents"])}");
+                    CardLines(s["cards"].ToObject<List<CardTotal>>()) + $"\nRefunds paid: Rs {Money.Format((long)s["refunds_cents"])}" +
+                    $"\nSupplier bills paid: Rs {Money.Format((long)s["supplier_bills_cents"])}");
         }
 
         private static string CardLines(IEnumerable<CardTotal> cards)

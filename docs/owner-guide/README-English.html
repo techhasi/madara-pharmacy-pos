@@ -164,6 +164,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><th>Button or key</th><th>What it does</th></tr>
 <tr><td>Search box <b class="k">F3</b></td><td>Scan a barcode or type a code or name.</td></tr>
 <tr><td><b>Add</b> <b class="k">F2</b></td><td>Puts the chosen medicine and quantity on the slip.</td></tr>
+<tr><td><b>Set qty</b> <b class="k">Enter</b></td><td>Type the quantity of the selected line: type the number (or press Enter, or double-click the line), then Enter. It is the whole quantity of that medicine on the sale; 0 takes it off; Esc cancels. Right after a scan: Enter, the number, Enter.</td></tr>
 <tr><td>- / + on a line, or <b class="k">-</b> <b class="k">+</b></td><td>One fewer / one more of that line.</td></tr>
 <tr><td><b>Remove</b> <b class="k">Del</b></td><td>Takes the selected line off.</td></tr>
 <tr><td><b>Save slip</b> <b class="k">F5</b></td><td>Saves and prints the slip for the cashier.</td></tr>
@@ -192,6 +193,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Shift actions</b> &gt; <b>Summary</b></td><td>Bills, net sales, cash, card by company and refunds so far.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Count cash</b></td><td>Type how many of each note and coin.</td></tr>
 <tr><td><b>Shift actions</b> &gt; <b>Close shift</b></td><td>Closes the shift and prints the close slip. Closing the last shift starts a backup.</td></tr>
+<tr><td><b>Supplier bills</b> <b class="k">F9</b> (cashier and owner)</td><td>Supplier bills marked <b>Pay at cashier</b> on goods received. Choose the bill, type the amount (empty = all that is due), confirm, and give the cash from your drawer. A shift must be open. The drawer total goes down and the close slip shows <b>Supplier bills paid</b>. Part of a bill may be paid; the rest stays on the list. Do not also record it under <b>Paid in / out</b>.</td></tr>
 <tr><td><b>Cancel slip</b> <b class="k">Del</b></td><td>For a printed slip the customer will not pay: choose it in the waiting list and confirm. Its stock is free again at once.</td></tr>
 <tr><td><b>Bill no</b> <b class="k">F2</b> and <b>Load slip</b></td><td>Type or scan the slip number and load it. Or pick it from the waiting list.</td></tr>
 <tr><td><b>Refresh</b> <b class="k">F3</b></td><td>Reloads the list of slips waiting to pay.</td></tr>
@@ -294,7 +296,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Take payment</b> <b class="k">F5</b></td><td>Records a payment. Cash goes into the open shift.</td></tr>
 <tr><td><b>Print</b> <b class="k">F6</b></td><td>Prints the statement.</td></tr>
 <tr><td><b>Export</b> <b class="k">F7</b></td><td>Saves the statement as Excel, PDF or CSV.</td></tr>
-<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>Undoes a payment entered by mistake, with a reason. It stays on the statement marked reversed.</td></tr>
+<tr><td><b>Reverse payment</b> <b class="k">F8</b> <span class="own">Owner only</span></td><td>Undoes a payment entered by mistake, with a reason. It stays on the statement marked reversed. A bill paid at the cashier can be reversed only while that shift is still open.</td></tr>
 </table>
 
 <div class="group">STOCK</div>
@@ -355,6 +357,7 @@ else gets the stock tabs (Stock adjustment, Purchase / GRN, Purchase orders, Pri
 <tr><td><b>Remove line</b> <b class="k">Del</b></td><td>Takes the selected line off.</td></tr>
 <tr><td><b>Unlink order</b> <b class="k">F4</b></td><td>Stops linking this invoice to a purchase order.</td></tr>
 <tr><td><b>Paid now</b></td><td>Tick if paying now: cash or cheque (cheque no). Leave unticked for credit.</td></tr>
+<tr><td><b>Pay at cashier</b></td><td>Tick if the cashier is to pay this bill in cash from the drawer. It then shows under <b>Cashier menu</b> &gt; <b>Supplier bills</b>. Use this or <b>Paid now</b>, not both.</td></tr>
 <tr><td><b>Save and add to stock</b></td><td>Saves the GRN. A pop-up shows the GRN number: <b>Print GRN number</b>, <b>Close</b>.</td></tr>
 </table>
 <p>The screen warns if the supplier's dues would go over the credit limit (you may still save).</p>

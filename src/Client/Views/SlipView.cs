@@ -30,6 +30,8 @@ namespace Madara.Client.Views
         internal readonly Label Total;
         internal readonly CustomerPicker Customer;
         internal readonly List<CartLine> Lines = new List<CartLine>();
+        internal readonly TextBox LineQty;      // typed over the Qty cell of a line on the slip
+        private CartLine _editing;
         private readonly Timer _debounce = new Timer { Interval = 150 };
         private int _searchNo;
 
@@ -51,13 +53,25 @@ namespace Madara.Client.Views
             ColumnFit.Keep(Cart, 1, 220, "Expiry", "Price");
             Cart.Columns[4].TextAlign = HorizontalAlignment.Center;
 
+            LineQty = new TextBox { Name = "lineQty", Visible = false, BorderStyle = BorderStyle.FixedSingle, TextAlign = HorizontalAlignment.Center };
+            Cart.Controls.Add(LineQty);
+            // going to one of this screen's buttons keeps the entry, so that the button can refuse (see Guard)
+            LineQty.Leave += (s, e) => { if (!(Active() is ButtonBase button && Contains(button))) Abandon(); };
+            // the entry sits over one row: it must not stay there when the rows move
+            LineQty.MouseWheel += (s, e) => Abandon();
+            Cart.MouseWheel += (s, e) => Abandon();
+            // a resize or column fit (often a deferred one, just after a scan) moves the entry with its cell; it does not
+            // cancel it, or a quick Enter after a scan could find the entry gone and Esc would then start a new sale
+            Cart.SizeChanged += (s, e) => KeepOverCellSoon();
+            Cart.ColumnWidthChanged += (s, e) => KeepOverCellSoon();
+
             // top: the single entry line
             _info = Make.Label("");
             _info.Margin = new Padding(8, 2, 2, 0);
             _info.Font = Theme.Small;
             Search.Font = Qty.Font = Theme.Input;
             var find = Make.Field("Item code or name  F3", Search, 300);
-            var add = Theme.KeyHint(Make.Button("Add", () => Run(AddSelected), Color.ForestGreen), "F2");
+            var add = Theme.KeyHint(Make.Button("Add", Guard(() => Run(AddSelected)), Color.ForestGreen), "F2");
             add.MinimumSize = new Size(100, 36);
             Customer = new CustomerPicker(api, a => Run(a), 210);
             var row = Make.Row(DockStyle.Top, find, Make.Field("Qty", Qty, 72), add, Customer.Panel);
@@ -88,7 +102,7 @@ namespace Madara.Client.Views
             lines.Controls.Add(_expiry);
 
             // bottom: item count and actions on the left, the total and save on the right
-            var confirm = Theme.KeyHint(Make.Button("Save slip", () => Run(Confirm), Color.SteelBlue), "F5");
+            var confirm = Theme.KeyHint(Make.Button("Save slip", Guard(() => Run(Confirm)), Color.SteelBlue), "F5");
             confirm.AutoSize = false;
             confirm.Dock = DockStyle.Right;
             confirm.Width = 160;
@@ -108,8 +122,9 @@ namespace Madara.Client.Views
             _count = Make.Label("Number of items: 0");
             _count.ForeColor = Theme.Muted;
             _count.Font = Theme.Small;
-            var actions = Make.Row(DockStyle.Top, Theme.KeyHint(Make.Button("Remove", RemoveSelected), "Del"), Theme.KeyHint(Make.Button("New sale", Clear), "Esc"));
-            if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Theme.KeyHint(Make.Button("Return", () => Go("Returns")), "F9"));
+            var actions = Make.Row(DockStyle.Top, Theme.KeyHint(Make.Button("Remove", Guard(RemoveSelected)), "Del"),
+                Theme.KeyHint(Make.Button("Set qty", Guard(() => EditQty(Cart.Selected<CartLine>()))), "Enter"), Theme.KeyHint(Make.Button("New sale", Guard(Clear)), "Esc"));
+            if (api.Is("assistant", "cashier", "owner")) actions.Controls.Add(Theme.KeyHint(Make.Button("Return", Guard(() => Go("Returns"))), "F9"));
             // all the actions on one row: Return must not wrap under the others, out of sight
             actions.WrapContents = false;
             var left = new Panel { Dock = DockStyle.Left, Width = Math.Max(370, actions.Controls.Cast<Control>().Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + 4) };
@@ -140,9 +155,9 @@ namespace Madara.Client.Views
             {
                 Name = "keys", Dock = DockStyle.Bottom, Height = 20, Font = Theme.Px("Segoe UI", 8f), ForeColor = Theme.Muted,
                 TextAlign = ContentAlignment.BottomCenter, AutoEllipsis = true, UseMnemonic = false,
-                Text = "F2 Add · F3 Search · F4 Alternatives · F5 Save · F6 Hold · F7 Held · F8 Batch · " +
+                Text = "F2 Add · F3 Find · F4 Alternatives · F5 Save · F6 Hold · F7 Held · F8 Batch · " +
                        (api.Is("assistant", "cashier", "owner") ? "F9 Return · " : "") +
-                       "F10-F12, Alt+1-9 Favourites · +/- Qty · Del Remove · Esc New"
+                       "F10-F12, Alt+1-9 Favourites · Enter Qty · Del Remove · Esc New"
             });
             // a small window gives the matches less room, so the slip stays readable
             SizeChanged += (s, e) => _results.Height = Math.Max(110, Math.Min(190, (Height - 270) / 2));
@@ -157,7 +172,7 @@ namespace Madara.Client.Views
             Items.ItemActivate += (s, e) => Run(AddSelected);
             Cart.SelectedIndexChanged += (s, e) => ShowExpiry(Cart.Selected<CartLine>());
             Cart.MouseClick += (s, e) => CartClicked(e.Location);
-            Cart.MouseDoubleClick += (s, e) => CartClicked(e.Location);      // a fast second click counts too
+            Cart.MouseDoubleClick += (s, e) => CartDoubleClicked(e.Location);
             Disposed += (s, e) => _debounce.Dispose();
         }
 
@@ -166,11 +181,64 @@ namespace Madara.Client.Views
             ShowInfo();
             RefreshBands();
             RefreshFavourites();
+            Abandon();
             Search.Focus();
         }
 
+        private Control Active()
+        {
+            Control active = FindForm();
+            while (active is ContainerControl box && box.ActiveControl != null) active = box.ActiveControl;
+            return active;
+        }
+
+        /// <summary>Now, and again once the column fit that follows a resize has run (it is posted, not done at once).</summary>
+        private void KeepOverCellSoon()
+        {
+            if (_editing == null) return;
+            KeepOverCell();
+            if (Cart.IsHandleCreated) Cart.BeginInvoke((Action)KeepOverCell);
+        }
+
+        /// <summary>Puts the entry back over its line's Qty cell; cancels it if that line is no longer shown.</summary>
+        private void KeepOverCell()
+        {
+            if (_editing == null) return;
+            var row = Cart.Items.Cast<ListViewItem>().FirstOrDefault(r => r.Tag == _editing);
+            var cell = row?.SubItems[4].Bounds ?? Rectangle.Empty;
+            if (row == null || cell.Width <= 0 || !Cart.ClientRectangle.IntersectsWith(cell)) { Abandon(); return; }
+            LineQty.Bounds = cell;
+        }
+
+        private void Abandon()
+        {
+            if (_editing == null) return;
+            CloseQty();
+            Say("Quantity not changed.");
+        }
+
+        /// <summary>A button clicked while a quantity is half typed does nothing but say so, as F5 does.</summary>
+        private Action Guard(Action action) => () =>
+        {
+            if (_editing == null) { action(); return; }
+            LineQty.Focus();
+            Say("Press Enter or Esc first.");
+        };
+
         public override bool HandleKey(Keys key)
         {
+            // Tab can carry the focus from a button on to another box: Enter there must not be taken for the entry's
+            if (_editing != null && Active() != LineQty && !(Active() is ButtonBase)) Abandon();
+            if (_editing != null)
+            {
+                if (key == Keys.Enter) Run(CommitQty);
+                else if (key == Keys.Escape) CloseQty();
+                // a half-typed quantity must not be left behind by a save, a hold or another item
+                else if ((key >= Keys.F1 && key <= Keys.F12) || FavouriteKey(key) >= 0 || key == (Keys.Control | Keys.U))
+                    Say("Press Enter or Esc first.");
+                else return false;
+                return true;
+            }
             if (key == Keys.F2) Run(AddSelected);
             else if (key == Keys.F3) { Search.Focus(); Search.SelectAll(); }
             else if (key == (Keys.Control | Keys.U)) Customer.Focus();
@@ -183,10 +251,19 @@ namespace Madara.Client.Views
             else if (key == Keys.F9) Go("Returns");
             else if (key == Keys.Escape) Clear();
             else if (key == Keys.Delete && Cart.Focused) RemoveSelected();
+            else if (key == Keys.Enter && Cart.Focused && Cart.Selected<CartLine>() is CartLine edit) EditQty(edit);
+            else if (Cart.Focused && Digit(key) >= 0 && Cart.Selected<CartLine>() is CartLine typed) EditQty(typed, Digit(key).ToString(CultureInfo.InvariantCulture));
             else if (Cart.Focused && Cart.Selected<CartLine>() is CartLine more && (key == Keys.Add || key == Keys.Oemplus)) Run(() => Change(more, 1));
             else if (Cart.Focused && Cart.Selected<CartLine>() is CartLine less && (key == Keys.Subtract || key == Keys.OemMinus)) Run(() => Change(less, -1));
             else return false;
             return true;
+        }
+
+        private static int Digit(Keys key)
+        {
+            if (key >= Keys.D0 && key <= Keys.D9) return key - Keys.D0;
+            if (key >= Keys.NumPad0 && key <= Keys.NumPad9) return key - Keys.NumPad0;
+            return -1;
         }
 
         private void HideResults()
@@ -282,12 +359,16 @@ namespace Madara.Client.Views
         internal async Task ScanOrPick()
         {
             _debounce.Stop();
+            // Enter on an empty box types the quantity of the line just scanned (or picked on the slip). The focus stays
+            // in Search after a scan, never on the slip: a scanner types digits and Enter, and the next barcode must not
+            // be read as a quantity. A scanner does not send Enter alone.
+            if (Search.Text.Trim().Length == 0 && !_resultsShown && Cart.Selected<CartLine>() is CartLine last) { EditQty(last); return; }
             var found = await DoSearch(Search.Text.Trim());
             if (found == null) return;
             var scanned = found.BarcodeItemId == null ? null : found.Items.FirstOrDefault(i => i.Id == found.BarcodeItemId);
             if (scanned != null)
             {
-                if (await Add(scanned, 1)) { Search.Clear(); HideResults(); }
+                if (await Add(scanned, 1)) { Search.Clear(); HideResults(); Say("Added. Enter: quantity."); }
             }
             else if (found.Items.Count == 1) { Qty.Focus(); Qty.SelectAll(); }
             else Items.Focus();
@@ -305,7 +386,7 @@ namespace Madara.Client.Views
         /// Takes stock from the batch that expires first, moving to the next when it runs out. A resumed sale asks for
         /// the batch it had first.
         /// </summary>
-        private async Task<bool> Add(ItemDto item, int qty, int? batch = null)
+        private async Task<bool> Add(ItemDto item, int qty, int? batch = null, bool typedTotal = false)
         {
             if (Wholesale && item.WholesalePriceCents <= 0) { Ui.Error($"{item.Name} has no wholesale price."); return false; }
             if (_bands == null) await LoadBands();
@@ -326,7 +407,12 @@ namespace Madara.Client.Views
                 wanted -= n;
                 if (wanted == 0) break;
             }
-            if (wanted > 0) { Ui.Error($"Only {qty - wanted} of {item.Name} can be added."); return false; }
+            if (wanted > 0)
+            {
+                // a typed quantity is the total on the sale, so the limit is told as a total too
+                Ui.Error(typedTotal ? $"Only {OnSale(item.Id) + qty - wanted} of {item.Name} in stock." : $"Only {qty - wanted} of {item.Name} can be added.");
+                return false;
+            }
 
             foreach (var line in take)
             {
@@ -335,12 +421,23 @@ namespace Madara.Client.Views
                 else Lines.Add(line);
             }
             ShowCart();
-            ShowExpiry(Lines.First(l => l.BatchId == take.Last().BatchId));
+            var added = Lines.First(l => l.BatchId == take.Last().BatchId);
+            SelectLine(added);
+            ShowExpiry(added);
             return true;
+        }
+
+        private void SelectLine(CartLine line)
+        {
+            var row = Cart.Items.Cast<ListViewItem>().FirstOrDefault(r => r.Tag == line);
+            if (row == null) return;
+            row.Selected = true;
+            if (Cart.IsHandleCreated) row.EnsureVisible();
         }
 
         private void ShowCart()
         {
+            CloseQty();     // its line is about to be drawn again
             Cart.Items.Clear();
             foreach (var l in Lines) Cart.Add(l, l.Item.Code, l.Name, l.BatchNo, l.Expiry, $"\u2212  {l.Qty}  +", Money.Format(l.Price), Money.Format(l.Price * l.Qty));
             ColumnFit.Fit(Cart);
@@ -358,8 +455,103 @@ namespace Madara.Client.Views
                 if (--line.Qty <= 0) Lines.Remove(line);
                 ShowCart();
             }
-            var row = Cart.Items.Cast<ListViewItem>().FirstOrDefault(r => r.Tag == line);
-            if (row != null) row.Selected = true;
+            SelectLine(line);
+        }
+
+        // ── typing a quantity on the slip ────────────────────────────────────
+        /// <summary>This many characters or more in the entry is a barcode that was scanned into it, not a quantity.</summary>
+        private const int ScannedLength = 6;
+
+        private int OnSale(int itemId) => Lines.Where(l => l.ItemId == itemId).Sum(l => l.Qty);
+
+        /// <summary>
+        /// Opens the entry over the line's Qty cell. The number is how many of the medicine are on the sale, over all
+        /// its batch lines. <paramref name="typed"/> is the digit that opened it.
+        /// </summary>
+        internal void EditQty(CartLine line, string typed = null)
+        {
+            if (line == null) { Say("Select a line on the sale first."); return; }
+            SelectLine(line);
+            var row = Cart.Items.Cast<ListViewItem>().First(r => r.Tag == line);
+            _editing = line;
+            LineQty.Bounds = row.SubItems[4].Bounds;
+            LineQty.Text = typed ?? OnSale(line.ItemId).ToString(CultureInfo.InvariantCulture);
+            LineQty.Visible = true;
+            LineQty.Focus();
+            if (typed == null) LineQty.SelectAll();
+            else LineQty.SelectionStart = LineQty.TextLength;
+            Say("Enter sets, Esc cancels, 0 removes.");
+        }
+
+        private void CloseQty()
+        {
+            if (_editing == null) return;
+            _editing = null;
+            if (LineQty.Focused) Search.Focus();
+            LineQty.Visible = false;
+        }
+
+        internal async Task CommitQty()
+        {
+            var line = _editing;
+            if (line == null) return;
+            string text = LineQty.Text.Trim();
+            CloseQty();
+            Search.Focus();
+            if (text.Length >= ScannedLength) { await ScannedIntoEntry(text); return; }
+            if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int qty)) { Ui.Error("Quantity must be a whole number, 0 or above."); return; }
+
+            int now = OnSale(line.ItemId);
+            if (qty > now) { if (!await Add(line.Item, qty - now, typedTotal: true)) return; }
+            else
+            {
+                // units come off the medicine's last line on the slip first
+                int off = now - qty;
+                for (int i = Lines.Count - 1; i >= 0 && off > 0; i--)
+                {
+                    if (Lines[i].ItemId != line.ItemId) continue;
+                    int n = Math.Min(off, Lines[i].Qty);
+                    Lines[i].Qty -= n;
+                    off -= n;
+                    if (Lines[i].Qty == 0) Lines.RemoveAt(i);
+                }
+                ShowCart();
+                SelectLine(Lines.Contains(line) ? line : Lines.LastOrDefault(l => l.ItemId == line.ItemId));
+            }
+            int batches = Lines.Count(l => l.ItemId == line.ItemId);
+            Say(qty == 0 ? "Removed." : $"{qty} on the sale" + (batches > 1 ? $", {batches} batches." : "."));
+        }
+
+        /// <summary>
+        /// A barcode scanned while the entry was open, or on a selected line. Digits typed before the scan and not yet
+        /// entered are in front of it: they are cut off, up to a quantity's five, and reported as not applied.
+        /// </summary>
+        private async Task ScannedIntoEntry(string text)
+        {
+            Search.Clear();
+            HideResults();
+            for (int cut = 0; cut < ScannedLength && text.Length - cut >= ScannedLength; cut++)
+            {
+                if (cut > 0 && !char.IsDigit(text[cut - 1])) break;
+                var found = await Api.Get<ItemSearchResponse>("items/search?limit=50&q=" + Uri.EscapeDataString(text.Substring(cut)));
+                var item = found.BarcodeItemId == null ? null : found.Items.FirstOrDefault(i => i.Id == found.BarcodeItemId);
+                if (item == null) continue;
+                bool added = await Add(item, 1);
+                if (cut > 0) Ui.Error($"Quantity {text.Substring(0, cut)} was not applied. " + (added ? $"{item.Name} was scanned and added." : "Scan and type it again."));
+                else if (added) Say("Added. Enter: quantity.");
+                return;
+            }
+            Ui.Error($"\"{text}\" is not a known barcode. Nothing was added or changed. Scan or type again.");
+        }
+
+        /// <summary>A fast second click on - or + counts as another; anywhere else on a line opens the quantity entry.</summary>
+        internal void CartDoubleClicked(Point at)
+        {
+            var hit = Cart.HitTest(at);
+            if (!(hit.Item?.Tag is CartLine line)) return;
+            var cell = hit.Item.SubItems[4].Bounds;
+            if (hit.SubItem == hit.Item.SubItems[4] && Math.Abs(at.X - (cell.Left + cell.Width / 2)) > 8) CartClicked(at);
+            else EditQty(line);
         }
 
         /// <summary>The quantity cell reads "- 3 +", centred: a click left or right of the figure is that button.</summary>

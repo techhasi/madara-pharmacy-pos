@@ -148,7 +148,10 @@ namespace Madara.Service.Handlers
         {
             var info = Purchaser(rc);
             int id = rc.RouteId();
-            var paid = rc.Body<ConfirmGrnRequest>()?.PaidNow;
+            var confirm = rc.Body<ConfirmGrnRequest>();
+            var paid = confirm?.PaidNow;
+            bool atCashier = confirm?.PayAtCashier == true;
+            if (paid != null && atCashier) throw new HttpException(400, "a bill is paid now or at the cashier, not both");
             if (paid != null) CheckPaidNow(paid);
 
             using (var conn = Db.Open())
@@ -218,10 +221,10 @@ namespace Madara.Service.Handlers
 
                     Learn(conn, grn.Supplier, id);
                     LearnRetailBasis(conn, id);
-                    conn.Exec("UPDATE grns SET status='confirmed' WHERE id=@id", ("@id", id));
+                    conn.Exec("UPDATE grns SET status='confirmed', pay_at_cashier=@c WHERE id=@id", ("@c", atCashier ? 1 : 0), ("@id", id));
                     PurchaseOrderHandler.Received(conn, id, info.UserId);
                     if (paid != null) payment = SupplierHandler.PayOnReceipt(conn, info.UserId, grn.Supplier, id, grn.Net, paid);
-                    Audit.Write(conn, info.UserId, "grn_confirm", "grn", id, after: new { lines = lines.Count });
+                    Audit.Write(conn, info.UserId, "grn_confirm", "grn", id, after: new { lines = lines.Count, pay_at_cashier = atCashier });
                 });
                 return new { id, status = "confirmed", batches_created = created, payment_id = payment };
             }
@@ -308,12 +311,12 @@ namespace Madara.Service.Handlers
                 {
                     grns = conn.Rows(@"SELECT g.id, g.invoice_date,
                                               COALESCE((SELECT SUM(a.amount_cents) FROM supplier_payment_allocations a WHERE a.grn_id=g.id AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment')),0),
-                                              p.method, p.cheque_no
+                                              p.method, p.cheque_no, g.pay_at_cashier
                                        FROM grns g LEFT JOIN supplier_payments p ON p.id=
                                               (SELECT MAX(a.payment_id) FROM supplier_payment_allocations a WHERE a.grn_id=g.id AND a.payment_id NOT IN (SELECT source_id FROM reversals WHERE kind='supplier_payment'))
                                        WHERE g.supplier_id=@s AND g.status='confirmed'
                                          AND TRIM(g.invoice_no)=@n COLLATE NOCASE ORDER BY g.id",
-                        r => new { id = r.Int(0), invoice_date = r.Str(1), paid_cents = r.Num(2), paid_method = r.Str(3), cheque_no = r.Str(4) },
+                        r => new { id = r.Int(0), invoice_date = r.Str(1), paid_cents = r.Num(2), paid_method = r.Str(3), cheque_no = r.Str(4), pay_at_cashier = r.Int(5) == 1 },
                         ("@s", rc.QInt("supplier_id")), ("@n", rc.Q("invoice_no").Trim()))
                 };
         }
